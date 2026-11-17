@@ -21,6 +21,7 @@ mod librerias;
 mod midi;
 mod midi_archivo;
 mod plugins;
+mod presets;
 mod proyecto;
 
 use engine::{
@@ -280,6 +281,25 @@ fn onda(
 }
 
 /// Todo lo que la interfaz muestra y edita.
+/// Pone en `nuevo` la lista de perillas de `viejo` con los valores nuevos, en su lugar (con una lista
+/// nueva Slint rearmaría las perillas y cortaría el arrastre de la que se está moviendo), y conserva
+/// el visor en vivo.
+fn conservar_perillas(viejo: Dispositivo, nuevo: &mut Dispositivo) {
+    if viejo.parametros.row_count() != nuevo.parametros.row_count() {
+        return;
+    }
+    for k in 0..nuevo.parametros.row_count() {
+        if let Some(p) = nuevo.parametros.row_data(k)
+            && viejo.parametros.row_data(k).as_ref() != Some(&p)
+        {
+            viejo.parametros.set_row_data(k, p);
+        }
+    }
+    nuevo.parametros = viejo.parametros;
+    (nuevo.vivo_entrada, nuevo.vivo_salida, nuevo.vivo_reduccion) = (viejo.vivo_entrada, viejo.vivo_salida, viejo.vivo_reduccion);
+    (nuevo.nivel_entrada, nuevo.nivel_salida) = (viejo.nivel_entrada, viejo.nivel_salida);
+}
+
 struct Estado {
     motor: Arc<Engine>,
     pistas: Vec<Pista>,
@@ -345,6 +365,10 @@ struct Estado {
     midi_conexiones: engine::MidiConnections,
     midi_teclados: Vec<String>,
     midi_revisado: Instant,
+    /// Último preset elegido de cada efecto (por la dirección de su `Arc`).
+    presets_elegidos: std::collections::HashMap<usize, String>,
+    /// Efecto de la vista previa del panel lateral: se puede probar y ajustar antes de agregarlo.
+    fx_previa: Option<(usize, Arc<Fx>)>,
     rec_contados: usize,
     rec_vista: Vec<(usize, usize)>,
     /// Cambios en vivo (arrastres): el grafo de audio y las ondas tocadas se rehacen una vez por
@@ -989,17 +1013,27 @@ impl Estado {
         self.dispositivos.set_vec(
             self.fx_elegidos()
                 .iter()
-                .map(|f| efectos::vista(f, sr))
+                .map(|f| Dispositivo { preset: self.preset_de(f), ..efectos::vista(f, sr) })
                 .collect::<Vec<_>>(),
         );
     }
 
-    /// Actualiza una sola tarjeta (al mover una perilla o encenderla).
+    /// Actualiza una sola tarjeta (al mover una perilla o encenderla). Las perillas se actualizan en
+    /// su lugar: con una lista nueva, Slint rearmaría la perilla que se está arrastrando y el
+    /// arrastre se cortaría.
     fn refrescar_dispositivo(&self, d: usize) {
-        if let Some(f) = self.fx_elegidos().get(d) {
-            self.dispositivos
-                .set_row_data(d, efectos::vista(f, self.sr()));
+        let Some(f) = self.fx_elegidos().get(d) else { return };
+        let mut nuevo = efectos::vista(f, self.sr());
+        nuevo.preset = self.preset_de(f);
+        if let Some(viejo) = self.dispositivos.row_data(d) {
+            conservar_perillas(viejo, &mut nuevo);
         }
+        self.dispositivos.set_row_data(d, nuevo);
+    }
+
+    /// Último preset elegido de un efecto («» si no se eligió ninguno o se tocó después).
+    fn preset_de(&self, f: &Arc<Fx>) -> SharedString {
+        self.presets_elegidos.get(&(Arc::as_ptr(f) as usize)).map(SharedString::from).unwrap_or_default()
     }
 
     /// «3 regiones · 0:16» de la pista elegida.
@@ -1590,6 +1624,8 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
         midi_conexiones: vec![],
         midi_teclados: vec![],
         midi_revisado: Instant::now(),
+        presets_elegidos: Default::default(),
+        fx_previa: None,
         rec_contados: 0,
         rec_vista: vec![],
         grafo_pendiente: false,
@@ -1940,6 +1976,20 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
                     return;
                 }
             };
+            // Si es el de la vista previa, con lo que se ajustó ahí.
+            if let Some((k, previa)) = &e.fx_previa
+                && *k == t as usize
+                && previa.kind == nuevo.kind
+                && previa.params.len() == nuevo.params.len()
+            {
+                for (a, b) in nuevo.params.iter().zip(&previa.params) {
+                    a.set(b.get());
+                }
+                let preset = w.get_vista_efecto().preset;
+                if !preset.is_empty() {
+                    e.presets_elegidos.insert(Arc::as_ptr(&nuevo) as usize, preset.to_string());
+                }
+            }
             let nombre = nuevo.nombre().to_string();
             e.paso();
             // Un instrumento en una pista de instrumento la hace sonar (reemplaza al anterior);
@@ -2074,14 +2124,20 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
     {
         let (estado, debil) = (estado.clone(), ventana.as_weak());
         ventana.on_ver_efecto(move |i| {
-            let (Some(w), e) = (debil.upgrade(), estado.borrow()) else { return };
-            let Some(ef) = e.catalogo.get(i as usize) else { return };
+            let (Some(w), mut e) = (debil.upgrade(), estado.borrow_mut()) else { return };
+            let Some(ef) = e.catalogo.get(i as usize).cloned() else { return };
             w.set_efecto_elegido(i);
             w.set_descripcion_efecto(ef.descripcion().into());
-            // Los de QUANTUM muestran su tarjeta real; un plugin, su nombre y formato (abrirlo
-            // solo para mirarlo sería lento).
-            let vista = match ef {
-                efectos::Efecto::Interno(k) => efectos::vista(&Fx::new(*k, e.motor.sample_rate), e.sr()),
+            // Los de QUANTUM muestran su tarjeta real, que se puede ajustar y probar presets antes
+            // de agregarlo; un plugin, su nombre y formato (abrirlo solo para mirarlo sería lento).
+            e.fx_previa = None;
+            let vista = match &ef {
+                efectos::Efecto::Interno(k) => {
+                    let fx = Arc::new(Fx::new(*k, e.motor.sample_rate));
+                    let v = efectos::vista(&fx, e.sr());
+                    e.fx_previa = Some((i as usize, fx));
+                    v
+                }
                 otro => Dispositivo {
                     nombre: otro.nombre().into(),
                     activo: true,
@@ -2090,6 +2146,48 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
                 },
             };
             w.set_vista_efecto(vista);
+        });
+    }
+    // Perillas y presets de la vista previa (se actualiza en su lugar, como las tarjetas).
+    let previa: Rc<dyn Fn(&slint::Weak<Ventana>, &Estado, SharedString)> = Rc::new(|debil, e, preset| {
+        let (Some(w), Some((_, fx))) = (debil.upgrade(), e.fx_previa.as_ref()) else { return };
+        let mut nuevo = efectos::vista(fx, e.sr());
+        nuevo.preset = preset;
+        conservar_perillas(w.get_vista_efecto(), &mut nuevo);
+        w.set_vista_efecto(nuevo);
+    });
+    {
+        let (estado, debil, previa) = (estado.clone(), ventana.as_weak(), previa.clone());
+        ventana.on_previa_parametro(move |k, t| {
+            let e = estado.borrow();
+            let Some((_, fx)) = &e.fx_previa else { return };
+            if let (Some(&(_, min, max, _)), Some(p)) = (fx.defs().get(k as usize), fx.params.get(k as usize)) {
+                p.set(efectos::de_perilla(t, min, max));
+            }
+            let preset = debil.upgrade().map(|w| w.get_vista_efecto().preset).unwrap_or_default();
+            previa(&debil, &e, preset);
+        });
+    }
+    {
+        let (estado, debil, previa) = (estado.clone(), ventana.as_weak(), previa.clone());
+        ventana.on_previa_reiniciar(move |k| {
+            let e = estado.borrow();
+            let Some((_, fx)) = &e.fx_previa else { return };
+            if let (Some(&(_, _, _, d)), Some(p)) = (fx.defs().get(k as usize), fx.params.get(k as usize)) {
+                p.set(d);
+            }
+            let preset = debil.upgrade().map(|w| w.get_vista_efecto().preset).unwrap_or_default();
+            previa(&debil, &e, preset);
+        });
+    }
+    {
+        let (estado, debil, previa) = (estado.clone(), ventana.as_weak(), previa.clone());
+        ventana.on_previa_accion(move |id| {
+            let e = estado.borrow();
+            let Some((_, fx)) = &e.fx_previa else { return };
+            let Some(k) = id.strip_prefix("preset:").and_then(|k| k.parse::<usize>().ok()) else { return };
+            let nombre = presets::aplicar(fx, k).filter(|_| k > 0).unwrap_or_default();
+            previa(&debil, &e, nombre.into());
         });
     }
     {
@@ -2693,23 +2791,10 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
                         w.set_estado(format!("Pista «{nombre}» eliminada").into());
                     }
                 }
+                // Agregar pistas: el popup pregunta cuántas y de qué tipo (crear_pistas las crea).
                 "nueva-audio" | "nueva-instrumento" => {
-                    e.paso();
-                    let tipo = if id == "nueva-audio" {
-                        TipoPista::Audio
-                    } else {
-                        TipoPista::Instrumento
-                    };
-                    e.agregar_vacia(tipo);
-                    let k = e.pistas.len() as i32 - 1;
-                    e.elegido = k;
-                    w.set_elegido(k);
-                    e.refrescar_dispositivos();
-                    w.set_detalle(e.detalle().into());
-                    w.set_estado(match tipo {
-                        TipoPista::Instrumento => "Pista de instrumento creada (QUANTUM Synth): ármala con ● para tocar desde un teclado MIDI",
-                        _ => "Pista de audio creada: importa o arrastra audio, o pega una región",
-                    }.into());
+                    w.set_entradas_interfaz(e.motor.in_channels as i32);
+                    w.invoke_mostrar_menu_pistas(if id == "nueva-audio" { 1 } else { 2 });
                 }
                 "nueva-video" => {
                     drop(e);
@@ -3470,6 +3555,20 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
                         fx.swap(d, t);
                     }
                 }
+                _ if id.starts_with("preset:") => {
+                    let k = id["preset:".len()..].parse::<usize>().unwrap_or(0);
+                    if let Some(n) = presets::aplicar(&f, k) {
+                        let clave = Arc::as_ptr(&f) as usize;
+                        if k == 0 {
+                            e.presets_elegidos.remove(&clave);
+                        } else {
+                            e.presets_elegidos.insert(clave, n.clone());
+                        }
+                        w.set_estado(format!("{}: preset «{n}»", f.nombre()).into());
+                    }
+                    e.refrescar_dispositivo(d);
+                    return;
+                }
                 _ => return,
             }
             e.reconstruir_grafo();
@@ -3480,21 +3579,32 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
 
     // ── Librerías de instrumentos ──
     // Un sampler cargado en otro hilo vuelve con los parámetros de su pista (para encontrarla).
-    {
-        let (estado, debil) = (estado.clone(), ventana.as_weak());
-        ventana.on_libreria(move |k| {
+    // Usar la librería `k`: en la pista de instrumento `destino` (soltada ahí) o en una pista nueva.
+    let usar_libreria: Rc<dyn Fn(usize, Option<usize>)> = {
+        let (estado, debil, enviar_sampler) = (estado.clone(), ventana.as_weak(), enviar_sampler.clone());
+        Rc::new(move |k, destino| {
             let Some(w) = debil.upgrade() else { return };
             let mut e = estado.borrow_mut();
-            let k = k as usize;
             let Some(p) = librerias::CATALOGO.get(k) else {
                 return;
             };
             if let Some(sfz) = librerias::sfz(p.id) {
-                // Instalada: pista de instrumento nueva con esa librería.
                 e.paso();
-                e.agregar_vacia(TipoPista::Instrumento);
-                let i = e.pistas.len() - 1;
-                e.pistas[i].nombre = p.nombre.to_string();
+                let existente = destino.filter(|&i| e.pistas.get(i).is_some_and(|p| p.tipo == TipoPista::Instrumento));
+                let i = match existente {
+                    // Soltada en una pista de instrumento: esa pista pasa a sonar con la librería.
+                    Some(i) => {
+                        e.pistas[i].plugin = None;
+                        i
+                    }
+                    // Si no: pista de instrumento nueva con esa librería.
+                    None => {
+                        e.agregar_vacia(TipoPista::Instrumento);
+                        let i = e.pistas.len() - 1;
+                        e.pistas[i].nombre = p.nombre.to_string();
+                        i
+                    }
+                };
                 e.pistas[i].libreria = Some(p.id.to_string());
                 let c = e.canal(i);
                 e.canales.set_row_data(i, c);
@@ -3514,13 +3624,103 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
                 e.empezar_descarga(k);
                 w.set_estado(
                     format!(
-                        "Descargando «{}» ({})…",
+                        "Descargando «{}» ({}){}…",
                         p.nombre,
-                        librerias::tamano(p.bytes)
+                        librerias::tamano(p.bytes),
+                        if destino.is_some() { ": cuando termine, arrástrala de nuevo a la pista" } else { "" }
                     )
                     .into(),
                 );
             }
+        })
+    };
+    {
+        let usar = usar_libreria.clone();
+        ventana.on_libreria(move |k| usar(k as usize, None));
+    }
+    // Se soltó algo arrastrado desde la barra lateral: un efecto (tipo 1) o una librería (tipo 2),
+    // sobre la pista `destino`, el master (-3) o debajo de las pistas (-2: pista nueva).
+    {
+        let (estado, debil, usar) = (estado.clone(), ventana.as_weak(), usar_libreria.clone());
+        ventana.on_soltar_en(move |tipo, i, destino| {
+            let Some(w) = debil.upgrade() else { return };
+            match tipo {
+                1 => {
+                    match destino {
+                        d if d >= 0 => {
+                            let mut e = estado.borrow_mut();
+                            if d as usize >= e.pistas.len() {
+                                return;
+                            }
+                            e.elegido = d;
+                            w.set_elegido(d);
+                        }
+                        -2 => {
+                            w.invoke_agregar_efecto_en(i, "nueva".into());
+                            return;
+                        }
+                        -3 => {
+                            estado.borrow_mut().elegido = -1;
+                            w.set_elegido(-1);
+                        }
+                        _ => {
+                            w.set_estado("Suelta el efecto sobre una pista, en el master del mixer o debajo de las pistas".into());
+                            return;
+                        }
+                    }
+                    w.invoke_agregar_dispositivo(i);
+                    let e = estado.borrow();
+                    e.refrescar_dispositivos();
+                    w.set_detalle(e.detalle().into());
+                }
+                2 => match destino {
+                    d if d >= 0 => usar(i as usize, Some(d as usize)),
+                    -2 => usar(i as usize, None),
+                    _ => w.set_estado("Suelta la librería sobre una pista de instrumento o debajo de las pistas".into()),
+                },
+                _ => {}
+            }
+        });
+    }
+    // Agregar varias pistas a la vez (popup «Agregar pistas»): 0 audio mono, 1 audio estéreo,
+    // 2 instrumento; las de audio pueden tomar entradas seguidas de la interfaz.
+    {
+        let (estado, debil) = (estado.clone(), ventana.as_weak());
+        ventana.on_crear_pistas(move |n, tipo, seguidas| {
+            let Some(w) = debil.upgrade() else { return };
+            let mut e = estado.borrow_mut();
+            e.paso();
+            let tp = if tipo == 2 { TipoPista::Instrumento } else { TipoPista::Audio };
+            let ich = e.motor.in_channels;
+            let n = n.clamp(1, 64) as usize;
+            for k in 0..n {
+                e.agregar_vacia(tp);
+                let i = e.pistas.len() - 1;
+                if tp == TipoPista::Audio {
+                    e.pistas[i].entrada = match (tipo, seguidas) {
+                        (0, true) if k < ich => entradas::EntradaAudio::Mono(k),
+                        (0, true) => entradas::EntradaAudio::Ninguna,
+                        (0, false) => entradas::EntradaAudio::Mono(0),
+                        (_, true) if 2 * k + 1 < ich || (k == 0 && ich == 1) => entradas::EntradaAudio::Estereo(2 * k),
+                        (_, true) => entradas::EntradaAudio::Ninguna,
+                        _ => entradas::EntradaAudio::Estereo(0),
+                    };
+                }
+            }
+            let k = e.pistas.len() as i32 - 1;
+            e.elegido = k;
+            w.set_elegido(k);
+            e.reconstruir_grafo();
+            e.refrescar_canales();
+            e.refrescar_dispositivos();
+            w.set_detalle(e.detalle().into());
+            w.set_total(e.total());
+            let que = match tipo {
+                0 => if n == 1 { "pista de audio mono" } else { "pistas de audio mono" },
+                1 => if n == 1 { "pista de audio estéreo" } else { "pistas de audio estéreo" },
+                _ => if n == 1 { "pista de instrumento (QUANTUM Synth)" } else { "pistas de instrumento (QUANTUM Synth)" },
+            };
+            w.set_estado(format!("{n} {que} {}", if n == 1 { "creada" } else { "creadas" }).into());
         });
     }
 
@@ -4155,14 +4355,16 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
                         medidas.set_row_data(k, m);
                     }
                 }
-                // Reducción de ganancia de los compresores de la pista elegida.
+                // Visores en vivo y reducción de ganancia de las tarjetas de la pista elegida.
                 for (d, f) in e.fx_elegidos().iter().enumerate() {
-                    if f.kind == FxKind::Compressor
-                        && let Some(mut v) = e.dispositivos.row_data(d)
-                    {
+                    if let Some(mut v) = e.dispositivos.row_data(d) {
+                        let mut cambio = efectos::vivo(f, &mut v);
                         let r = efectos::reduccion(f);
                         if (v.reduccion - r).abs() > 0.05 {
                             v.reduccion = r;
+                            cambio = true;
+                        }
+                        if cambio {
                             e.dispositivos.set_row_data(d, v);
                         }
                     }

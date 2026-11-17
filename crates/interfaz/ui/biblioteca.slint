@@ -1,10 +1,40 @@
 // Biblioteca: carpetas y archivos de audio. Doble clic en una carpeta la abre; en un archivo, lo
 // agrega como pista nueva.
 import { ListView } from "std-widgets.slint";
-import { Tema, Vidrio, Iconos } from "tema.slint";
+import { Tema, Vidrio, Iconos, Arrastre } from "tema.slint";
 import { Entrada, Libreria, TipoEfecto, Dispositivo } from "tipos.slint";
 import { Tarjeta } from "dispositivos.slint";
 import { Pestana } from "controles.slint";
+
+// Fila que se puede arrastrar hasta una pista (un efecto o una librería): al soltarla se avisa con
+// `soltar` (el destino queda en `Arrastre.destino`).
+component ZonaArrastre inherits TouchArea {
+    in property <int> tipo;
+    in property <int> indice;
+    in property <string> nombre;
+    callback soltar();
+    mouse-cursor: Arrastre.activo ? MouseCursor.copy : MouseCursor.pointer;
+    moved => {
+        if self.pressed && !Arrastre.activo && abs(self.mouse-x - self.pressed-x) + abs(self.mouse-y - self.pressed-y) > 8px {
+            Arrastre.tipo = tipo;
+            Arrastre.indice = indice;
+            Arrastre.nombre = nombre;
+            Arrastre.destino = -1;
+            Arrastre.activo = true;
+        }
+        if Arrastre.activo {
+            Arrastre.x = self.absolute-position.x + self.mouse-x;
+            Arrastre.y = self.absolute-position.y + self.mouse-y;
+        }
+    }
+    pointer-event(e) => {
+        if e.kind == PointerEventKind.up && Arrastre.activo {
+            soltar();
+            Arrastre.activo = false;
+            Arrastre.destino = -1;
+        }
+    }
+}
 
 component Fila inherits Rectangle {
     in property <Entrada> entrada;
@@ -52,12 +82,19 @@ component Fila inherits Rectangle {
 // Una librería: icono, nombre, detalle (categoría, tamaño, licencia) y su botón.
 component FilaLibreria inherits Rectangle {
     in property <Libreria> libreria;
+    in property <int> indice;
     callback accion();
+    callback soltar();
     height: libreria.credito != "" ? 52px : 42px;
     border-radius: Tema.r-chico;
     background: zona.has-hover ? Tema.elevado : transparent;
-    zona := TouchArea {
+    // Doble clic: pista nueva con la librería; arrastrarla a una pista: la toca esa pista.
+    zona := ZonaArrastre {
+        tipo: 2;
+        indice: indice;
+        nombre: libreria.nombre;
         double-clicked => { accion(); }
+        soltar => { root.soltar(); }
     }
     HorizontalLayout {
         padding-left: 8px;
@@ -119,6 +156,12 @@ export component Biblioteca inherits Vidrio {
     callback subir();
     callback agregar(string);
     callback libreria(int);
+    // Se soltó un efecto o una librería arrastrada (lo que es y dónde, en `Arrastre`).
+    callback soltar-arrastre();
+    // Perillas y presets de la vista previa del efecto elegido.
+    callback previa-parametro(int, float);
+    callback previa-reiniciar(int);
+    callback previa-accion(string);
     // Descargar todas las que faltan, y el resumen («12 de 51 instaladas · 3 descargando»).
     callback descargar-todas();
     // Pestaña Efectos: lista (filtrada por la búsqueda), el elegido y su vista previa.
@@ -167,8 +210,12 @@ export component Biblioteca inherits Vidrio {
                 }
             }
         }
-        if pestana == 1: ListView {
+        if pestana == 1: Flickable {
+            // Sin arrastrar para desplazar: las filas se arrastran a las pistas (la rueda desplaza).
+            interactive: false;
             vertical-stretch: 1;
+            VerticalLayout {
+            alignment: start;
             for l[k] in librerias: VerticalLayout {
                 // Título de categoría al empezar cada grupo.
                 if k == 0 || librerias[k - 1].categoria != l.categoria: Text {
@@ -182,8 +229,11 @@ export component Biblioteca inherits Vidrio {
                 }
                 FilaLibreria {
                     libreria: l;
+                    indice: k;
                     accion => { root.libreria(k); }
+                    soltar => { root.soltar-arrastre(); }
                 }
+            }
             }
         }
         // Carpeta actual con el botón para subir.
@@ -206,9 +256,13 @@ export component Biblioteca inherits Vidrio {
             }
         }
         if pestana == 2 && buscando != "": Text { text: buscando; font-size: Tema.texto-chico; color: Tema.tenue; }
-        if pestana == 2: ListView {
+        if pestana == 2: Flickable {
+            // Sin arrastrar para desplazar: los efectos se arrastran a las pistas (la rueda desplaza).
+            interactive: false;
             vertical-stretch: 1;
-            for t in tipos: Rectangle {
+            content-height: tipos.length * 40px;
+            for t[i] in tipos: Rectangle {
+                y: i * 40px;
                 height: 40px;
                 border-radius: Tema.r-chico;
                 background: t.indice == efecto-elegido ? Tema.seleccion : (zona-ef.has-hover ? Tema.superficie-elevada : transparent);
@@ -222,10 +276,14 @@ export component Biblioteca inherits Vidrio {
                     Text { text: t.nombre; font-size: Tema.texto-normal; font-weight: 600; color: Tema.texto; overflow: elide; }
                     Text { text: t.categoria; font-size: Tema.texto-chico; color: Tema.tenue; overflow: elide; }
                 }
-                zona-ef := TouchArea {
-                    mouse-cursor: pointer;
+                // Clic: verlo; doble clic: a la pista elegida; arrastrarlo: a la pista donde se suelte.
+                zona-ef := ZonaArrastre {
+                    tipo: 1;
+                    indice: t.indice;
+                    nombre: t.nombre;
                     clicked => { ver-efecto(t.indice); }
                     double-clicked => { agregar-efecto(t.indice, "pista"); }
+                    soltar => { root.soltar-arrastre(); }
                 }
                 ContextMenuArea {
                     Menu {
@@ -258,6 +316,11 @@ export component Biblioteca inherits Vidrio {
                         numero: 1;
                         primero: true;
                         ultimo: true;
+                        // Se puede probar antes de agregarlo: lo que se ajuste aquí es lo que se agrega.
+                        parametro(k, v) => { previa-parametro(k, v); }
+                        reiniciar(k) => { previa-reiniciar(k); }
+                        restablecer => { previa-accion("preset:0"); }
+                        accion(id) => { previa-accion(id); }
                     }
                 }
                 Text {

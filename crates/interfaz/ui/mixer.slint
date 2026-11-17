@@ -1,5 +1,5 @@
 // Mixer de QUANTUM: tiras de canal con el master fijo a la derecha.
-import { Tema, Escala } from "tema.slint";
+import { Tema, Escala, ZonaSoltar } from "tema.slint";
 import { Canal, Medicion } from "tipos.slint";
 import { BotonEstado, Perilla, Fader, Ranura, Lectura } from "controles.slint";
 
@@ -13,6 +13,8 @@ component Tira inherits Rectangle {
     in property <Medicion> medida;
     in property <bool> es-master;
     in property <bool> elegida;
+    // Número de la pista (-3 el master) para soltar efectos o librerías arrastradas.
+    in property <int> indice: -1;
     callback fader(float);
     callback pan(float);
     callback boton(string);
@@ -32,6 +34,7 @@ component Tira inherits Rectangle {
     border-color: elegida ? Tema.seleccion-borde : Tema.separador;
     animate background, border-color { duration: 100ms; }
 
+    ZonaSoltar { z: 100; destino: indice; }
     // Clic en cualquier parte libre de la tira la elige (los controles van encima).
     fondo := TouchArea {
         clicked => { elegir(); }
@@ -240,6 +243,7 @@ export component VistaMixer inherits Rectangle {
                 alignment: start;
                 for c[i] in canales: Tira {
                     canal: c;
+                    indice: i;
                     medida: i < medidas.length ? medidas[i] : { pico-db: "-∞" };
                     elegida: i == elegido;
                     elegir => { elegido = i; tomar-foco(); }
@@ -262,6 +266,7 @@ export component VistaMixer inherits Rectangle {
             padding: 6px;
             Tira {
                 canal: master;
+                indice: -3;
                 medida: medida-master;
                 es-master: true;
                 elegida: elegido < 0;

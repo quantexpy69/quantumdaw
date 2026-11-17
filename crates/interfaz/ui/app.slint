@@ -1,7 +1,7 @@
 // Ventana principal de QUANTUM: menús, barra de transporte, inspector, arreglo con herramientas,
 // panel inferior (dispositivos o mixer), biblioteca y barra de estado.
 import { AboutSlint } from "std-widgets.slint";
-import { Tema, Escala, Vidrio, Iconos } from "tema.slint";
+import { Tema, Escala, Vidrio, Iconos, Arrastre } from "tema.slint";
 import { NotaAfinacion, Canal, Medicion, PistaArreglo, Region, Entrada, Parametro, Dispositivo, TipoEfecto, Libreria, Ficha, DispositivoAudio, NotaRoll, Simbolo, Linea } from "tipos.slint";
 import { BotonIcono, Pestana } from "controles.slint";
 import { VistaMixer } from "mixer.slint";
@@ -187,6 +187,17 @@ export component Ventana inherits Window {
     callback fijar-entrada(int);
     callback mostrar-menu-entrada();
     mostrar-menu-entrada => { menu-entrada.show(); }
+    // Agregar pistas: cuántas, de qué tipo (0 audio mono, 1 audio estéreo, 2 instrumento) y si las
+    // de audio toman entradas seguidas de la interfaz (1, 2, 3… o 1+2, 3+4…).
+    in-out property <int> pistas-cantidad: 1;
+    in-out property <int> pistas-tipo: 1;
+    in-out property <bool> pistas-seguidas: true;
+    in property <int> entradas-interfaz;
+    callback crear-pistas(int, int, bool);
+    callback mostrar-menu-pistas(int);
+    mostrar-menu-pistas(t) => { pistas-tipo = t; pistas-cantidad = 1; menu-pistas.show(); }
+    // Se soltó un efecto o una librería sobre una pista: (tipo, índice, destino) como en `Arrastre`.
+    callback soltar-en(int, int, int);
     // Panel lateral de efectos: el elegido y su vista previa.
     in property <int> efecto-elegido: -1;
     in property <Dispositivo> vista-efecto;
@@ -295,6 +306,9 @@ export component Ventana inherits Window {
     callback cambiar-alto(int, int);
     // Librería de instrumentos: descargar o usar en una pista nueva.
     callback libreria(int);
+    callback previa-parametro(int, float);
+    callback previa-reiniciar(int);
+    callback previa-accion(string);
     callback descargar-todas();
     // Bienvenida.
     callback abrir-cancion(string);
@@ -426,6 +440,150 @@ export component Ventana inherits Window {
                     zona-op := TouchArea {
                         mouse-cursor: pointer;
                         clicked => { fijar-entrada(k); menu-entrada.close(); teclas.focus(); }
+                    }
+                }
+            }
+        }
+    }
+
+    menu-pistas := PopupWindow {
+        x: (root.width - 360px) / 2;
+        y: 110px;
+        width: 360px;
+        close-policy: close-on-click-outside;
+        Rectangle {
+            background: Tema.emergente;
+            border-radius: Tema.r-grande;
+            border-width: 1px;
+            border-color: Tema.borde;
+            drop-shadow-blur: 18px;
+            drop-shadow-offset-y: 6px;
+            drop-shadow-color: #000000a0;
+            VerticalLayout {
+                padding: 14px;
+                spacing: 10px;
+                Text { text: "Agregar pistas"; font-size: Tema.texto-titulo; font-weight: 700; color: Tema.texto; }
+                // Tipo.
+                Text { text: "Tipo"; font-size: Tema.texto-chico; color: Tema.tenue; }
+                HorizontalLayout {
+                    spacing: 6px;
+                    for t[k] in ["Audio mono", "Audio estéreo", "Instrumento"]: Rectangle {
+                        height: 30px;
+                        horizontal-stretch: 1;
+                        border-radius: Tema.r-chico;
+                        background: k == pistas-tipo ? Tema.superficie-acento : (zona-tipo.has-hover ? Tema.superficie-elevada : Tema.hondo);
+                        border-width: 1px;
+                        border-color: k == pistas-tipo ? Tema.seleccion-borde : Tema.separador;
+                        Text { text: t; font-size: Tema.texto-normal; font-weight: k == pistas-tipo ? 700 : 500; color: k == pistas-tipo ? white : Tema.texto; }
+                        zona-tipo := TouchArea { mouse-cursor: pointer; clicked => { pistas-tipo = k; } }
+                    }
+                }
+                // Cantidad.
+                Text { text: "Cantidad"; font-size: Tema.texto-chico; color: Tema.tenue; }
+                HorizontalLayout {
+                    spacing: 6px;
+                    for d[k] in ["−", "+"]: Rectangle {
+                        width: 30px;
+                        height: 30px;
+                        border-radius: Tema.r-chico;
+                        background: zona-paso.has-hover ? Tema.superficie-elevada : Tema.hondo;
+                        border-width: 1px;
+                        border-color: Tema.separador;
+                        Text { text: d; font-size: 16px; font-weight: 700; color: Tema.texto; }
+                        zona-paso := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { pistas-cantidad = Math.clamp(pistas-cantidad + (k == 0 ? -1 : 1), 1, 64); }
+                        }
+                    }
+                    Rectangle {
+                        width: 52px;
+                        height: 30px;
+                        border-radius: Tema.r-chico;
+                        background: Tema.hondo;
+                        border-width: 1px;
+                        border-color: Tema.seleccion-borde;
+                        Text { text: pistas-cantidad; font-size: 15px; font-weight: 700; color: Tema.texto; }
+                        TouchArea {
+                            scroll-event(e) => {
+                                pistas-cantidad = Math.clamp(pistas-cantidad + (e.delta-y > 0 ? 1 : -1), 1, 64);
+                                return accept;
+                            }
+                        }
+                    }
+                    Rectangle { width: 6px; }
+                    for n in [1, 2, 4, 8, 16]: Rectangle {
+                        width: 32px;
+                        height: 30px;
+                        border-radius: Tema.r-chico;
+                        background: n == pistas-cantidad ? Tema.seleccion : (zona-n.has-hover ? Tema.superficie-elevada : transparent);
+                        Text { text: n; font-size: Tema.texto-normal; color: n == pistas-cantidad ? Tema.texto : Tema.tenue; }
+                        zona-n := TouchArea { mouse-cursor: pointer; clicked => { pistas-cantidad = n; } }
+                    }
+                }
+                // Entradas de la interfaz (solo audio).
+                if pistas-tipo < 2: HorizontalLayout {
+                    spacing: 8px;
+                    Rectangle {
+                        width: 18px;
+                        height: 18px;
+                        y: 1px;
+                        border-radius: 4px;
+                        background: pistas-seguidas ? Tema.acento : Tema.hondo;
+                        border-width: 1px;
+                        border-color: pistas-seguidas ? Tema.acento : Tema.borde;
+                        if pistas-seguidas: Text { text: "✓"; font-size: 12px; font-weight: 700; color: white; }
+                        TouchArea { mouse-cursor: pointer; clicked => { pistas-seguidas = !pistas-seguidas; } }
+                    }
+                    Text {
+                        horizontal-stretch: 1;
+                        text: "Una entrada distinta para cada pista (" + (pistas-tipo == 0 ? "1, 2, 3…" : "1+2, 3+4…") + ")";
+                        font-size: Tema.texto-normal;
+                        color: Tema.texto;
+                        wrap: word-wrap;
+                        TouchArea { clicked => { pistas-seguidas = !pistas-seguidas; } }
+                    }
+                }
+                if pistas-tipo < 2: Text {
+                    property <int> necesarias: pistas-tipo == 0 ? pistas-cantidad : pistas-cantidad * 2;
+                    text: entradas-interfaz == 0 ? "No hay interfaz de entrada abierta: las pistas quedan sin entrada"
+                        : "Tu interfaz tiene " + entradas-interfaz + (entradas-interfaz == 1 ? " entrada" : " entradas")
+                          + (pistas-seguidas && necesarias > entradas-interfaz ? ": las pistas que no alcancen quedan sin entrada" : "");
+                    font-size: Tema.texto-chico;
+                    color: Tema.tenue;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: end;
+                    Rectangle {
+                        width: 96px;
+                        height: 30px;
+                        border-radius: Tema.r-chico;
+                        background: zona-cancelar.has-hover ? Tema.superficie-elevada : Tema.hondo;
+                        border-width: 1px;
+                        border-color: Tema.separador;
+                        Text { text: "Cancelar"; font-size: Tema.texto-normal; color: Tema.texto; }
+                        zona-cancelar := TouchArea { mouse-cursor: pointer; clicked => { menu-pistas.close(); teclas.focus(); } }
+                    }
+                    Rectangle {
+                        width: 150px;
+                        height: 30px;
+                        border-radius: Tema.r-chico;
+                        background: zona-crear.has-hover ? Tema.acento : Tema.superficie-acento;
+                        Text {
+                            text: "Agregar " + pistas-cantidad + (pistas-cantidad == 1 ? " pista" : " pistas");
+                            font-size: Tema.texto-normal;
+                            font-weight: 700;
+                            color: white;
+                        }
+                        zona-crear := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                crear-pistas(pistas-cantidad, pistas-tipo, pistas-seguidas);
+                                menu-pistas.close();
+                                teclas.focus();
+                            }
+                        }
                     }
                 }
             }
@@ -1002,6 +1160,10 @@ export component Ventana inherits Window {
                     librerias: librerias;
                     pestana <=> root.pestana-biblioteca;
                     libreria(k) => { libreria(k); teclas.focus(); }
+                    soltar-arrastre => { soltar-en(Arrastre.tipo, Arrastre.indice, Arrastre.destino); teclas.focus(); }
+                    previa-parametro(k, v) => { previa-parametro(k, v); }
+                    previa-reiniciar(k) => { previa-reiniciar(k); }
+                    previa-accion(id) => { previa-accion(id); }
                     descargar-todas => { descargar-todas(); teclas.focus(); }
                     resumen-librerias: resumen-librerias;
                     faltan-librerias: faltan-librerias;
@@ -1098,6 +1260,28 @@ export component Ventana inherits Window {
             elegir-entrada(d) => { elegir-entrada(d); }
             elegir-frecuencia(f) => { elegir-frecuencia(f); }
             elegir-bufer(b) => { elegir-bufer(b); }
+        }
+    }
+    if Arrastre.activo: Rectangle {
+        x: Arrastre.x + 14px;
+        y: Arrastre.y + 10px;
+        width: etiqueta-arrastre.preferred-width + 20px;
+        height: 26px;
+        border-radius: 13px;
+        background: Arrastre.destino == -1 ? Tema.emergente : Tema.acento;
+        border-width: 1px;
+        border-color: Arrastre.destino == -1 ? Tema.borde : Tema.acento.brighter(0.3);
+        drop-shadow-blur: 10px;
+        drop-shadow-color: #00000090;
+        etiqueta-arrastre := Text {
+            text: Arrastre.nombre + (
+                Arrastre.destino >= 0 && Arrastre.destino < canales.length ? "  →  " + canales[Arrastre.destino].nombre
+                : Arrastre.destino == -2 ? "  →  pista nueva"
+                : Arrastre.destino == -3 ? "  →  Master"
+                : "  (suéltalo sobre una pista)");
+            font-size: Tema.texto-normal;
+            font-weight: 600;
+            color: white;
         }
     }
 }

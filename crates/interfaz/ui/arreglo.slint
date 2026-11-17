@@ -3,7 +3,7 @@
 import { Tema, Escala } from "tema.slint";
 import { Canal, Medicion, PistaArreglo, Region } from "tipos.slint";
 import { BotonEstado, BotonIcono } from "controles.slint";
-import { Iconos } from "tema.slint";
+import { Iconos, ZonaSoltar } from "tema.slint";
 import { Callado } from "mixer.slint";
 
 export global Medidas {
@@ -38,6 +38,8 @@ component Cabecera inherits Rectangle {
     property <int> modo;
     background: elegida ? Tema.tira-elegida : (marcada ? Tema.seleccion : (apagada ? Tema.tira-callada : (zona.has-hover ? Tema.tira-hover : Tema.tira)));
     animate background { duration: 120ms; }
+    // Soltar aquí un efecto o una librería arrastrada desde la barra lateral.
+    ZonaSoltar { z: 100; destino: numero - 1; }
     zona := TouchArea {
         pointer-event(e) => {
             if e.kind == PointerEventKind.down {
@@ -774,6 +776,12 @@ export component VistaArreglo inherits Rectangle {
             y: carriles.content-y;
             height: alto-total * 1px;
             width: parent.width - 1px;
+            // Soltar debajo de las pistas: una pista nueva.
+            ZonaSoltar {
+                y: alto-total * 1px;
+                height: Math.max(0px, carriles.height - alto-total * 1px - carriles.content-y);
+                destino: -2;
+            }
             // Clic derecho en el espacio libre debajo de las cabeceras.
             ContextMenuArea {
                 y: alto-total * 1px;
@@ -824,6 +832,12 @@ export component VistaArreglo inherits Rectangle {
             height: Math.max(carriles.height, alto-total * 1px);
             background: Math.mod(b, 4) == 0 ? #ffffff14 : #ffffff08;
         }
+        ZonaSoltar {
+            y: alto-total * 1px;
+            width: ancho-contenido;
+            height: Math.max(0px, carriles.height - alto-total * 1px);
+            destino: -2;
+        }
         // Clic derecho en el espacio vacío debajo de las pistas.
         ContextMenuArea {
             y: alto-total * 1px;
@@ -843,6 +857,7 @@ export component VistaArreglo inherits Rectangle {
             height: p.alto * 1px;
             property <bool> apagada: i < canales.length && (canales[i].mute || !canales[i].audible);
             background: i == elegido || p.marcada ? Tema.seleccion : (apagada ? #00000026 : transparent);
+            ZonaSoltar { z: 100; destino: i; }
             Rectangle { y: parent.height - 1px; height: 1px; background: #ffffff0d; }
             TouchArea {
                 clicked => {

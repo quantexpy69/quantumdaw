@@ -96,6 +96,17 @@ export struct Dispositivo {
     // Plugin de terceros: «VST3», «VST2» o «LV2» («» si es de QUANTUM), y si tiene ventana propia.
     formato: string,
     ventana: bool,
+    // Presets del efecto («Por defecto» primero) y el último elegido.
+    presets: [string],
+    preset: string,
+    // Visor en vivo (últimos ~4 s): entrada (relleno), salida (línea) y reducción de ganancia, en
+    // comandos de trazo de 160 × 40; y los niveles actuales de entrada y salida (0..1).
+    vivo: bool,
+    vivo-entrada: string,
+    vivo-salida: string,
+    vivo-reduccion: string,
+    nivel-entrada: float,
+    nivel-salida: float,
 }
 
 // Un efecto que se puede agregar, con su categoría.

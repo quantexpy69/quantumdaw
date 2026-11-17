@@ -294,7 +294,49 @@ pub fn vista(fx: &Fx, sr: f32) -> Dispositivo {
         reduccion: reduccion(fx),
         formato: crate::plugins::formato(fx).into(),
         ventana: crate::plugins::tiene_ventana(fx),
+        presets: ModelRc::new(VecModel::from(crate::presets::nombres(fx).into_iter().map(SharedString::from).collect::<Vec<_>>())),
+        vivo: true,
+        ..Default::default()
     }
+}
+
+/// Visor en vivo de la tarjeta: entrada, salida y reducción de los últimos segundos (comandos de
+/// trazo en 160 × 40) y los niveles actuales. Devuelve si cambió algo.
+pub fn vivo(fx: &Fx, d: &mut Dispositivo) -> bool {
+    let v = &fx.vivo;
+    // Pico lineal → alto (-60..0 dB de abajo arriba).
+    let alto = |x: f32| 40.0 * (1.0 - ((20.0 * x.max(1e-6).log10() + 60.0) / 60.0).clamp(0.0, 1.0));
+    let nivel = |x: f32| ((20.0 * x.max(1e-6).log10() + 60.0) / 60.0).clamp(0.0, 1.0);
+    let (entrada, salida, reduccion) = (v.serie(&v.entrada), v.serie(&v.salida), v.serie(&v.reduccion));
+    let n = entrada.len().max(1) - 1;
+    let x = |k: usize| k as f32 * 160.0 / n as f32;
+    let mut e = String::with_capacity(entrada.len() * 12 + 16);
+    let mut s = String::with_capacity(salida.len() * 12);
+    if entrada.iter().chain(&salida).any(|v| *v > 1e-4) {
+        e.push_str("M 0 40 ");
+        for (k, a) in entrada.iter().enumerate() {
+            e.push_str(&format!("L {:.1} {:.1} ", x(k), alto(*a)));
+        }
+        e.push_str(&format!("L {:.1} 40 Z", x(n)));
+        for (k, a) in salida.iter().enumerate() {
+            s.push_str(&format!("{} {:.1} {:.1} ", if k == 0 { "M" } else { "L" }, x(k), alto(*a)));
+        }
+    }
+    let mut r = String::new();
+    if reduccion.iter().any(|v| *v > 0.1) {
+        r.push_str("M 0 0 ");
+        for (k, a) in reduccion.iter().enumerate() {
+            r.push_str(&format!("L {:.1} {:.1} ", x(k), (a / 24.0).clamp(0.0, 1.0) * 40.0));
+        }
+        r.push_str(&format!("L {:.1} 0 Z", x(n)));
+    }
+    let (ne, ns) = (nivel(v.nivel[0].get()), nivel(v.nivel[1].get()));
+    let cambio = d.vivo_entrada.as_str() != e || d.vivo_salida.as_str() != s || d.vivo_reduccion.as_str() != r || (d.nivel_entrada - ne).abs() > 0.004 || (d.nivel_salida - ns).abs() > 0.004;
+    if cambio {
+        (d.vivo_entrada, d.vivo_salida, d.vivo_reduccion) = (e.into(), s.into(), r.into());
+        (d.nivel_entrada, d.nivel_salida) = (ne, ns);
+    }
+    cambio
 }
 
 /// Reducción de ganancia del compresor (dB, positiva).
