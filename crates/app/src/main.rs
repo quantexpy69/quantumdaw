@@ -5,6 +5,7 @@ mod acordes;
 mod actualizar;
 mod analyzer;
 mod audioedit;
+mod barra;
 mod chrome;
 mod controlador;
 mod creativo;
@@ -65,48 +66,95 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-// Tokens de color del tema activo (Ver → Tema). Marino es el predeterminado; Grafito, el original
-// de grises neutros al estilo de Logic.
-/// Temas: nombre y colores (fondo, panel, elevado, borde, texto, texto tenue, acento).
-const TEMAS: [(&str, [Color32; 7]); 3] = [
+// Tokens de color del tema activo (Ver → Tema). Cada tema define todos sus tonos; el acento se puede
+// cambiar aparte (Ver → Acento) sin tocar el resto.
+/// Un tema de color: tonos de la interfaz, de más hondo a más elevado, y si es claro.
+pub struct Tema {
+    pub nombre: &'static str,
+    /// Fondo de la ventana y de los carriles.
+    pub fondo: Color32,
+    /// Paneles (biblioteca, inspector, panel inferior).
+    pub panel: Color32,
+    /// Controles y cajas sobre los paneles.
+    pub elevado: Color32,
+    /// Bordes y separadores.
+    pub borde: Color32,
+    pub texto: Color32,
+    pub texto_tenue: Color32,
+    /// Acento propio del tema (si no se eligió otro).
+    pub acento: Color32,
+    /// Fondo hundido de los visores (tiempo, medidores, transporte).
+    pub hondo: Color32,
+    pub claro: bool,
+}
+
+const fn hex(c: u32) -> Color32 {
+    Color32::from_rgb((c >> 16) as u8, (c >> 8) as u8, c as u8)
+}
+
+pub const TEMAS: [Tema; 5] = [
     // Estudio (predeterminado): azul pizarra muy oscuro, paneles apenas más claros y acento azul cielo.
-    ("Estudio", [Color32::from_rgb(0x13, 0x16, 0x1E), Color32::from_rgb(0x15, 0x1A, 0x22), Color32::from_rgb(0x21, 0x28, 0x34), Color32::from_rgb(0x29, 0x33, 0x3D), Color32::from_rgb(0xD5, 0xDB, 0xE3), Color32::from_rgb(0x7F, 0x8A, 0x99), Color32::from_rgb(0x41, 0x97, 0xD0)]),
-    ("Grafito", [Color32::from_rgb(0x1A, 0x1A, 0x1C), Color32::from_rgb(0x25, 0x25, 0x28), Color32::from_rgb(0x30, 0x30, 0x34), Color32::from_rgb(0x3E, 0x3E, 0x44), Color32::from_rgb(0xED, 0xED, 0xEF), Color32::from_rgb(0xA3, 0xA3, 0xAB), Color32::from_rgb(0x5B, 0x8C, 0xFF)]),
+    Tema { nombre: "Estudio", fondo: hex(0x13161E), panel: hex(0x151A22), elevado: hex(0x212834), borde: hex(0x29333D), texto: hex(0xD5DBE3), texto_tenue: hex(0x7F8A99), acento: hex(0x4197D0), hondo: hex(0x10161B), claro: false },
+    Tema { nombre: "Grafito", fondo: hex(0x1A1A1C), panel: hex(0x252528), elevado: hex(0x303034), borde: hex(0x3E3E44), texto: hex(0xEDEDEF), texto_tenue: hex(0xA3A3AB), acento: hex(0x5B8CFF), hondo: hex(0x141416), claro: false },
     // Marino: azul marino profundo con acento cian.
-    ("Marino", [Color32::from_rgb(0x03, 0x0B, 0x21), Color32::from_rgb(0x07, 0x1A, 0x33), Color32::from_rgb(0x0B, 0x24, 0x40), Color32::from_rgb(0x16, 0x36, 0x5A), Color32::from_rgb(0xDC, 0xE8, 0xF2), Color32::from_rgb(0x7F, 0x98, 0xB0), Color32::from_rgb(0x3F, 0xB6, 0xD3)]),
+    Tema { nombre: "Marino", fondo: hex(0x030B21), panel: hex(0x071A33), elevado: hex(0x0B2440), borde: hex(0x16365A), texto: hex(0xDCE8F2), texto_tenue: hex(0x7F98B0), acento: hex(0x3FB6D3), hondo: hex(0x02081A), claro: false },
+    // Ébano: grises tostados con acento cobre, para sesiones largas con poca luz.
+    Tema { nombre: "Ébano", fondo: hex(0x1B1816), panel: hex(0x221E1B), elevado: hex(0x2E2925), borde: hex(0x3D3631), texto: hex(0xEAE3DC), texto_tenue: hex(0xA0958B), acento: hex(0xD98B4E), hondo: hex(0x141210), claro: false },
+    // Estudio claro: grises muy claros con el mismo acento azul, un tono más profundo.
+    Tema { nombre: "Estudio claro", fondo: hex(0xE9ECF0), panel: hex(0xF4F6F8), elevado: hex(0xFFFFFF), borde: hex(0xC9CFD6), texto: hex(0x1D232B), texto_tenue: hex(0x5E6874), acento: hex(0x2A78B5), hondo: hex(0xDDE2E8), claro: true },
+];
+
+/// Acentos elegibles (Ver → Acento). El primero deja el del tema.
+pub const ACENTOS: [(&str, Color32); 7] = [
+    ("Del tema", Color32::TRANSPARENT),
+    ("Azul", hex(0x4197D0)),
+    ("Cian", hex(0x3FB6D3)),
+    ("Verde", hex(0x4CB782)),
+    ("Cobre", hex(0xD98B4E)),
+    ("Violeta", hex(0x8C7CF0)),
+    ("Rosa", hex(0xE06C9F)),
 ];
 static TEMA: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static ACENTO: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
-fn color_tema(k: usize) -> Color32 {
-    TEMAS[TEMA.load(Relaxed).min(TEMAS.len() - 1)].1[k]
+/// El tema en uso.
+pub fn tema() -> &'static Tema {
+    &TEMAS[TEMA.load(Relaxed).min(TEMAS.len() - 1)]
 }
 #[allow(non_snake_case)]
 fn BG() -> Color32 {
-    color_tema(0)
+    tema().fondo
 }
 #[allow(non_snake_case)]
 fn PANEL() -> Color32 {
-    color_tema(1)
+    tema().panel
 }
 #[allow(non_snake_case)]
 fn ELEVATED() -> Color32 {
-    color_tema(2)
+    tema().elevado
 }
 #[allow(non_snake_case)]
 fn BORDER() -> Color32 {
-    color_tema(3)
+    tema().borde
 }
 #[allow(non_snake_case)]
 fn TEXT() -> Color32 {
-    color_tema(4)
+    tema().texto
 }
 #[allow(non_snake_case)]
 fn TEXT_DIM() -> Color32 {
-    color_tema(5)
+    tema().texto_tenue
 }
 #[allow(non_snake_case)]
 fn ACCENT() -> Color32 {
-    color_tema(6)
+    match ACENTO.load(Relaxed) {
+        0 => tema().acento,
+        k => ACENTOS.get(k).map_or(tema().acento, |a| a.1),
+    }
+}
+#[allow(non_snake_case)]
+fn HONDO() -> Color32 {
+    tema().hondo
 }
 /// Verde de reproducir (botón de play y cifras del transporte sonando).
 const VERDE_PLAY: Color32 = Color32::from_rgb(0x99, 0xD0, 0x44);
@@ -235,6 +283,11 @@ struct Config {
     midi_port: String,
     /// Altura del panel inferior (mixer, piano roll, analizador).
     bottom_h: f32,
+    /// Ancho de la biblioteca y del inspector (0 = por defecto).
+    lib_w: f32,
+    insp_w: f32,
+    /// Barra de menús visible (si no, los menús están en el botón ☰ de la barra superior).
+    ver_menus: bool,
     /// Atajos personalizados: comando → "Ctrl+Shift+S"; rueda: acción → modificadores.
     keys: HashMap<String, String>,
     wheel: HashMap<String, String>,
@@ -254,8 +307,9 @@ struct Config {
     author: String,
     /// Ventanas flotantes que se muestran separadas del programa (ventanas del sistema).
     separadas: Vec<String>,
-    /// Tema de color (índice en `TEMAS`).
+    /// Tema de color (índice en `TEMAS`) y acento (índice en `ACENTOS`, 0 = el del tema).
     tema: usize,
+    acento: usize,
     /// Ya se pasó a los tres temas actuales (antes había ocho y el índice era otro).
     temas_3: bool,
     /// Compensación de latencia de grabación: sin la medida automática (solo el ajuste) y ajuste fino
@@ -997,6 +1051,7 @@ impl App {
             config.save();
         }
         TEMA.store(config.tema, Relaxed);
+        ACENTO.store(config.acento.min(ACENTOS.len() - 1), Relaxed);
         // Fuente musical (Bravura, SMuFL) para la partitura.
         let mut fuentes = egui::FontDefinitions::default();
         fuentes.font_data.insert("bravura".into(), Arc::new(egui::FontData::from_static(partitura::FUENTE)));
@@ -3045,8 +3100,9 @@ fn describir_audio(c: &AudioConfig) -> String {
 }
 
 fn theme(ctx: &egui::Context) {
-    ctx.set_theme(egui::Theme::Dark);
-    let mut v = egui::Visuals::dark();
+    let claro = tema().claro;
+    ctx.set_theme(if claro { egui::Theme::Light } else { egui::Theme::Dark });
+    let mut v = if claro { egui::Visuals::light() } else { egui::Visuals::dark() };
     (v.panel_fill, v.window_fill, v.extreme_bg_color, v.faint_bg_color) = (PANEL(), PANEL(), BG(), ELEVATED());
     v.override_text_color = Some(TEXT());
     v.selection.bg_fill = ACCENT();
@@ -3125,6 +3181,24 @@ impl App {
     }
 }
 
+impl App {
+    /// Cambia el tema de color (índice en `TEMAS`) y lo recuerda.
+    pub fn elegir_tema(&mut self, ctx: &egui::Context, k: usize) {
+        self.config.tema = k.min(TEMAS.len() - 1);
+        TEMA.store(self.config.tema, Relaxed);
+        theme(ctx);
+        self.config.save();
+    }
+
+    /// Cambia el acento (índice en `ACENTOS`, 0 = el del tema) y lo recuerda.
+    pub fn elegir_acento(&mut self, ctx: &egui::Context, k: usize) {
+        self.config.acento = k.min(ACENTOS.len() - 1);
+        ACENTO.store(self.config.acento, Relaxed);
+        theme(ctx);
+        self.config.save();
+    }
+}
+
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
@@ -3151,20 +3225,29 @@ impl eframe::App for App {
             ctx.request_repaint_after(Duration::from_millis(200));
         }
         self.engine.scope_on.store(self.show_mixer && self.bottom_tab == 2, Relaxed);
-        // Franja del logo separada del menú; la barra de control crece según sus filas de cajas.
-        egui::Panel::top("title").exact_size(36.0).frame(egui::Frame::new().fill(BG()).inner_margin(egui::Margin { left: 12, right: 12, top: 4, bottom: 4 })).show(ui, |ui| self.title_bar(ui));
-        // Arriba: transporte con las vistas y, debajo, la barra de herramientas del arreglo.
-        egui::Panel::top("herramientas").exact_size(36.0).frame(egui::Frame::new().fill(ELEVATED()).inner_margin(egui::Margin::symmetric(12, 4))).show(ui, |ui| self.barra_herramientas(ui));
-        egui::Panel::bottom("status").exact_size(24.0).show(ui, |ui| self.status_bar(ui));
-        // Transporte abajo, como en las consolas de estudio: tiempo grande, botones y tempo.
-        egui::Panel::bottom("transporte").exact_size(56.0).frame(egui::Frame::new().fill(chrome::FONDO_HONDO).inner_margin(egui::Margin::symmetric(10, 6))).show(ui, |ui| self.barra_transporte(ui));
-        // Inspector y biblioteca a todo el alto (como en las consolas de estudio); el panel de abajo va
-        // entre los dos.
-        if self.show_inspector {
-            egui::Panel::left("inspector").default_size(250.0).min_size(220.0).resizable(true).frame(egui::Frame::new().fill(PANEL()).inner_margin(egui::Margin { left: 10, right: 10, top: 6, bottom: 6 })).show(ui, |ui| self.inspector(ui));
-        }
+        // Una sola barra arriba: menú, vistas, transporte, tiempo, herramientas y master.
+        egui::Panel::top("barra").exact_size(barra::ALTO).frame(egui::Frame::new().fill(ELEVATED()).inner_margin(egui::Margin::symmetric(10, 4)).stroke(egui::Stroke::new(1.0, BORDER()))).show(ui, |ui| self.barra_superior(ui));
+        egui::Panel::bottom("status").exact_size(24.0).frame(egui::Frame::new().fill(ELEVATED()).inner_margin(egui::Margin::symmetric(10, 0)).stroke(egui::Stroke::new(1.0, BORDER()))).show(ui, |ui| self.status_bar(ui));
+        // Biblioteca a la izquierda e inspector a la derecha, a todo el alto; el panel de abajo va
+        // entre los dos. Su ancho se recuerda.
+        let soltado = !ctx.input(|i| i.pointer.any_down());
         if self.show_lib && !self.lib_float {
-            egui::Panel::right("library").default_size(280.0).resizable(true).show(ui, |ui| self.library(ui));
+            let ancho = if self.config.lib_w > 0.0 { self.config.lib_w } else { 280.0 };
+            let r = egui::Panel::left("library").default_size(ancho).min_size(200.0).max_size(520.0).resizable(true).show(ui, |ui| self.library(ui));
+            let w = r.response.rect.width();
+            if soltado && (w - self.config.lib_w).abs() > 2.0 {
+                self.config.lib_w = w;
+                self.config.save();
+            }
+        }
+        if self.show_inspector {
+            let ancho = if self.config.insp_w > 0.0 { self.config.insp_w } else { 250.0 };
+            let r = egui::Panel::right("inspector").default_size(ancho).min_size(220.0).max_size(420.0).resizable(true).frame(egui::Frame::new().fill(PANEL()).inner_margin(egui::Margin { left: 10, right: 10, top: 6, bottom: 6 })).show(ui, |ui| self.inspector(ui));
+            let w = r.response.rect.width();
+            if soltado && (w - self.config.insp_w).abs() > 2.0 {
+                self.config.insp_w = w;
+                self.config.save();
+            }
         }
         if self.show_mixer {
             // El panel nunca tapa el arreglo entero: como mucho el 65 % del alto disponible.

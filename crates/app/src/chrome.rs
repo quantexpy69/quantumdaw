@@ -7,11 +7,9 @@ const BUFFERS: [u32; 7] = [0, 64, 128, 256, 512, 1024, 2048];
 /// Rejillas del ajuste: nombre y división de la redonda (0 = un compás entero).
 pub const REJILLAS: [(&str, f64); 7] = [("Compás", 0.0), ("1/2", 2.0), ("1/4", 4.0), ("1/8", 8.0), ("1/16", 16.0), ("1/32", 32.0), ("1/4 tresillo", 6.0)];
 const SIGNATURES: [(u32, u32); 8] = [(2, 4), (3, 4), (4, 4), (5, 4), (6, 8), (7, 8), (9, 8), (12, 8)];
-/// Fondo más hondo de la barra de transporte y los visores de tiempo.
-pub const FONDO_HONDO: Color32 = Color32::from_rgb(0x10, 0x16, 0x1B);
-
+/// Fondo más hondo de la barra de transporte y los visores de tiempo (sigue al tema).
 fn chrome_fondo() -> Color32 {
-    FONDO_HONDO
+    HONDO()
 }
 
 fn item(ui: &mut egui::Ui, label: &str, shortcut: &str) -> bool {
@@ -47,453 +45,442 @@ impl App {
     pub fn menu_bar(&mut self, ui: &mut egui::Ui) {
         egui::MenuBar::new().ui(ui, |ui| {
             ui.spacing_mut().item_spacing.x = 14.0;
-            ui.menu_button(RichText::new(tr("Archivo")).size(13.0), |ui| {
-                widgets::menu_style(ui);
-                if item(ui, tr("Nueva canción…"), "") {
-                    let r = self.open_dialog(true);
-                    self.report("Proyecto creado", r);
-                }
-                ui.menu_button(tr("Canciones recientes"), |ui| {
-                    widgets::menu_style(ui);
-                    for dir in self.config.recent.clone() {
-                        let name = dir.file_name().unwrap_or_default().to_string_lossy().to_string();
-                        if ui.button(name).on_hover_text(dir.display().to_string()).clicked() {
-                            let r = self.open_dir(dir);
-                            self.report("Proyecto abierto", r);
-                        }
-                    }
-                });
-                if item(ui, tr("Abrir canción…"), "") {
-                    let r = self.open_dialog(false);
-                    self.report("Proyecto abierto", r);
-                }
-                ui.menu_button(tr("Abrir sesión de otro programa"), |ui| {
-                    widgets::menu_style(ui);
-                    ui.label(RichText::new(tr("Se crea una canción nueva; la sesión original no se toca")).size(11.0).color(TEXT_DIM()));
-                    let mut elegido = None;
-                    for (nombre, ext) in [("Studio One (.song)", &["song"][..]), ("DAWproject: Cubase 14, Studio One, Bitwig (.dawproject)", &["dawproject"][..]), ("Cubase (.cpr): solo el audio", &["cpr", "npr"][..]), ("Pro Tools (.ptx): solo el audio", &["ptx", "ptf", "pts"][..])] {
-                        if ui.button(tr(nombre)).clicked() {
-                            elegido = rfd::FileDialog::new().set_title(tr(nombre)).add_filter(tr(nombre), ext).pick_file();
-                            ui.close();
-                        }
-                    }
-                    if ui.button(tr("Logic Pro (.logicx): solo el audio")).clicked() {
-                        elegido = rfd::FileDialog::new().set_title(tr("Elige la carpeta .logicx")).pick_folder();
-                        ui.close();
-                    }
-                    if let Some(f) = elegido
-                        && let Err(e) = self.abrir_sesion_externa(&f)
-                    {
-                        self.status = format!("{}: {e}", tr("No se pudo abrir la sesión"));
-                    }
-                });
-                ui.separator();
-                if item(ui, tr("Guardar"), tr("Ctrl+S")) {
-                    self.save();
-                }
-                if item(ui, tr("Guardar como…"), tr("Ctrl+Shift+S")) {
-                    let r = self.save_as();
-                    self.report("Proyecto guardado", r);
-                }
-                ui.separator();
-                ui.menu_button(tr("Importar"), |ui| {
-                    widgets::menu_style(ui);
-                    if item(ui, tr("Audio…"), tr("Ctrl+I")) {
-                        let files = rfd::FileDialog::new().add_filter("Audio", &AUDIO_EXT).pick_files();
-                        self.import(files.unwrap_or_default());
-                        ui.close();
-                    }
-                    if item(ui, tr("MIDI…"), "")
-                        && let Some(f) = rfd::FileDialog::new().add_filter("MIDI", &["mid", "midi"]).pick_file()
-                    {
-                        let at = self.pos();
-                        let r = self.importar_midi(&f, at);
-                        self.report(tr("MIDI importado"), r);
-                    }
-                    if item(ui, tr("Video…"), "")
-                        && let Some(f) = rfd::FileDialog::new().add_filter("Video", &video::VIDEO_EXT).pick_file()
-                    {
-                        let at = self.pos();
-                        self.import_video(f, at);
-                    }
-                });
-                ui.menu_button(tr("Exportar"), |ui| {
-                    widgets::menu_style(ui);
-                    if item(ui, tr("Audio…"), tr("Ctrl+E")) {
-                        self.abrir_exportar();
-                        ui.close();
-                    }
-                    if item(ui, tr("MIDI…"), "") {
-                        self.exportar_midi(None);
-                        ui.close();
-                    }
-                });
-                ui.separator();
-                if item(ui, tr("Datos de la canción y copyright…"), "") {
-                    self.open_main_menu(1);
-                }
-                if item(ui, tr("Pantalla inicial"), "") {
-                    self.open_main_menu(0);
-                }
-                ui.separator();
-                if item(ui, tr("Salir"), "") {
-                    ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
-                }
-            });
-            ui.menu_button(RichText::new(tr("Editar")).size(13.0), |ui| {
-                widgets::menu_style(ui);
-                if ui.add_enabled(!self.undo.is_empty(), egui::Button::new(tr("Deshacer")).shortcut_text("Ctrl+Z")).clicked() {
-                    self.undo();
-                }
-                if ui.add_enabled(!self.redo.is_empty(), egui::Button::new(tr("Rehacer")).shortcut_text("Ctrl+Shift+Z")).clicked() {
-                    self.redo();
-                }
-                ui.separator();
-                if item(ui, tr("Cortar"), tr("Ctrl+X")) {
-                    self.copy(true);
-                }
-                if item(ui, tr("Copiar"), tr("Ctrl+C")) {
-                    self.copy(false);
-                }
-                if item(ui, tr("Pegar en el cursor"), tr("Ctrl+V")) {
-                    self.paste();
-                }
-                if item(ui, tr("Eliminar"), tr("Supr")) {
-                    self.delete();
-                }
-                if item(ui, tr("Dividir en el cursor"), tr("S")) {
-                    self.split(self.pos());
-                }
-                if item(ui, tr("Seleccionar todo"), tr("Ctrl+A")) {
-                    self.select_all();
-                }
-                ui.separator();
-                if ui.add_enabled(self.time_sel.is_some(), egui::Button::new(tr("Loop = selección de tiempo"))).clicked() {
-                    let (a, b) = self.time_sel.unwrap_or_default();
-                    self.set_loop(a, b);
-                }
-                if item(ui, tr("Loop de todo el proyecto"), "") {
-                    self.loop_all();
-                }
-            });
-            ui.menu_button(RichText::new(tr("Ver")).size(13.0), |ui| {
-                widgets::menu_style(ui);
-                ui.checkbox(&mut self.show_lib, tr("Biblioteca (Y)"));
-                ui.checkbox(&mut self.show_mixer, tr("Panel inferior (X)"));
-                for (k, label) in [(0, "Mixer"), (6, "Dispositivos"), (1, "Piano roll"), (2, "Analizador")] {
-                    if ui.radio(self.show_mixer && self.bottom_tab == k, tr(label)).clicked() {
-                        (self.show_mixer, self.bottom_tab) = (true, k);
-                        self.vista_mix &= k != 0;
-                    }
-                }
-                ui.checkbox(&mut self.show_auto, tr("Automatización (A)"));
-                let mut plugins = !self.config.ocultar_plugins_pista;
-                if ui.checkbox(&mut plugins, tr("Botón de instrumento y plugins en las pistas")).changed() {
-                    self.config.ocultar_plugins_pista = !plugins;
-                    self.config.save();
-                }
-                ui.checkbox(&mut self.show_video, tr("Visor de video"));
-                ui.checkbox(&mut self.show_arrange, tr("Pista de arreglo (Intro, Estrofa, Coro…)"));
-                ui.checkbox(&mut self.show_chords, tr("Pista de acordes"));
-                ui.separator();
-                ui.checkbox(&mut self.lib_float, tr("Biblioteca flotante"));
-                ui.checkbox(&mut self.mixer_float, tr("Mixer flotante"));
-                let mut round = widgets::ROUND.load(Relaxed);
-                if ui.checkbox(&mut round, tr("Interfaz redondeada")).changed() {
-                    widgets::ROUND.store(round, Relaxed);
-                    self.config.square = !round;
-                    self.config.save();
-                    theme(ui.ctx());
-                }
-                ui.menu_button(tr("Espacio de trabajo"), |ui| {
-                    widgets::menu_style(ui);
-                    for (k, (nombre, desc, ..)) in welcome::ESPACIOS.iter().enumerate() {
-                        if ui.button(tr(nombre)).on_hover_text(tr(desc)).clicked() {
-                            self.aplicar_espacio(k);
-                        }
-                    }
-                });
-                if item(ui, "QUANTUM Partitura…", "") {
-                    self.partitura_app.abierto = true;
-                }
-                if item(ui, tr("Mastering y loudness…"), "") {
-                    self.mastering.abierta = true;
-                }
-                ui.menu_button(tr("Tema"), |ui| {
-                    widgets::menu_style(ui);
-                    for (k, (nombre, colores)) in TEMAS.iter().enumerate() {
-                        let texto = RichText::new(tr(nombre)).color(colores[6]).strong();
-                        if ui.radio(self.config.tema == k, texto).clicked() {
-                            self.config.tema = k;
-                            TEMA.store(k, Relaxed);
-                            theme(ui.ctx());
-                            self.config.save();
-                        }
-                    }
-                });
-                ui.menu_button(tr("Tamaño de la interfaz"), |ui| {
-                    widgets::menu_style(ui);
-                    let current = ui.ctx().zoom_factor();
-                    for (label, z) in [("90 %", 0.9), ("100 %", 1.0), ("115 %", 1.15), ("130 %", 1.3), ("150 %", 1.5), ("175 %", 1.75)] {
-                        if ui.radio((current - z).abs() < 0.01, tr(label)).clicked() {
-                            ui.ctx().set_zoom_factor(z);
-                            self.config.ui_scale = z;
-                            self.config.save();
-                        }
-                    }
-                });
-                ui.separator();
-                if item(ui, tr("Acercar"), "+") {
-                    self.zoom(1.25);
-                }
-                if item(ui, tr("Alejar"), "-") {
-                    self.zoom(0.8);
-                }
-                ui.menu_button(tr("Altura de pistas"), |ui| {
-                    widgets::menu_style(ui);
-                    ui.label(RichText::new(tr("Afecta a las pistas seleccionadas (o a todas). También puedes arrastrar el borde inferior de cada cabecera.")).size(11.0).color(TEXT_DIM()));
-                    for (label, h) in [("Compacta", timeline::MIN_H), ("Normal", TRACK_H), ("Grande", 160.0), ("Muy grande", 240.0)] {
-                        if ui.button(tr(label)).clicked() {
-                            let any = self.s.tracks.iter().any(|t| t.selected);
-                            self.s.tracks.iter_mut().filter(|t| !any || t.selected).for_each(|t| t.height = h);
-                        }
-                    }
-                });
-                if item(ui, tr("Ajustar proyecto a la ventana"), "") {
-                    let secs = (self.project_end() as f32 / self.sr() as f32).max(1.0);
-                    (self.pps, self.sx) = ((ui.ctx().content_rect().width() - self.header_w() - 40.0) / secs, 0.0);
-                }
-                ui.separator();
-                if item(ui, tr("Ir al inicio"), tr("Inicio")) {
-                    self.go(0);
-                }
-                if item(ui, tr("Ir al final"), tr("Fin")) {
-                    self.go(self.project_end());
-                }
-            });
-            ui.menu_button(RichText::new(tr("Pista")).size(13.0), |ui| {
-                widgets::menu_style(ui);
-                if item(ui, tr("Nueva pista…"), tr("Ctrl+T")) {
-                    self.dialog = Some(Dialog::NewTrack(String::new(), TrackKind::AudioStereo, 1, None));
-                }
-                if item(ui, tr("Agrupar seleccionadas"), "") {
-                    self.group_selected();
-                }
-                if item(ui, tr("Grupos…"), "") {
-                    self.dialog = Some(Dialog::Groups);
-                }
-                ui.separator();
-                let mut proxies = self.config.proxies;
-                if ui.checkbox(&mut proxies, tr("Trabajar con proxys (ahorra procesador)")).on_hover_text(tr("Las pistas con instrumento o efectos suenan desde un render previo guardado en Proxies/; al editarlas vuelven a sonar en vivo hasta actualizar")).changed() {
-                    self.cambiar_proxies(proxies);
-                }
-                if ui.add_enabled(self.config.proxies, egui::Button::new(tr("Actualizar proxys"))).clicked() {
-                    let r = self.actualizar_proxies();
-                    self.status = match r {
-                        Ok(n) => format!("{n} {}", tr("proxys generados")),
-                        Err(e) => format!("{}: {e}", tr("No se pudieron generar los proxys")),
-                    };
-                }
-                ui.separator();
-                if item(ui, tr("Eliminar pistas seleccionadas"), "") {
-                    self.delete_tracks(|_, t| t.selected);
-                }
-            });
-            ui.menu_button(RichText::new(tr("Herramientas")).size(13.0), |ui| {
-                widgets::menu_style(ui);
-                for (tool, label) in [(Tool::Select, "Selección (V)"), (Tool::Pencil, "Lápiz de automatización (P)"), (Tool::Blade, "Cuchilla (B)"), (Tool::Ganancia, "Línea de ganancia de regiones (G)")] {
-                    if ui.radio(self.tool == tool, tr(label)).clicked() {
-                        self.set_tool(tool);
-                    }
-                }
-                ui.checkbox(&mut self.snap, tr("Ajustar a la rejilla (N)"));
-                let mut metro = self.engine.metronome.load(Relaxed);
-                if ui.checkbox(&mut metro, tr("Metrónomo (K)")).changed() {
-                    self.engine.metronome.store(metro, Relaxed);
-                }
-                ui.separator();
-                if item(ui, tr("Atajos de teclado y ratón…"), "") {
-                    self.dialog = Some(Dialog::Keys(None));
-                }
-                if item(ui, tr("Crear kit de batería desde una carpeta…"), "") {
-                    self.abrir_kits();
-                }
-                if Self::drummer_disponible() && item(ui, tr("Q Drums…"), "") {
-                    self.abrir_drummer(None);
-                }
-                if item(ui, tr("Licencias QUANTUM Pro…"), "") {
-                    self.licencias_abierta = true;
-                }
-                ui.menu_button(tr("Idioma"), |ui| {
-                    widgets::menu_style(ui);
-                    for (k, name) in i18n::LANGS.iter().enumerate() {
-                        if ui.radio(self.config.lang == k as u8, *name).clicked() {
-                            self.config.lang = k as u8;
-                            i18n::set(k as u8);
-                            self.config.save();
-                        }
-                    }
-                });
-                if item(ui, tr("Configuración de audio…"), "") {
-                    self.dialog = Some(Dialog::Settings(self.audio.clone(), self.rec_bits, engine::audio_devices(), engine::midi_ports(), self.config.midi_port.clone()));
-                }
-                ui.separator();
-                if item(ui, tr("Enviar informe de error…"), "") {
-                    informes::guardar("error", tr("Informe enviado por el usuario desde el menú"), "");
-                    self.informe = informes::pendiente();
-                }
-                if item(ui, tr("Abrir carpeta de registros"), "") {
-                    informes::abrir_carpeta(&informes::carpeta());
-                }
-                if item(ui, tr("Buscar actualizaciones…"), "") {
-                    self.buscar_actualizaciones();
-                }
-            });
-            // Vistas en la misma fila que el menú (como las barras de las consolas de estudio).
-            ui.add_space(18.0);
-            ui.spacing_mut().item_spacing.x = 2.0;
-            self.bar_group(ui, "views");
-            // Botón «Inicio», pegado al borde derecho de la ventana: vuelve a la pantalla inicial.
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.add_space(6.0);
-                let (r, resp) = ui.allocate_exact_size(vec2(78.0, 24.0), egui::Sense::click());
-                let p = ui.painter();
-                let tinta = if resp.hovered() { ACCENT() } else { TEXT() };
-                p.rect(r, rr(3.0), ELEVATED(), Stroke::new(1.0, BORDER()), egui::StrokeKind::Inside);
-                // Casita dibujada: tejado y cuerpo con puerta.
-                let c = r.left_center() + vec2(15.0, 0.5);
-                p.add(egui::Shape::convex_polygon(vec![c + vec2(-6.5, -1.0), c + vec2(0.0, -7.0), c + vec2(6.5, -1.0)], tinta, Stroke::NONE));
-                p.rect_filled(egui::Rect::from_min_max(c + vec2(-4.5, -1.5), c + vec2(4.5, 6.0)), 1.0, tinta);
-                p.rect_filled(egui::Rect::from_min_max(c + vec2(-1.3, 2.0), c + vec2(1.3, 6.0)), 0.0, ELEVATED());
-                p.text(r.left_center() + vec2(28.0, 0.0), egui::Align2::LEFT_CENTER, tr("Inicio"), egui::FontId::proportional(12.5), tinta);
-                if resp.on_hover_text(tr("Volver a Pantalla Inicial")).clicked() {
-                    self.open_main_menu(0);
-                }
-                // Canción abierta (y artista), como en la barra de título.
-                ui.add_space(12.0);
-                let song = if self.meta.title.is_empty() { self.dir.file_name().unwrap_or_default().to_string_lossy().to_string() } else { self.meta.title.clone() };
-                if !self.meta.artist.is_empty() {
-                    ui.label(RichText::new(format!("· {}", self.meta.artist)).size(12.0).color(TEXT_DIM()));
-                }
-                // Clic en el nombre: ponerle nombre a la canción (y a su carpeta) y el artista.
-                let b = egui::Button::new(RichText::new(&song).size(12.5).strong().color(TEXT())).fill(ELEVATED()).stroke(Stroke::new(1.0, BORDER())).corner_radius(widgets::rr(3.0)).min_size(vec2(0.0, 24.0));
-                let (mut renombrar, mut abierto) = (false, false);
-                // Solo se cierra al hacer clic fuera (o con Enter): un clic en el campo de texto no lo cierra.
-                let config = egui::containers::menu::MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
-                egui::containers::menu::MenuButton::from_button(b)
-                    .config(config)
-                    .ui(ui, |ui| {
-                        abierto = true;
-                        widgets::menu_style(ui);
-                        ui.set_min_width(260.0);
-                        ui.label(RichText::new(tr("NOMBRE DE LA CANCIÓN")).size(10.0).color(TEXT_DIM()));
-                        if self.meta.title.is_empty() {
-                            self.meta.title = self.dir.file_name().unwrap_or_default().to_string_lossy().to_string();
-                        }
-                        if self.titulo_al_abrir.is_none() {
-                            self.titulo_al_abrir = Some((self.meta.title.clone(), self.meta.artist.clone()));
-                            // Al abrir, el cursor ya está en el nombre para escribir.
-                            ui.memory_mut(|m| m.request_focus(egui::Id::new("titulo-cancion")));
-                        }
-                        let r = ui.add(egui::TextEdit::singleline(&mut self.meta.title).id(egui::Id::new("titulo-cancion")).desired_width(240.0));
-                        renombrar |= r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                        ui.label(RichText::new(tr("ARTISTA")).size(10.0).color(TEXT_DIM()));
-                        ui.add(egui::TextEdit::singleline(&mut self.meta.artist).desired_width(240.0).hint_text(tr("Opcional")));
-                        ui.add_space(4.0);
-                        if ui.button(tr("Guardar con este nombre")).on_hover_text(tr("Renombra también la carpeta de la canción y la guarda")).clicked() {
-                            renombrar = true;
-                        }
-                        ui.separator();
-                        // Proyecto (disco, EP, cliente) donde está la canción: se puede mover a otro.
-                        let raiz = projects_dir();
-                        let actual = self.dir.parent().filter(|d| d.parent() == Some(raiz.as_path())).and_then(|d| d.file_name()).map(|n| n.to_string_lossy().to_string());
-                        ui.label(RichText::new(tr("PROYECTO")).size(10.0).color(TEXT_DIM()));
-                        ui.label(RichText::new(actual.clone().unwrap_or_else(|| tr("Sin proyecto").to_string())).color(TEXT()));
-                        let mut destino: Option<PathBuf> = None;
-                        ui.menu_button(tr("Mover a un proyecto"), |ui| {
-                            widgets::menu_style(ui);
-                            if actual.is_some() && ui.button(tr("Sin proyecto")).clicked() {
-                                destino = Some(raiz.clone());
-                            }
-                            for (nombre, dir) in welcome::proyectos() {
-                                if Some(&nombre) != actual.as_ref() && ui.button(&nombre).clicked() {
-                                    destino = Some(dir);
-                                }
-                            }
-                            ui.separator();
-                            let id = egui::Id::new("proyecto-nuevo-cancion");
-                            let mut nuevo: String = ui.data(|d| d.get_temp(id)).unwrap_or_default();
-                            ui.horizontal(|ui| {
-                                ui.add(egui::TextEdit::singleline(&mut nuevo).hint_text(tr("Proyecto nuevo")).desired_width(150.0));
-                                if ui.add_enabled(!nuevo.trim().is_empty(), egui::Button::new(tr("Crear y mover"))).clicked() {
-                                    match welcome::crear_proyecto(nuevo.trim(), &self.config.author) {
-                                        Ok(d) => destino = Some(d),
-                                        Err(e) => self.status = format!("Error: {e}"),
-                                    }
-                                    nuevo.clear();
-                                }
-                            });
-                            ui.data_mut(|d| d.insert_temp(id, nuevo));
-                        });
-                        if let Some(d) = destino {
-                            // Se guarda antes de mover, para que la canción quede igual en su lugar nuevo.
-                            self.save();
-                            let origen = self.dir.clone();
-                            let r = self.mover_cancion(&origen, &d);
-                            self.report(format!("{} «{}»", tr("Canción movida a"), d.file_name().unwrap_or_default().to_string_lossy()), r);
-                            renombrar = false;
-                            ui.close();
-                        }
-                        if renombrar {
-                            ui.close();
-                        }
-                    })
-                    .0
-                    .on_hover_text(tr("Clic: ponerle nombre a la canción"));
-                // Al cerrarse el menú (clic fuera), el nombre y el artista cambiados se guardan solos.
-                if !abierto && let Some((titulo, artista)) = self.titulo_al_abrir.take() {
-                    renombrar |= titulo != self.meta.title || artista != self.meta.artist;
-                }
-                if renombrar {
-                    self.titulo_al_abrir = None;
-                    let nombre = self.meta.title.clone();
-                    let r = self.renombrar_carpeta(&nombre);
-                    if r.is_ok() {
-                        self.save();
-                    } else {
-                        self.report("", r);
-                    }
-                }
-            });
+            self.menus(ui);
         });
     }
 
-    /// Barra de transporte (abajo): frecuencia, tiempo y compases grandes, botones de transporte,
-    /// metrónomo, métrica y tempo, centrados en la ventana.
-    pub fn barra_transporte(&mut self, ui: &mut egui::Ui) {
-        let fila = ui.max_rect();
-        let ancho = self.bar_widths.get(3).copied().unwrap_or(0.0);
-        let x = (fila.center().x - ancho / 2.0).max(fila.left());
-        let caja = egui::Rect::from_min_max(egui::pos2(x, fila.top()), fila.max);
-        let mut hijo = ui.new_child(egui::UiBuilder::new().max_rect(caja).layout(egui::Layout::left_to_right(egui::Align::Center)));
-        hijo.spacing_mut().interact_size.y = 30.0;
-        hijo.label(RichText::new(format!("{:.1} kHz", self.engine.sample_rate as f32 / 1000.0)).size(12.0).color(TEXT_DIM()));
-        hijo.add_space(18.0);
-        self.lcd_box(&mut hijo);
-        hijo.add_space(18.0);
-        widgets::grupo(&mut hijo, |ui| self.transport_box(ui));
-        let w = hijo.min_rect().width();
-        if self.bar_widths.len() < 5 {
-            self.bar_widths.resize(5, 0.0);
+    /// Los menús (Archivo, Editar, Ver…): en la barra de menús o dentro del botón ☰.
+    pub fn menus(&mut self, ui: &mut egui::Ui) {
+        ui.menu_button(RichText::new(tr("Archivo")).size(13.0), |ui| {
+            widgets::menu_style(ui);
+            if item(ui, tr("Nueva canción…"), "") {
+                let r = self.open_dialog(true);
+                self.report("Proyecto creado", r);
+            }
+            ui.menu_button(tr("Canciones recientes"), |ui| {
+                widgets::menu_style(ui);
+                for dir in self.config.recent.clone() {
+                    let name = dir.file_name().unwrap_or_default().to_string_lossy().to_string();
+                    if ui.button(name).on_hover_text(dir.display().to_string()).clicked() {
+                        let r = self.open_dir(dir);
+                        self.report("Proyecto abierto", r);
+                    }
+                }
+            });
+            if item(ui, tr("Abrir canción…"), "") {
+                let r = self.open_dialog(false);
+                self.report("Proyecto abierto", r);
+            }
+            ui.menu_button(tr("Abrir sesión de otro programa"), |ui| {
+                widgets::menu_style(ui);
+                ui.label(RichText::new(tr("Se crea una canción nueva; la sesión original no se toca")).size(11.0).color(TEXT_DIM()));
+                let mut elegido = None;
+                for (nombre, ext) in [("Studio One (.song)", &["song"][..]), ("DAWproject: Cubase 14, Studio One, Bitwig (.dawproject)", &["dawproject"][..]), ("Cubase (.cpr): solo el audio", &["cpr", "npr"][..]), ("Pro Tools (.ptx): solo el audio", &["ptx", "ptf", "pts"][..])] {
+                    if ui.button(tr(nombre)).clicked() {
+                        elegido = rfd::FileDialog::new().set_title(tr(nombre)).add_filter(tr(nombre), ext).pick_file();
+                        ui.close();
+                    }
+                }
+                if ui.button(tr("Logic Pro (.logicx): solo el audio")).clicked() {
+                    elegido = rfd::FileDialog::new().set_title(tr("Elige la carpeta .logicx")).pick_folder();
+                    ui.close();
+                }
+                if let Some(f) = elegido
+                    && let Err(e) = self.abrir_sesion_externa(&f)
+                {
+                    self.status = format!("{}: {e}", tr("No se pudo abrir la sesión"));
+                }
+            });
+            ui.separator();
+            if item(ui, tr("Guardar"), tr("Ctrl+S")) {
+                self.save();
+            }
+            if item(ui, tr("Guardar como…"), tr("Ctrl+Shift+S")) {
+                let r = self.save_as();
+                self.report("Proyecto guardado", r);
+            }
+            ui.separator();
+            ui.menu_button(tr("Importar"), |ui| {
+                widgets::menu_style(ui);
+                if item(ui, tr("Audio…"), tr("Ctrl+I")) {
+                    let files = rfd::FileDialog::new().add_filter("Audio", &AUDIO_EXT).pick_files();
+                    self.import(files.unwrap_or_default());
+                    ui.close();
+                }
+                if item(ui, tr("MIDI…"), "")
+                    && let Some(f) = rfd::FileDialog::new().add_filter("MIDI", &["mid", "midi"]).pick_file()
+                {
+                    let at = self.pos();
+                    let r = self.importar_midi(&f, at);
+                    self.report(tr("MIDI importado"), r);
+                }
+                if item(ui, tr("Video…"), "")
+                    && let Some(f) = rfd::FileDialog::new().add_filter("Video", &video::VIDEO_EXT).pick_file()
+                {
+                    let at = self.pos();
+                    self.import_video(f, at);
+                }
+            });
+            ui.menu_button(tr("Exportar"), |ui| {
+                widgets::menu_style(ui);
+                if item(ui, tr("Audio…"), tr("Ctrl+E")) {
+                    self.abrir_exportar();
+                    ui.close();
+                }
+                if item(ui, tr("MIDI…"), "") {
+                    self.exportar_midi(None);
+                    ui.close();
+                }
+            });
+            ui.separator();
+            if item(ui, tr("Datos de la canción y copyright…"), "") {
+                self.open_main_menu(1);
+            }
+            if item(ui, tr("Pantalla inicial"), "") {
+                self.open_main_menu(0);
+            }
+            ui.separator();
+            if item(ui, tr("Salir"), "") {
+                ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+        });
+        ui.menu_button(RichText::new(tr("Editar")).size(13.0), |ui| {
+            widgets::menu_style(ui);
+            if ui.add_enabled(!self.undo.is_empty(), egui::Button::new(tr("Deshacer")).shortcut_text("Ctrl+Z")).clicked() {
+                self.undo();
+            }
+            if ui.add_enabled(!self.redo.is_empty(), egui::Button::new(tr("Rehacer")).shortcut_text("Ctrl+Shift+Z")).clicked() {
+                self.redo();
+            }
+            ui.separator();
+            if item(ui, tr("Cortar"), tr("Ctrl+X")) {
+                self.copy(true);
+            }
+            if item(ui, tr("Copiar"), tr("Ctrl+C")) {
+                self.copy(false);
+            }
+            if item(ui, tr("Pegar en el cursor"), tr("Ctrl+V")) {
+                self.paste();
+            }
+            if item(ui, tr("Eliminar"), tr("Supr")) {
+                self.delete();
+            }
+            if item(ui, tr("Dividir en el cursor"), tr("S")) {
+                self.split(self.pos());
+            }
+            if item(ui, tr("Seleccionar todo"), tr("Ctrl+A")) {
+                self.select_all();
+            }
+            ui.separator();
+            if ui.add_enabled(self.time_sel.is_some(), egui::Button::new(tr("Loop = selección de tiempo"))).clicked() {
+                let (a, b) = self.time_sel.unwrap_or_default();
+                self.set_loop(a, b);
+            }
+            if item(ui, tr("Loop de todo el proyecto"), "") {
+                self.loop_all();
+            }
+        });
+        ui.menu_button(RichText::new(tr("Ver")).size(13.0), |ui| {
+            widgets::menu_style(ui);
+            ui.checkbox(&mut self.show_lib, tr("Biblioteca (Y)"));
+            ui.checkbox(&mut self.show_mixer, tr("Panel inferior (X)"));
+            for (k, label) in [(0, "Mixer"), (6, "Dispositivos"), (1, "Piano roll"), (2, "Analizador")] {
+                if ui.radio(self.show_mixer && self.bottom_tab == k, tr(label)).clicked() {
+                    (self.show_mixer, self.bottom_tab) = (true, k);
+                    self.vista_mix &= k != 0;
+                }
+            }
+            ui.checkbox(&mut self.show_auto, tr("Automatización (A)"));
+            let mut plugins = !self.config.ocultar_plugins_pista;
+            if ui.checkbox(&mut plugins, tr("Botón de instrumento y plugins en las pistas")).changed() {
+                self.config.ocultar_plugins_pista = !plugins;
+                self.config.save();
+            }
+            ui.checkbox(&mut self.show_video, tr("Visor de video"));
+            ui.checkbox(&mut self.show_arrange, tr("Pista de arreglo (Intro, Estrofa, Coro…)"));
+            ui.checkbox(&mut self.show_chords, tr("Pista de acordes"));
+            ui.separator();
+            if ui.checkbox(&mut self.config.ver_menus, tr("Barra de menús")).on_hover_text(tr("Sin ella, los menús están en el botón ☰ de la barra superior")).changed() {
+                self.config.save();
+            }
+            ui.checkbox(&mut self.lib_float, tr("Biblioteca flotante"));
+            ui.checkbox(&mut self.mixer_float, tr("Mixer flotante"));
+            let mut round = widgets::ROUND.load(Relaxed);
+            if ui.checkbox(&mut round, tr("Interfaz redondeada")).changed() {
+                widgets::ROUND.store(round, Relaxed);
+                self.config.square = !round;
+                self.config.save();
+                theme(ui.ctx());
+            }
+            ui.menu_button(tr("Espacio de trabajo"), |ui| {
+                widgets::menu_style(ui);
+                for (k, (nombre, desc, ..)) in welcome::ESPACIOS.iter().enumerate() {
+                    if ui.button(tr(nombre)).on_hover_text(tr(desc)).clicked() {
+                        self.aplicar_espacio(k);
+                    }
+                }
+            });
+            if item(ui, "QUANTUM Partitura…", "") {
+                self.partitura_app.abierto = true;
+            }
+            if item(ui, tr("Mastering y loudness…"), "") {
+                self.mastering.abierta = true;
+            }
+            ui.menu_button(tr("Tema"), |ui| {
+                widgets::menu_style(ui);
+                for (k, t) in TEMAS.iter().enumerate() {
+                    let texto = RichText::new(tr(t.nombre)).color(if t.claro { TEXT() } else { t.acento }).strong();
+                    if ui.radio(self.config.tema == k, texto).clicked() {
+                        self.elegir_tema(ui.ctx(), k);
+                    }
+                }
+            });
+            ui.menu_button(tr("Acento"), |ui| {
+                widgets::menu_style(ui);
+                for (k, (nombre, color)) in ACENTOS.iter().enumerate() {
+                    let color = if k == 0 { tema().acento } else { *color };
+                    if ui.radio(self.config.acento == k, RichText::new(tr(nombre)).color(color).strong()).clicked() {
+                        self.elegir_acento(ui.ctx(), k);
+                    }
+                }
+            });
+            ui.menu_button(tr("Tamaño de la interfaz"), |ui| {
+                widgets::menu_style(ui);
+                let current = ui.ctx().zoom_factor();
+                for (label, z) in [("90 %", 0.9), ("100 %", 1.0), ("115 %", 1.15), ("130 %", 1.3), ("150 %", 1.5), ("175 %", 1.75)] {
+                    if ui.radio((current - z).abs() < 0.01, tr(label)).clicked() {
+                        ui.ctx().set_zoom_factor(z);
+                        self.config.ui_scale = z;
+                        self.config.save();
+                    }
+                }
+            });
+            ui.separator();
+            if item(ui, tr("Acercar"), "+") {
+                self.zoom(1.25);
+            }
+            if item(ui, tr("Alejar"), "-") {
+                self.zoom(0.8);
+            }
+            ui.menu_button(tr("Altura de pistas"), |ui| {
+                widgets::menu_style(ui);
+                ui.label(RichText::new(tr("Afecta a las pistas seleccionadas (o a todas). También puedes arrastrar el borde inferior de cada cabecera.")).size(11.0).color(TEXT_DIM()));
+                for (label, h) in [("Compacta", timeline::MIN_H), ("Normal", TRACK_H), ("Grande", 160.0), ("Muy grande", 240.0)] {
+                    if ui.button(tr(label)).clicked() {
+                        let any = self.s.tracks.iter().any(|t| t.selected);
+                        self.s.tracks.iter_mut().filter(|t| !any || t.selected).for_each(|t| t.height = h);
+                    }
+                }
+            });
+            if item(ui, tr("Ajustar proyecto a la ventana"), "") {
+                let secs = (self.project_end() as f32 / self.sr() as f32).max(1.0);
+                (self.pps, self.sx) = ((ui.ctx().content_rect().width() - self.header_w() - 40.0) / secs, 0.0);
+            }
+            ui.separator();
+            if item(ui, tr("Ir al inicio"), tr("Inicio")) {
+                self.go(0);
+            }
+            if item(ui, tr("Ir al final"), tr("Fin")) {
+                self.go(self.project_end());
+            }
+        });
+        ui.menu_button(RichText::new(tr("Pista")).size(13.0), |ui| {
+            widgets::menu_style(ui);
+            if item(ui, tr("Nueva pista…"), tr("Ctrl+T")) {
+                self.dialog = Some(Dialog::NewTrack(String::new(), TrackKind::AudioStereo, 1, None));
+            }
+            if item(ui, tr("Agrupar seleccionadas"), "") {
+                self.group_selected();
+            }
+            if item(ui, tr("Grupos…"), "") {
+                self.dialog = Some(Dialog::Groups);
+            }
+            ui.separator();
+            let mut proxies = self.config.proxies;
+            if ui.checkbox(&mut proxies, tr("Trabajar con proxys (ahorra procesador)")).on_hover_text(tr("Las pistas con instrumento o efectos suenan desde un render previo guardado en Proxies/; al editarlas vuelven a sonar en vivo hasta actualizar")).changed() {
+                self.cambiar_proxies(proxies);
+            }
+            if ui.add_enabled(self.config.proxies, egui::Button::new(tr("Actualizar proxys"))).clicked() {
+                let r = self.actualizar_proxies();
+                self.status = match r {
+                    Ok(n) => format!("{n} {}", tr("proxys generados")),
+                    Err(e) => format!("{}: {e}", tr("No se pudieron generar los proxys")),
+                };
+            }
+            ui.separator();
+            if item(ui, tr("Eliminar pistas seleccionadas"), "") {
+                self.delete_tracks(|_, t| t.selected);
+            }
+        });
+        ui.menu_button(RichText::new(tr("Herramientas")).size(13.0), |ui| {
+            widgets::menu_style(ui);
+            for (tool, label) in [(Tool::Select, "Selección (V)"), (Tool::Pencil, "Lápiz de automatización (P)"), (Tool::Blade, "Cuchilla (B)"), (Tool::Ganancia, "Línea de ganancia de regiones (G)")] {
+                if ui.radio(self.tool == tool, tr(label)).clicked() {
+                    self.set_tool(tool);
+                }
+            }
+            ui.checkbox(&mut self.snap, tr("Ajustar a la rejilla (N)"));
+            let mut metro = self.engine.metronome.load(Relaxed);
+            if ui.checkbox(&mut metro, tr("Metrónomo (K)")).changed() {
+                self.engine.metronome.store(metro, Relaxed);
+            }
+            ui.separator();
+            if item(ui, tr("Atajos de teclado y ratón…"), "") {
+                self.dialog = Some(Dialog::Keys(None));
+            }
+            if item(ui, tr("Crear kit de batería desde una carpeta…"), "") {
+                self.abrir_kits();
+            }
+            if Self::drummer_disponible() && item(ui, tr("Q Drums…"), "") {
+                self.abrir_drummer(None);
+            }
+            if item(ui, tr("Licencias QUANTUM Pro…"), "") {
+                self.licencias_abierta = true;
+            }
+            ui.menu_button(tr("Idioma"), |ui| {
+                widgets::menu_style(ui);
+                for (k, name) in i18n::LANGS.iter().enumerate() {
+                    if ui.radio(self.config.lang == k as u8, *name).clicked() {
+                        self.config.lang = k as u8;
+                        i18n::set(k as u8);
+                        self.config.save();
+                    }
+                }
+            });
+            if item(ui, tr("Configuración de audio…"), "") {
+                self.dialog = Some(Dialog::Settings(self.audio.clone(), self.rec_bits, engine::audio_devices(), engine::midi_ports(), self.config.midi_port.clone()));
+            }
+            ui.separator();
+            if item(ui, tr("Enviar informe de error…"), "") {
+                informes::guardar("error", tr("Informe enviado por el usuario desde el menú"), "");
+                self.informe = informes::pendiente();
+            }
+            if item(ui, tr("Abrir carpeta de registros"), "") {
+                informes::abrir_carpeta(&informes::carpeta());
+            }
+            if item(ui, tr("Buscar actualizaciones…"), "") {
+                self.buscar_actualizaciones();
+            }
+        });
+    }
+
+    /// Botón «Inicio»: vuelve a la pantalla inicial.
+    pub fn boton_inicio(&mut self, ui: &mut egui::Ui) {
+        let (r, resp) = ui.allocate_exact_size(vec2(78.0, 24.0), egui::Sense::click());
+        let p = ui.painter();
+        let tinta = if resp.hovered() { ACCENT() } else { TEXT() };
+        p.rect(r, rr(3.0), ELEVATED(), Stroke::new(1.0, BORDER()), egui::StrokeKind::Inside);
+        // Casita dibujada: tejado y cuerpo con puerta.
+        let c = r.left_center() + vec2(15.0, 0.5);
+        p.add(egui::Shape::convex_polygon(vec![c + vec2(-6.5, -1.0), c + vec2(0.0, -7.0), c + vec2(6.5, -1.0)], tinta, Stroke::NONE));
+        p.rect_filled(egui::Rect::from_min_max(c + vec2(-4.5, -1.5), c + vec2(4.5, 6.0)), 1.0, tinta);
+        p.rect_filled(egui::Rect::from_min_max(c + vec2(-1.3, 2.0), c + vec2(1.3, 6.0)), 0.0, ELEVATED());
+        p.text(r.left_center() + vec2(28.0, 0.0), egui::Align2::LEFT_CENTER, tr("Inicio"), egui::FontId::proportional(12.5), tinta);
+        if resp.on_hover_text(tr("Volver a Pantalla Inicial")).clicked() {
+            self.open_main_menu(0);
         }
-        if (self.bar_widths[3] - w).abs() > 1.0 {
-            self.bar_widths[3] = w;
-            ui.ctx().request_discard("centrar el transporte");
+    }
+
+    /// Nombre de la canción abierta (clic: renombrarla, artista y proyecto) y su artista.
+    pub fn boton_cancion(&mut self, ui: &mut egui::Ui) {
+        // Canción abierta (y artista), como en la barra de título.
+        let song = if self.meta.title.is_empty() { self.dir.file_name().unwrap_or_default().to_string_lossy().to_string() } else { self.meta.title.clone() };
+        // Clic en el nombre: ponerle nombre a la canción (y a su carpeta) y el artista.
+        let b = egui::Button::new(RichText::new(&song).size(12.5).strong().color(TEXT())).fill(ELEVATED()).stroke(Stroke::new(1.0, BORDER())).corner_radius(widgets::rr(3.0)).min_size(vec2(0.0, 24.0));
+        let (mut renombrar, mut abierto) = (false, false);
+        // Solo se cierra al hacer clic fuera (o con Enter): un clic en el campo de texto no lo cierra.
+        let config = egui::containers::menu::MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+        egui::containers::menu::MenuButton::from_button(b)
+            .config(config)
+            .ui(ui, |ui| {
+                abierto = true;
+                widgets::menu_style(ui);
+                ui.set_min_width(260.0);
+                ui.label(RichText::new(tr("NOMBRE DE LA CANCIÓN")).size(10.0).color(TEXT_DIM()));
+                if self.meta.title.is_empty() {
+                    self.meta.title = self.dir.file_name().unwrap_or_default().to_string_lossy().to_string();
+                }
+                if self.titulo_al_abrir.is_none() {
+                    self.titulo_al_abrir = Some((self.meta.title.clone(), self.meta.artist.clone()));
+                    // Al abrir, el cursor ya está en el nombre para escribir.
+                    ui.memory_mut(|m| m.request_focus(egui::Id::new("titulo-cancion")));
+                }
+                let r = ui.add(egui::TextEdit::singleline(&mut self.meta.title).id(egui::Id::new("titulo-cancion")).desired_width(240.0));
+                renombrar |= r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                ui.label(RichText::new(tr("ARTISTA")).size(10.0).color(TEXT_DIM()));
+                ui.add(egui::TextEdit::singleline(&mut self.meta.artist).desired_width(240.0).hint_text(tr("Opcional")));
+                ui.add_space(4.0);
+                if ui.button(tr("Guardar con este nombre")).on_hover_text(tr("Renombra también la carpeta de la canción y la guarda")).clicked() {
+                    renombrar = true;
+                }
+                ui.separator();
+                // Proyecto (disco, EP, cliente) donde está la canción: se puede mover a otro.
+                let raiz = projects_dir();
+                let actual = self.dir.parent().filter(|d| d.parent() == Some(raiz.as_path())).and_then(|d| d.file_name()).map(|n| n.to_string_lossy().to_string());
+                ui.label(RichText::new(tr("PROYECTO")).size(10.0).color(TEXT_DIM()));
+                ui.label(RichText::new(actual.clone().unwrap_or_else(|| tr("Sin proyecto").to_string())).color(TEXT()));
+                let mut destino: Option<PathBuf> = None;
+                ui.menu_button(tr("Mover a un proyecto"), |ui| {
+                    widgets::menu_style(ui);
+                    if actual.is_some() && ui.button(tr("Sin proyecto")).clicked() {
+                        destino = Some(raiz.clone());
+                    }
+                    for (nombre, dir) in welcome::proyectos() {
+                        if Some(&nombre) != actual.as_ref() && ui.button(&nombre).clicked() {
+                            destino = Some(dir);
+                        }
+                    }
+                    ui.separator();
+                    let id = egui::Id::new("proyecto-nuevo-cancion");
+                    let mut nuevo: String = ui.data(|d| d.get_temp(id)).unwrap_or_default();
+                    ui.horizontal(|ui| {
+                        ui.add(egui::TextEdit::singleline(&mut nuevo).hint_text(tr("Proyecto nuevo")).desired_width(150.0));
+                        if ui.add_enabled(!nuevo.trim().is_empty(), egui::Button::new(tr("Crear y mover"))).clicked() {
+                            match welcome::crear_proyecto(nuevo.trim(), &self.config.author) {
+                                Ok(d) => destino = Some(d),
+                                Err(e) => self.status = format!("Error: {e}"),
+                            }
+                            nuevo.clear();
+                        }
+                    });
+                    ui.data_mut(|d| d.insert_temp(id, nuevo));
+                });
+                if let Some(d) = destino {
+                    // Se guarda antes de mover, para que la canción quede igual en su lugar nuevo.
+                    self.save();
+                    let origen = self.dir.clone();
+                    let r = self.mover_cancion(&origen, &d);
+                    self.report(format!("{} «{}»", tr("Canción movida a"), d.file_name().unwrap_or_default().to_string_lossy()), r);
+                    renombrar = false;
+                    ui.close();
+                }
+                if renombrar {
+                    ui.close();
+                }
+            })
+            .0
+            .on_hover_text(tr("Clic: ponerle nombre a la canción"));
+        // Al cerrarse el menú (clic fuera), el nombre y el artista cambiados se guardan solos.
+        if !abierto && let Some((titulo, artista)) = self.titulo_al_abrir.take() {
+            renombrar |= titulo != self.meta.title || artista != self.meta.artist;
+        }
+        if renombrar {
+            self.titulo_al_abrir = None;
+            let nombre = self.meta.title.clone();
+            let r = self.renombrar_carpeta(&nombre);
+            if r.is_ok() {
+                self.save();
+            } else {
+                self.report("", r);
+            }
+        }
+        if !self.meta.artist.is_empty() {
+            ui.label(RichText::new(format!("· {}", self.meta.artist)).size(12.0).color(TEXT_DIM()));
         }
     }
 
     /// Medidor del máster en la barra: nivel, pico retenido (clic para reiniciar) y su escala.
-    fn medidor_master(&mut self, ui: &mut egui::Ui) {
+    pub fn medidor_master(&mut self, ui: &mut egui::Ui) {
         let i = self.s.tracks.len();
         let (nivel, pico) = (self.levels.get(i).copied().unwrap_or(0.0), self.peaks.get(i).copied().unwrap_or(0.0));
         egui::Frame::new().fill(chrome_fondo()).stroke(Stroke::new(1.0, BORDER())).corner_radius(rr(3.0)).inner_margin(egui::Margin::symmetric(8, 1)).show(ui, |ui| {
@@ -530,134 +517,6 @@ impl App {
         }
     }
 
-    /// Barra de herramientas (como en las consolas de estudio): a la izquierda la canción y lo
-    /// seleccionado; al centro tempo, métrica y tiempo, los paneles, la rejilla, las herramientas,
-    /// loop y metrónomo y deshacer; a la derecha el medidor del máster. Solo iconos, con su ayuda.
-    pub fn barra_herramientas(&mut self, ui: &mut egui::Ui) {
-        let atajo = |app: &Self, texto: &str, c: keys::Cmd| {
-            let k = app.key_for(c);
-            if k.is_empty() { tr(texto).to_string() } else { format!("{} ({k})", tr(texto)) }
-        };
-        let fila = ui.max_rect();
-        let izquierda = ui.new_child(egui::UiBuilder::new().max_rect(fila).layout(egui::Layout::left_to_right(egui::Align::Center)));
-        let mut izquierda = izquierda;
-        let cancion = if self.meta.title.is_empty() { self.dir.file_name().unwrap_or_default().to_string_lossy().to_string() } else { self.meta.title.clone() };
-        izquierda.label(RichText::new(cancion).size(12.0).strong().color(TEXT()));
-        let n = self.s.tracks.iter().flat_map(|t| &t.clips).filter(|c| c.selected).count();
-        let sel = if n == 0 { tr("Nada seleccionado").to_string() } else { format!("{n} {}", tr("región(es) seleccionada(s)")) };
-        izquierda.label(RichText::new(sel).size(11.0).italics().color(TEXT_DIM()));
-        let w_izq = izquierda.min_rect().width();
-        let mut derecha = ui.new_child(egui::UiBuilder::new().max_rect(fila).layout(egui::Layout::right_to_left(egui::Align::Center)));
-        self.medidor_master(&mut derecha);
-        let w_der = derecha.min_rect().width();
-        // Centro: centrado en la ventana si entra; si no, pegado a la izquierda.
-        if self.bar_widths.len() < 5 {
-            self.bar_widths.resize(5, 0.0);
-        }
-        let ancho = self.bar_widths[4];
-        let x = (fila.center().x - ancho / 2.0).max(fila.left() + w_izq + 12.0).min((fila.right() - w_der - 12.0 - ancho).max(fila.left() + w_izq + 12.0));
-        let caja = egui::Rect::from_min_max(egui::pos2(x, fila.top()), fila.max);
-        let mut c = ui.new_child(egui::UiBuilder::new().max_rect(caja).layout(egui::Layout::left_to_right(egui::Align::Center)));
-        let ui = &mut c;
-        ui.spacing_mut().item_spacing.x = 6.0;
-        // Tempo, métrica y tiempo, en cajas hundidas.
-        let pos = self.pos() as f64;
-        widgets::grupo(ui, |ui| {
-            let mut bpm = engine::bpm_at(&self.s.tempo, pos);
-            let drag = egui::DragValue::new(&mut bpm).range(20.0..=300.0).speed(0.5).fixed_decimals(1).suffix(" bpm");
-            if ui.add_sized([78.0, 22.0], drag).on_hover_text(tr("Tempo en la posición del cursor · arrastra o doble clic para escribir")).changed() {
-                self.set_tempo_here(bpm);
-            }
-            let sig = (self.engine.beats.load(Relaxed), self.engine.unit.load(Relaxed));
-            egui::ComboBox::from_id_salt("sig-barra").width(46.0).selected_text(format!("{}/{}", sig.0, sig.1)).show_ui(ui, |ui| {
-                widgets::menu_style(ui);
-                for (n, d) in SIGNATURES {
-                    if ui.selectable_label(sig == (n, d), format!("{n}/{d}")).clicked() {
-                        self.engine.beats.store(n, Relaxed);
-                        self.engine.unit.store(d, Relaxed);
-                    }
-                }
-            });
-            let s = pos / self.sr();
-            ui.add_sized([66.0, 22.0], egui::Label::new(RichText::new(format!("{:02}:{:04.1}", (s / 60.0) as u32, s % 60.0)).monospace().size(12.0).color(TEXT())));
-        });
-        widgets::grupo(ui, |ui| {
-            if widgets::chip(ui, self.show_inspector, widgets::draw_inspector, "", ACCENT()).on_hover_text(atajo(self, "Inspector", keys::Cmd::Inspector)).clicked() {
-                self.show_inspector = !self.show_inspector;
-            }
-            if widgets::chip(ui, self.ver_escenario, widgets::draw_escenario, "", ACCENT()).on_hover_text(tr("Escenario de clips: lanza regiones y escenas en bucle")).clicked() {
-                self.ver_escenario = !self.ver_escenario;
-                self.show_lib &= !self.ver_escenario;
-            }
-            if widgets::chip(ui, self.show_mixer, widgets::draw_editor, "", ACCENT()).on_hover_text(tr("Panel inferior: mixer, efectos, piano roll y editores (X)")).clicked() {
-                self.show_mixer = !self.show_mixer;
-            }
-            if widgets::chip(ui, self.show_lib, widgets::draw_biblioteca, "", ACCENT()).on_hover_text(atajo(self, "Biblioteca", keys::Cmd::Library)).clicked() {
-                self.show_lib = !self.show_lib;
-            }
-        });
-        widgets::grupo(ui, |ui| {
-            if widgets::chip(ui, self.snap, widgets::draw_iman, "", ACCENT()).on_hover_text(atajo(self, "Ajustar a la rejilla de tiempos", keys::Cmd::Snap)).clicked() {
-                self.snap = !self.snap;
-            }
-            let actual = REJILLAS.get(self.rejilla).map_or("1/4", |r| r.0);
-            egui::ComboBox::from_id_salt("rejilla").width(62.0).selected_text(tr(actual)).show_ui(ui, |ui| {
-                widgets::menu_style(ui);
-                for (k, (nombre, _)) in REJILLAS.iter().enumerate() {
-                    if ui.selectable_label(self.rejilla == k, tr(nombre)).clicked() {
-                        (self.rejilla, self.snap) = (k, true);
-                    }
-                }
-            })
-            .response
-            .on_hover_text(tr("Rejilla: a qué se ajustan las regiones, las marcas y el loop"));
-        });
-        widgets::grupo(ui, |ui| {
-            type Draw = fn(&egui::Painter, egui::Rect, Color32);
-            let tools: [(Tool, Draw, &str, keys::Cmd); 4] = [
-                (Tool::Select, widgets::draw_pointer, "Puntero", keys::Cmd::Select),
-                (Tool::Pencil, widgets::draw_pencil, "Lápiz", keys::Cmd::Pencil),
-                (Tool::Blade, widgets::draw_scissors, "Cuchilla", keys::Cmd::Blade),
-                (Tool::Ganancia, widgets::draw_ganancia, "Ganancia", keys::Cmd::Ganancia),
-            ];
-            for (tool, draw, nombre, cmd) in tools {
-                if widgets::chip(ui, self.tool == tool, draw, "", ACCENT()).on_hover_text(atajo(self, nombre, cmd)).clicked() {
-                    self.set_tool(tool);
-                }
-            }
-            if widgets::chip(ui, self.show_auto, widgets::draw_automatizacion, "", ACCENT()).on_hover_text(atajo(self, "Automatización", keys::Cmd::Automation)).clicked() {
-                self.show_auto = !self.show_auto;
-            }
-            if widgets::chip(ui, false, widgets::draw_importar, "", ACCENT()).on_hover_text(atajo(self, "Importar audio", keys::Cmd::Import)).clicked() {
-                self.run(keys::Cmd::Import);
-            }
-        });
-        widgets::grupo(ui, |ui| {
-            let looping = self.engine.looping.load(Relaxed);
-            if widgets::chip(ui, looping, widgets::draw_loop, "", ACCENT()).on_hover_text(tr("Loop (L) · arrastra en la regla para definir el rango")).clicked() {
-                self.toggle_loop();
-            }
-            let metro = self.engine.metronome.load(Relaxed);
-            if widgets::chip(ui, metro, widgets::draw_metronome, "", ACCENT()).on_hover_text(tr("Metrónomo (K)")).clicked() {
-                self.engine.metronome.store(!metro, Relaxed);
-            }
-        });
-        widgets::grupo(ui, |ui| {
-            let (hay_deshacer, hay_rehacer) = (!self.undo.is_empty(), !self.redo.is_empty());
-            if ui.add_enabled_ui(hay_deshacer, |ui| widgets::chip(ui, false, widgets::draw_deshacer, "", ACCENT())).inner.on_hover_text(atajo(self, "Deshacer", keys::Cmd::Undo)).clicked() {
-                self.undo();
-            }
-            if ui.add_enabled_ui(hay_rehacer, |ui| widgets::chip(ui, false, widgets::draw_rehacer, "", ACCENT())).inner.on_hover_text(atajo(self, "Rehacer", keys::Cmd::Redo)).clicked() {
-                self.redo();
-            }
-        });
-        let w = ui.min_rect().width();
-        if (self.bar_widths[4] - w).abs() > 1.0 {
-            self.bar_widths[4] = w;
-            ui.ctx().request_discard("centrar la barra de herramientas");
-        }
-    }
-
     /// Cambia de vista: Arreglo (`None`), o el panel inferior en la pestaña `k`; MIX (0) es la consola a
     /// pantalla completa en el área central.
     pub fn ir_a_vista(&mut self, vista: Option<u8>) {
@@ -669,7 +528,7 @@ impl App {
     }
 
     /// Contenido de un grupo de la barra de control.
-    fn bar_group(&mut self, ui: &mut egui::Ui, id: &str) {
+    pub fn bar_group(&mut self, ui: &mut egui::Ui, id: &str) {
         match id {
             // Vistas en mayúsculas: el arreglo solo, o con el piano roll, el mixer, el analizador o el
             // editor de audio abajo.
@@ -713,7 +572,7 @@ impl App {
     }
 
     /// Transporte con iconos dibujados: inicio, stop, reproducir/pausa, grabar, final y loop.
-    fn transport_box(&mut self, ui: &mut egui::Ui) {
+    pub fn transport_box(&mut self, ui: &mut egui::Ui) {
         if widgets::icon_button(ui, false, widgets::draw_prev).on_hover_text(tr("Ir al inicio (Inicio)")).clicked() {
             self.go(0);
         }
@@ -737,7 +596,7 @@ impl App {
     }
 
     /// LCD: posición, tiempo, tempo y métrica, con el metrónomo al lado. Verde al reproducir, rojo al grabar.
-    fn lcd_box(&mut self, ui: &mut egui::Ui) {
+    pub fn lcd_box(&mut self, ui: &mut egui::Ui) {
         let pos = self.pos() as f64;
         let beats = self.engine.beats.load(Relaxed).max(1) as u64;
         let b = self.beats(pos);
@@ -804,7 +663,7 @@ impl App {
     }
 
     /// Contador de tempo inteligente: marcar el pulso (TAP) o detectar el BPM del audio seleccionado.
-    fn tempo_tool(&mut self, ui: &mut egui::Ui) {
+    pub fn tempo_tool(&mut self, ui: &mut egui::Ui) {
         let resp = widgets::icon_button(ui, false, widgets::draw_tap).on_hover_text(tr("Contador de tempo: marca el pulso o detecta el BPM del audio"));
         egui::Popup::from_toggle_button_response(&resp).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
             widgets::menu_style(ui);
@@ -856,16 +715,6 @@ impl App {
         });
     }
 
-    /// Franja superior con el logo, el nombre, la versión y la canción abierta.
-    pub fn title_bar(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal_centered(|ui| {
-            ui.spacing_mut().item_spacing.x = 10.0;
-            ui.add(welcome::logo(22.0)).on_hover_text(format!("QUANTUM v{}", welcome::VERSION));
-            // Menús en la misma fila que el logo (más espacio para el arreglo).
-            self.menu_bar(ui);
-        });
-    }
-
     pub fn status_bar(&mut self, ui: &mut egui::Ui) {
         ui.horizontal_centered(|ui| {
             // Punto verde (audio en marcha), atajos clave y el último mensaje.
@@ -879,16 +728,51 @@ impl App {
             // Primero el estado del audio (a la derecha) y en el resto el último mensaje, recortado: así
             // nunca se pisan.
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 10.0;
+                ui.label(RichText::new(format!("v{}", welcome::VERSION)).size(11.5).color(TEXT_DIM()));
+                // Carga del procesamiento: verde, ámbar desde el 70 % y rojo desde el 90 %.
+                let carga = self.engine.carga.get();
+                let color = if carga >= 0.9 { METER[2] } else if carga >= 0.7 { METER[1] } else { TEXT_DIM() };
+                ui.label(RichText::new(format!("DSP {:>3.0} %", (carga * 100.0).min(999.0))).monospace().size(11.5).color(color))
+                    .on_hover_text(tr("Carga del procesamiento de audio: tiempo que tarda cada bloque sobre lo que dura. Cerca del 100 % el audio se corta."));
+                // Frecuencia y búfer: clic para cambiar el búfer sin abrir las preferencias.
                 let e = &self.engine;
-                let buf = match self.audio.buffer {
-                    0 => String::new(),
-                    b => format!(" · {b} smp ({:.1} ms)", b as f64 / self.sr() * 1000.0),
+                let bloque = match self.audio.buffer {
+                    0 => e.bloque.load(Relaxed),
+                    b => b,
                 };
-                let input = match e.in_channels {
-                    0 => "sin entrada".to_string(),
-                    n => format!("entrada: {} ({n} canales)", device_label(&self.devices, &self.audio.input)),
-                };
-                ui.add(egui::Label::new(RichText::new(format!("{} Hz{buf} · {input}", e.sample_rate)).size(12.0).color(TEXT_DIM())).truncate());
+                let sr = self.sr();
+                let ms = move |b: u32| b as f64 / sr * 1000.0;
+                let texto = if bloque > 0 { format!("{:.1} kHz · {bloque} ({:.1} ms)", e.sample_rate as f32 / 1000.0, ms(bloque)) } else { format!("{:.1} kHz", e.sample_rate as f32 / 1000.0) };
+                let r = ui.add(egui::Button::new(RichText::new(texto).size(11.5).color(TEXT_DIM())).frame(false)).on_hover_text(tr("Frecuencia y búfer de audio · clic para cambiar el búfer"));
+                let mut nuevo = None;
+                egui::Popup::menu(&r).show(|ui| {
+                    widgets::menu_style(ui);
+                    ui.label(RichText::new(tr("BÚFER")).size(10.0).color(TEXT_DIM()));
+                    for b in BUFFERS {
+                        let nombre = if b == 0 { tr("Automático").to_string() } else { format!("{b} · {:.1} ms", ms(b)) };
+                        if ui.radio(self.audio.buffer == b, nombre).clicked() {
+                            nuevo = Some(b);
+                        }
+                    }
+                    ui.separator();
+                    if ui.button(tr("Configuración de audio…")).clicked() {
+                        self.dialog = Some(Dialog::Settings(self.audio.clone(), self.rec_bits, engine::audio_devices(), engine::midi_ports(), self.config.midi_port.clone()));
+                    }
+                });
+                if let Some(b) = nuevo.filter(|&b| b != self.audio.buffer) {
+                    let mut cfg = self.audio.clone();
+                    cfg.buffer = b;
+                    let midi = self.config.midi_port.clone();
+                    self.aplicar_audio(cfg, self.rec_bits, midi);
+                }
+                let e = &self.engine;
+                if e.in_channels == 0 {
+                    ui.label(RichText::new(tr("sin entrada")).size(11.5).color(TEXT_DIM()));
+                } else {
+                    let entrada = device_label(&self.devices, &self.audio.input);
+                    ui.add(egui::Label::new(RichText::new(format!("{} · {}", tr("entrada"), entrada)).size(11.5).color(TEXT_DIM())).truncate()).on_hover_text(format!("{} ({} {})", entrada, e.in_channels, tr("canales")));
+                }
                 ui.separator();
                 ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                     ui.add(egui::Label::new(RichText::new(&self.status).size(12.0).color(TEXT_DIM())).truncate()).on_hover_text(&self.status);

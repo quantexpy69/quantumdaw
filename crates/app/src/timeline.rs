@@ -827,7 +827,7 @@ impl App {
         }
         let grid = painter.with_clip_rect(Rect::from_min_max(ruler.min, full.max));
         let marks = painter.with_clip_rect(mark_lane);
-        marks.rect_filled(mark_lane, 0.0, chrome::FONDO_HONDO);
+        marks.rect_filled(mark_lane, 0.0, HONDO());
         let mut k = first as u64 / step * step;
         while x_of(bar_at(k as f64) as u64) < full.right() {
             let x = x_of(bar_at(k as f64) as u64);
@@ -1733,7 +1733,7 @@ impl App {
                 let entrada = matches!(t.kind, TrackKind::AudioMono | TrackKind::AudioStereo) && (t.params.arm.load(Relaxed) || t.params.monitor.load(Relaxed));
                 let nivel = if entrada { self.in_levels.get(i) } else { self.levels.get(i) }.copied().unwrap_or(0.0);
                 let (ranura, _) = ui.allocate_exact_size(vec2(ui.available_width().max(10.0), 8.0), Sense::hover());
-                ui.painter().rect_filled(ranura, rr(2.0), chrome::FONDO_HONDO);
+                ui.painter().rect_filled(ranura, rr(2.0), HONDO());
                 let db = widgets::db(nivel);
                 let fill = ((db + 60.0) / 66.0).clamp(0.0, 1.0);
                 ui.painter().rect_filled(Rect::from_min_max(ranura.min, pos2(ranura.left() + fill * ranura.width(), ranura.bottom())), rr(2.0), METER[(db > -12.0) as usize + (db > -3.0) as usize]);

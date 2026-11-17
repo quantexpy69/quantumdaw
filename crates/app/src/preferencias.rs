@@ -670,44 +670,64 @@ impl App {
 
     pub fn pagina_interfaz(&mut self, ui: &mut egui::Ui) {
         tarjeta(ui, "TEMA DE COLOR", |ui| {
-            // Los tres en una fila, todos del mismo tamaño.
+            // Todos en una fila, del mismo tamaño: una miniatura de la ventana con los colores del tema.
             let columnas = TEMAS.len() as f32;
             let espacio = 12.0;
             let tam = vec2(((ui.available_width() - espacio * (columnas - 1.0)) / columnas).floor(), 92.0);
-            for fila_temas in TEMAS.iter().enumerate().collect::<Vec<_>>().chunks(TEMAS.len()) {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = espacio;
-                    for &(k, (nombre, c)) in fila_temas {
-                        let on = self.config.tema == k;
-                        let (r, resp) = ui.allocate_exact_size(tam, Sense::click());
-                        let p = ui.painter();
-                        p.rect(r, rr(10.0), c[1], Stroke::new(if on { 2.0 } else { 1.0 }, if on { c[6] } else if resp.hovered() { c[4] } else { c[3] }), StrokeKind::Inside);
-                        // Miniatura: barra superior, pistas y cursor de reproducción con los colores del tema.
-                        let m = Rect::from_min_size(r.min + vec2(10.0, 10.0), vec2(r.width() - 20.0, 44.0));
-                        p.rect_filled(m, rr(6.0), c[0]);
-                        for i in 0..3 {
-                            let y = m.top() + 8.0 + i as f32 * 12.0;
-                            p.rect_filled(Rect::from_min_size(pos2(m.left() + 6.0, y), vec2(14.0, 8.0)), 2.0, c[3]);
-                            p.rect_filled(Rect::from_min_size(pos2(m.left() + 26.0 + i as f32 * 14.0, y), vec2(m.width() * 0.45, 8.0)), 2.0, c[6].gamma_multiply(0.55 + i as f32 * 0.15));
-                        }
-                        p.vline(m.left() + m.width() * 0.62, m.y_range(), Stroke::new(1.5, c[6]));
-                        p.text(pos2(r.left() + 12.0, r.bottom() - 16.0), Align2::LEFT_CENTER, tr(nombre), FontId::proportional(13.0), c[4]);
-                        if on {
-                            let m = pos2(r.right() - 16.0, r.bottom() - 16.0);
-                            p.circle_filled(m, 8.0, c[6]);
-                            let s = Stroke::new(1.8, c[0]);
-                            p.line_segment([m + vec2(-3.5, 0.0), m + vec2(-1.0, 2.8)], s);
-                            p.line_segment([m + vec2(-1.0, 2.8), m + vec2(3.8, -2.8)], s);
-                        }
-                        if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                            self.config.tema = k;
-                            TEMA.store(k, Relaxed);
-                            theme(ui.ctx());
-                            self.config.save();
-                        }
+            let mut elegido = None;
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = espacio;
+                for (k, t) in TEMAS.iter().enumerate() {
+                    let on = self.config.tema == k;
+                    let (r, resp) = ui.allocate_exact_size(tam, Sense::click());
+                    let p = ui.painter();
+                    p.rect(r, rr(10.0), t.panel, Stroke::new(if on { 2.0 } else { 1.0 }, if on { t.acento } else if resp.hovered() { t.texto } else { t.borde }), StrokeKind::Inside);
+                    // Barra superior, pistas y cursor de reproducción con los colores del tema.
+                    let m = Rect::from_min_size(r.min + vec2(10.0, 10.0), vec2(r.width() - 20.0, 44.0));
+                    p.rect_filled(m, rr(6.0), t.fondo);
+                    p.rect_filled(Rect::from_min_size(m.min, vec2(m.width(), 6.0)), rr(2.0), t.hondo);
+                    for i in 0..3 {
+                        let y = m.top() + 11.0 + i as f32 * 11.0;
+                        p.rect_filled(Rect::from_min_size(pos2(m.left() + 6.0, y), vec2(14.0, 7.0)), 2.0, t.elevado);
+                        p.rect_filled(Rect::from_min_size(pos2(m.left() + 26.0 + i as f32 * 14.0, y), vec2(m.width() * 0.45, 7.0)), 2.0, t.acento.gamma_multiply(0.55 + i as f32 * 0.15));
                     }
-                });
+                    p.vline(m.left() + m.width() * 0.62, m.y_range(), Stroke::new(1.5, t.acento));
+                    p.text(pos2(r.left() + 12.0, r.bottom() - 16.0), Align2::LEFT_CENTER, tr(t.nombre), FontId::proportional(13.0), t.texto);
+                    if on {
+                        let m = pos2(r.right() - 16.0, r.bottom() - 16.0);
+                        p.circle_filled(m, 8.0, t.acento);
+                        let s = Stroke::new(1.8, t.panel);
+                        p.line_segment([m + vec2(-3.5, 0.0), m + vec2(-1.0, 2.8)], s);
+                        p.line_segment([m + vec2(-1.0, 2.8), m + vec2(3.8, -2.8)], s);
+                    }
+                    if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                        elegido = Some(k);
+                    }
+                }
+            });
+            if let Some(k) = elegido {
+                self.elegir_tema(ui.ctx(), k);
             }
+            ui.add_space(8.0);
+            let mut acento = None;
+            fila(ui, "Acento", |ui| {
+                for (k, (nombre, color)) in ACENTOS.iter().enumerate() {
+                    let color = if k == 0 { tema().acento } else { *color };
+                    let on = self.config.acento == k;
+                    let (r, resp) = ui.allocate_exact_size(vec2(22.0, 22.0), Sense::click());
+                    ui.painter().circle_filled(r.center(), 8.0, color);
+                    if on || resp.hovered() {
+                        ui.painter().circle_stroke(r.center(), 10.5, Stroke::new(1.5, if on { TEXT() } else { TEXT_DIM() }));
+                    }
+                    if resp.on_hover_text(tr(nombre)).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                        acento = Some(k);
+                    }
+                }
+            });
+            if let Some(k) = acento {
+                self.elegir_acento(ui.ctx(), k);
+            }
+            nota(ui, "El acento marca lo que suena, lo elegido y lo encendido. «Del tema» usa el propio de cada tema.");
         });
         tarjeta(ui, "TAMAÑO Y FORMA", |ui| {
             fila(ui, "Tamaño de la interfaz", |ui| {

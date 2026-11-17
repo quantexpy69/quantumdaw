@@ -38,20 +38,20 @@ fn ranura(ui: &mut egui::Ui, fx: Option<(String, bool)>) -> egui::Response {
     match fx {
         Some((nombre, on)) => {
             let borde = if on { ACCENT().gamma_multiply(0.55) } else { BORDER() };
-            p.rect(r, rr(2.0), if resp.hovered() { ELEVATED() } else { chrome::FONDO_HONDO }, Stroke::new(1.0, borde), StrokeKind::Inside);
+            p.rect(r, rr(2.0), if resp.hovered() { ELEVATED() } else { HONDO() }, Stroke::new(1.0, borde), StrokeKind::Inside);
             p.circle_filled(r.left_center() + vec2(6.0, 0.0), 2.2, if on { ACCENT() } else { TEXT_DIM() });
             let g = p.layout_no_wrap(nombre, egui::FontId::proportional(10.0), if on { TEXT() } else { TEXT_DIM() });
             let recorte = Rect::from_min_max(r.min + vec2(11.0, 0.0), r.max - vec2(2.0, 0.0));
             p.with_clip_rect(recorte).galley(egui::pos2(recorte.left(), r.center().y - g.size().y / 2.0), g, TEXT());
         }
-        None => _ = p.rect_filled(r, rr(2.0), chrome::FONDO_HONDO.gamma_multiply(0.6)),
+        None => _ = p.rect_filled(r, rr(2.0), HONDO().gamma_multiply(0.6)),
     }
     resp
 }
 
 fn readout(ui: &mut egui::Ui, text: String, color: Color32) -> egui::Response {
     let (r, resp) = ui.allocate_exact_size(vec2((STRIP_W - 2.0) / 2.0, 16.0), Sense::click());
-    ui.painter().rect_filled(r, rr(2.0), chrome::FONDO_HONDO);
+    ui.painter().rect_filled(r, rr(2.0), HONDO());
     ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, text, egui::FontId::monospace(10.0), color);
     resp
 }

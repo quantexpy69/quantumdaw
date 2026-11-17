@@ -14,6 +14,7 @@ enum Accion {
     Registros,
     Informe,
     Tema(usize),
+    Acento(usize),
     Mastering,
     Espacio(usize),
     Generador,
@@ -57,7 +58,8 @@ fn acciones() -> Vec<(String, &'static str, Accion)> {
     ]);
     v.extend(crate::welcome::ESPACIOS.iter().enumerate().map(|(k, e)| (format!("{}: {}", tr("Espacio de trabajo"), tr(e.0)), tr("Ver"), Accion::Espacio(k))));
     v.push((tr("Pantalla inicial (panel)").to_string(), tr("Archivo"), Accion::Panel));
-    v.extend(TEMAS.iter().enumerate().map(|(k, (n, _))| (format!("{}: {}", tr("Tema"), tr(n)), tr("Ver"), Accion::Tema(k))));
+    v.extend(TEMAS.iter().enumerate().map(|(k, t)| (format!("{}: {}", tr("Tema"), tr(t.nombre)), tr("Ver"), Accion::Tema(k))));
+    v.extend(ACENTOS.iter().enumerate().map(|(k, a)| (format!("{}: {}", tr("Acento"), tr(a.0)), tr("Ver"), Accion::Acento(k))));
     v
 }
 
@@ -126,12 +128,8 @@ impl App {
                 informes::guardar("error", tr("Informe enviado por el usuario desde el menú"), "");
                 self.informe = informes::pendiente();
             }
-            Some(Accion::Tema(k)) => {
-                self.config.tema = k;
-                TEMA.store(k, Relaxed);
-                theme(ctx);
-                self.config.save();
-            }
+            Some(Accion::Tema(k)) => self.elegir_tema(ctx, k),
+            Some(Accion::Acento(k)) => self.elegir_acento(ctx, k),
             None => {}
         }
     }
