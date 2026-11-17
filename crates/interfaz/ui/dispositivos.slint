@@ -1,0 +1,545 @@
+// Cadena de dispositivos de la pista elegida: una tarjeta por efecto, en el orden en que procesan,
+// con encendido, quitar, gráfica (EQ o compresión) y una perilla por parámetro.
+import { Tema } from "tema.slint";
+import { Dispositivo, Parametro, TipoEfecto } from "tipos.slint";
+
+// Perilla de parámetro: arco del mínimo al valor (o desde el centro si es centrado), nombre abajo y
+// el valor escrito. Arrastrar arriba o abajo (Mayús: fino); doble clic vuelve al valor por defecto.
+component PerillaParam inherits Rectangle {
+    in property <Parametro> parametro;
+    in property <bool> apagado;
+    callback cambio(float);
+    callback reiniciar();
+    property <float> al-tocar;
+    property <bool> fino;
+    property <angle> inicio: -135deg;
+    property <angle> angulo: -135deg + parametro.valor * 270deg;
+    width: 60px;
+    height: 72px;
+    // Escala.
+    Path {
+        x: 12px;
+        y: 2px;
+        width: 36px;
+        height: 36px;
+        viewbox-width: 36;
+        viewbox-height: 36;
+        stroke: Tema.hondo;
+        stroke-width: 2.5px;
+        MoveTo { x: 18 + 15 * sin(-135deg); y: 18 - 15 * cos(-135deg); }
+        ArcTo { x: 18 + 15 * sin(135deg); y: 18 - 15 * cos(135deg); radius-x: 15; radius-y: 15; large-arc: true; sweep: true; }
+    }
+    // Arco del valor.
+    if !parametro.centrado && parametro.valor > 0.005: Path {
+        x: 12px;
+        y: 2px;
+        width: 36px;
+        height: 36px;
+        viewbox-width: 36;
+        viewbox-height: 36;
+        stroke: apagado ? Tema.apagado : Tema.acento;
+        stroke-width: 2.5px;
+        MoveTo { x: 18 + 15 * sin(-135deg); y: 18 - 15 * cos(-135deg); }
+        ArcTo { x: 18 + 15 * sin(angulo); y: 18 - 15 * cos(angulo); radius-x: 15; radius-y: 15; large-arc: parametro.valor > 0.6667; sweep: true; }
+    }
+    if parametro.centrado && abs(parametro.valor - 0.5) > 0.004: Path {
+        x: 12px;
+        y: 2px;
+        width: 36px;
+        height: 36px;
+        viewbox-width: 36;
+        viewbox-height: 36;
+        stroke: apagado ? Tema.apagado : Tema.acento;
+        stroke-width: 2.5px;
+        MoveTo { x: 18; y: 3; }
+        ArcTo { x: 18 + 15 * sin(angulo); y: 18 - 15 * cos(angulo); radius-x: 15; radius-y: 15; large-arc: false; sweep: parametro.valor > 0.5; }
+    }
+    // Capuchón.
+    Rectangle {
+        x: 19px;
+        y: 9px;
+        width: 22px;
+        height: 22px;
+        border-radius: 11px;
+        background: zona.pressed || zona.has-hover ? @linear-gradient(180deg, #4b4f57 0%, #3a3d43 100%) : @linear-gradient(180deg, #44484f 0%, #33363c 100%);
+        border-width: 1px;
+        border-color: zona.pressed ? Tema.seleccion-borde : #1a1c1f;
+        drop-shadow-blur: 2px;
+        drop-shadow-offset-y: 1px;
+        drop-shadow-color: #00000070;
+    }
+    Path {
+        x: 12px;
+        y: 2px;
+        width: 36px;
+        height: 36px;
+        viewbox-width: 36;
+        viewbox-height: 36;
+        stroke: Tema.texto;
+        stroke-width: 1.8px;
+        MoveTo { x: 18 + 3 * sin(angulo); y: 18 - 3 * cos(angulo); }
+        LineTo { x: 18 + 9.5 * sin(angulo); y: 18 - 9.5 * cos(angulo); }
+    }
+    Text {
+        y: 40px;
+        width: parent.width;
+        text: parametro.texto;
+        font-size: 10px;
+        font-weight: 600;
+        color: zona.pressed ? Tema.seleccion-borde : (apagado ? Tema.apagado : Tema.texto);
+        horizontal-alignment: center;
+        overflow: elide;
+    }
+    Text {
+        y: 54px;
+        width: parent.width;
+        text: parametro.nombre;
+        font-size: 9.5px;
+        color: Tema.tenue;
+        horizontal-alignment: center;
+        overflow: elide;
+    }
+    zona := TouchArea {
+        height: 40px;
+        y: 0;
+        mouse-cursor: self.pressed ? MouseCursor.grabbing : MouseCursor.ns-resize;
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down {
+                al-tocar = parametro.valor;
+                fino = e.modifiers.shift;
+            }
+        }
+        // Arrastrar arriba o a la derecha sube; la rueda también (Mayús: fino).
+        moved => {
+            if self.pressed {
+                cambio(Math.clamp(al-tocar + (self.pressed-y - self.mouse-y + self.mouse-x - self.pressed-x) / (fino ? 600px : 150px), 0, 1));
+            }
+        }
+        scroll-event(e) => {
+            if e.delta-y == 0 { return reject; }
+            cambio(Math.clamp(parametro.valor + (e.delta-y > 0 ? 1 : -1) * (e.modifiers.shift ? 0.005 : 0.025), 0, 1));
+            return accept;
+        }
+        double-clicked => { reiniciar(); }
+    }
+}
+
+// Gráfica de un dispositivo: rejilla, línea de referencia y la curva.
+component Grafica inherits Rectangle {
+    in property <int> tipo;
+    in property <string> trazo;
+    in property <float> reduccion;
+    in property <bool> apagado;
+    height: 112px;
+    border-radius: Tema.r-chico;
+    background: Tema.hondo;
+    border-width: 1px;
+    border-color: Tema.separador;
+    clip: true;
+    // EQ: líneas de 100 Hz, 1 kHz y 10 kHz (escala logarítmica de 20 Hz a 20 kHz) y la de 0 dB.
+    if tipo == 1: Rectangle {
+        for f in [0.233, 0.567, 0.9]: Rectangle {
+            x: parent.width * f;
+            width: 1px;
+            background: #ffffff0c;
+        }
+        Rectangle {
+            y: parent.height / 2;
+            height: 1px;
+            background: #ffffff1a;
+        }
+        for e[k] in ["100", "1k", "10k"]: Text {
+            x: parent.width * [0.233, 0.567, 0.9][k] + 3px;
+            y: parent.height - 13px;
+            text: e;
+            font-size: 8.5px;
+            color: Tema.apagado;
+        }
+    }
+    // Compresión: rejilla cada 12 dB y la diagonal sin compresión.
+    if tipo == 2: Rectangle {
+        for k in 5: Rectangle {
+            x: parent.width * (k + 1) / 5;
+            width: 1px;
+            background: #ffffff0a;
+        }
+        for k in 5: Rectangle {
+            y: parent.height * k / 5;
+            height: 1px;
+            background: #ffffff0a;
+        }
+        Path {
+            width: 100%;
+            height: 100%;
+            viewbox-width: 200;
+            viewbox-height: 100;
+            stroke: #ffffff1f;
+            stroke-width: 1px;
+            commands: "M 0 100 L 200 0";
+        }
+    }
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 200;
+        viewbox-height: 100;
+        stroke: apagado ? Tema.apagado : Tema.acento.brighter(0.25);
+        stroke-width: 1.6px;
+        commands: trazo;
+    }
+    // Medidor de reducción de ganancia del compresor, a la derecha (0 a -24 dB, de arriba abajo).
+    if tipo == 2: Rectangle {
+        x: parent.width - 9px;
+        y: 4px;
+        width: 5px;
+        height: parent.height - 8px;
+        background: Tema.separador;
+        Rectangle {
+            y: 0;
+            height: parent.height * Math.min(1, reduccion / 24);
+            background: Tema.mute;
+        }
+    }
+}
+
+export component Tarjeta inherits Rectangle {
+    in property <Dispositivo> dispositivo;
+    in property <int> numero;
+    callback parametro(int, float);
+    callback reiniciar(int);
+    callback alternar();
+    callback quitar();
+    callback restablecer();
+    callback accion(string);
+    in property <bool> primero;
+    in property <bool> ultimo;
+    property <int> columnas: dispositivo.grafica > 0 ? 4 : Math.max(2, Math.min(5, Math.ceil(dispositivo.parametros.length / 2)));
+    property <bool> apagado: !dispositivo.activo;
+    width: Math.max(dispositivo.grafica > 0 ? 268px : 0px, columnas * 62px + 20px);
+    border-radius: Tema.r-chico;
+    background: apagado ? Tema.tira-callada : Tema.tira;
+    border-width: 1px;
+    border-color: Tema.separador;
+    Rectangle { x: 1px; width: 1px; background: Tema.filo; }
+    // Clic derecho en la tarjeta.
+    ContextMenuArea {
+        Menu {
+            if dispositivo.ventana: MenuItem { title: "Abrir la ventana del plugin"; activated => { accion("abrir-ventana"); } }
+            MenuItem { title: dispositivo.activo ? "Desactivar" : "Activar"; activated => { alternar(); } }
+            MenuItem { title: "Restablecer valores"; activated => { restablecer(); } }
+            MenuSeparator { }
+            MenuItem { title: "Copiar efecto"; activated => { accion("copiar-efecto"); } }
+            MenuItem { title: "Duplicar"; activated => { accion("duplicar-efecto"); } }
+            MenuItem { title: "Mover a la izquierda"; enabled: !primero; activated => { accion("mover-izquierda"); } }
+            MenuItem { title: "Mover a la derecha"; enabled: !ultimo; activated => { accion("mover-derecha"); } }
+            MenuSeparator { }
+            MenuItem { title: "Quitar"; activated => { quitar(); } }
+        }
+    }
+    VerticalLayout {
+        padding: 8px;
+        spacing: 8px;
+        // Cabecera: encendido, número y nombre, quitar.
+        HorizontalLayout {
+            spacing: 7px;
+            height: 22px;
+            Rectangle {
+                width: 20px;
+                height: 20px;
+                border-radius: 10px;
+                background: dispositivo.activo ? @linear-gradient(180deg, Tema.play 0%, Tema.play-2 100%) : Tema.superficie-elevada;
+                border-width: 1px;
+                border-color: dispositivo.activo ? Tema.play-2.darker(0.2) : Tema.play.with-alpha(0.45);
+                Path {
+                    width: 10px;
+                    height: 10px;
+                    viewbox-width: 10;
+                    viewbox-height: 10;
+                    stroke: dispositivo.activo ? white : Tema.play.brighter(0.1);
+                    stroke-width: 1.4px;
+                    commands: "M 3 2.2 A 3.6 3.6 0 1 0 7 2.2 M 5 0.5 L 5 4.5";
+                }
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { alternar(); }
+                }
+            }
+            Text {
+                text: numero + "  " + dispositivo.nombre;
+                font-size: Tema.texto-normal;
+                font-weight: 700;
+                color: apagado ? Tema.apagado : Tema.texto;
+                vertical-alignment: center;
+                overflow: elide;
+                horizontal-stretch: 1;
+            }
+            // Formato del plugin (VST3, VST2, LV2).
+            if dispositivo.formato != "": Rectangle {
+                width: formato-texto.preferred-width + 10px;
+                height: 16px;
+                y: 3px;
+                border-radius: 3px;
+                border-width: 1px;
+                border-color: Tema.separador;
+                formato-texto := Text {
+                    text: dispositivo.formato;
+                    font-size: 9px;
+                    font-weight: 700;
+                    color: Tema.tenue;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+            // Ventana propia del plugin.
+            if dispositivo.ventana: Rectangle {
+                width: 20px;
+                height: 20px;
+                border-radius: Tema.r-chico;
+                background: zona-ventana.has-hover ? Tema.superficie-acento : Tema.superficie-elevada;
+                Path {
+                    width: 10px;
+                    height: 9px;
+                    viewbox-width: 10;
+                    viewbox-height: 9;
+                    stroke: zona-ventana.has-hover ? white : Tema.tenue;
+                    stroke-width: 1.3px;
+                    commands: "M 0.6 0.6 L 9.4 0.6 L 9.4 8.4 L 0.6 8.4 Z M 0.6 2.8 L 9.4 2.8";
+                }
+                zona-ventana := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { accion("abrir-ventana"); }
+                }
+            }
+            Rectangle {
+                width: 20px;
+                height: 20px;
+                border-radius: Tema.r-chico;
+                background: zona-quitar.has-hover ? Tema.grabar.with-alpha(0.25) : transparent;
+                Path {
+                    width: 8px;
+                    height: 8px;
+                    viewbox-width: 8;
+                    viewbox-height: 8;
+                    stroke: zona-quitar.has-hover ? Tema.grabar.brighter(0.2) : Tema.apagado;
+                    stroke-width: 1.4px;
+                    commands: "M 0 0 L 8 8 M 8 0 L 0 8";
+                }
+                zona-quitar := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { quitar(); }
+                }
+            }
+        }
+        if dispositivo.grafica > 0: Grafica {
+            tipo: dispositivo.grafica;
+            trazo: dispositivo.trazo;
+            reduccion: dispositivo.reduccion;
+            apagado: apagado;
+        }
+        // Perillas en filas; si no entran, se desplazan.
+        Flickable {
+            // Sin arrastrar para desplazar: el arrastre es de los controles (la rueda desplaza).
+            interactive: false;
+            vertical-stretch: 1;
+            content-height: Math.ceil(dispositivo.parametros.length / columnas) * 74px;
+            for p[k] in dispositivo.parametros: PerillaParam {
+                x: Math.mod(k, columnas) * 62px;
+                y: Math.floor(k / columnas) * 74px;
+                parametro: p;
+                apagado: apagado;
+                cambio(v) => { parametro(k, v); }
+                reiniciar => { reiniciar(k); }
+            }
+        }
+    }
+}
+
+export component CadenaDispositivos inherits Rectangle {
+    in property <[Dispositivo]> dispositivos;
+    in property <[TipoEfecto]> tipos;
+    in property <string> pista;
+    in property <color> color-pista;
+    callback parametro(int, int, float);
+    callback reiniciar(int, int);
+    callback alternar(int);
+    callback quitar(int);
+    callback restablecer(int);
+    callback pedir-selector();
+    // Acciones sobre un dispositivo («copiar-efecto», «duplicar-efecto», «mover-izquierda»…) o sobre
+    // la cadena entera (índice -1: «copiar-cadena», «pegar-cadena», «vaciar-cadena»).
+    callback accion(string, int);
+    in property <bool> hay-cadena-copiada;
+    // La pista elegida suena con un instrumento de plugin que tiene ventana.
+    in property <bool> hay-instrumento-plugin;
+    background: Tema.superficie-fondo;
+
+    // Clic derecho en el fondo de la cadena.
+    ContextMenuArea {
+        Menu {
+            MenuItem { title: "Agregar efecto o instrumento…"; activated => { pedir-selector(); } }
+            if hay-instrumento-plugin: MenuItem { title: "Abrir la ventana del instrumento"; activated => { accion("ventana-instrumento", -1); } }
+            MenuSeparator { }
+            MenuItem { title: "Copiar cadena de efectos"; enabled: dispositivos.length > 0; activated => { accion("copiar-cadena", -1); } }
+            MenuItem { title: "Pegar cadena de efectos"; enabled: hay-cadena-copiada; activated => { accion("pegar-cadena", -1); } }
+            MenuItem { title: "Vaciar cadena"; enabled: dispositivos.length > 0; activated => { accion("vaciar-cadena", -1); } }
+        }
+    }
+
+    Flickable {
+
+        // Sin arrastrar para desplazar: el arrastre es de los controles (la rueda desplaza).
+
+        interactive: false;
+        content-width: Math.max(self.width, cadena.preferred-width);
+        cadena := HorizontalLayout {
+            padding: 10px;
+            spacing: 4px;
+            alignment: start;
+            // Entrada de la cadena: la pista.
+            Rectangle {
+                width: 28px;
+                border-radius: Tema.r-chico;
+                background: Tema.panel-bajo;
+                border-width: 1px;
+                border-color: Tema.separador;
+                Rectangle {
+                    x: 12px;
+                    y: 10px;
+                    width: 4px;
+                    height: parent.height - 20px;
+                    border-radius: 2px;
+                    background: color-pista;
+                }
+            }
+            for d[i] in dispositivos: Tarjeta {
+                dispositivo: d;
+                numero: i + 1;
+                parametro(k, v) => { root.parametro(i, k, v); }
+                reiniciar(k) => { root.reiniciar(i, k); }
+                alternar => { root.alternar(i); }
+                quitar => { root.quitar(i); }
+                restablecer => { root.restablecer(i); }
+                accion(id) => { root.accion(id, i); }
+                primero: i == 0;
+                ultimo: i == dispositivos.length - 1;
+            }
+            // Agregar.
+            mas := Rectangle {
+                width: dispositivos.length == 0 ? 220px : 64px;
+                border-radius: Tema.r-chico;
+                background: zona-mas.has-hover ? Tema.tira-hover : transparent;
+                border-width: 1px;
+                border-color: zona-mas.has-hover ? Tema.seleccion-borde : Tema.borde;
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 6px;
+                    Text { text: "+"; font-size: 24px; font-weight: 300; color: zona-mas.has-hover ? Tema.seleccion-borde : Tema.tenue; horizontal-alignment: center; }
+                    if dispositivos.length == 0: Text { text: "Agregar un efecto"; font-size: Tema.texto-normal; color: Tema.tenue; horizontal-alignment: center; }
+                }
+                zona-mas := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { pedir-selector(); }
+                }
+            }
+        }
+    }
+}
+
+// Selector de efectos: la lista de efectos para agregar a la pista elegida, por categoría.
+export component SelectorEfectos inherits PopupWindow {
+    in property <[TipoEfecto]> tipos;
+    in property <string> pista;
+    // La búsqueda de plugins todavía no terminó.
+    in property <string> buscando;
+    callback agregar(int);
+    callback buscar(string);
+    width: 380px;
+    height: 500px;
+    close-policy: close-on-click-outside;
+    Rectangle {
+        background: Tema.emergente;
+        border-radius: Tema.r-grande;
+        border-width: 1px;
+        border-color: Tema.borde;
+        drop-shadow-blur: 18px;
+        drop-shadow-offset-y: 6px;
+        drop-shadow-color: #000000a0;
+        VerticalLayout {
+            padding: 8px;
+            spacing: 6px;
+            Text {
+                text: "Agregar efecto o instrumento a " + pista;
+                font-size: Tema.texto-titulo;
+                font-weight: 700;
+                color: Tema.texto;
+                height: 26px;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            // Búsqueda: por nombre, tipo («reverb»), formato («vst3») o marca.
+            Rectangle {
+                height: 30px;
+                border-radius: Tema.r-chico;
+                background: Tema.hondo;
+                border-width: 1px;
+                border-color: campo.has-focus ? Tema.seleccion-borde : Tema.separador;
+                if campo.text == "": Text {
+                    x: 10px;
+                    text: "Buscar: reverb, compresor, VST3, LSP…";
+                    font-size: Tema.texto-normal;
+                    color: Tema.apagado;
+                    vertical-alignment: center;
+                }
+                campo := TextInput {
+                    x: 10px;
+                    width: parent.width - 20px;
+                    font-size: Tema.texto-normal;
+                    color: Tema.texto;
+                    vertical-alignment: center;
+                    single-line: true;
+                    edited => { buscar(self.text); }
+                    accepted => {
+                        if tipos.length > 0 { agregar(tipos[0].indice); root.close(); }
+                    }
+                }
+            }
+            if buscando != "": Text {
+                text: buscando;
+                font-size: Tema.texto-chico;
+                color: Tema.tenue;
+            }
+            if tipos.length == 0: Text {
+                text: "Nada coincide con «" + campo.text + "»";
+                font-size: Tema.texto-normal;
+                color: Tema.tenue;
+                horizontal-alignment: center;
+                height: 40px;
+                vertical-alignment: center;
+            }
+            Flickable {
+                // Sin arrastrar para desplazar: el arrastre es de los controles (la rueda desplaza).
+                interactive: false;
+                vertical-stretch: 1;
+                content-height: tipos.length * 28px;
+                for t[i] in tipos: Rectangle {
+                    y: i * 28px;
+                    height: 28px;
+                    border-radius: Tema.r-chico;
+                    background: zona-tipo.has-hover ? Tema.superficie-acento : transparent;
+                    HorizontalLayout {
+                        padding-left: 8px;
+                        padding-right: 8px;
+                        spacing: 8px;
+                        Text { text: t.nombre; font-size: Tema.texto-normal; color: zona-tipo.has-hover ? white : Tema.texto; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                        Text { text: t.categoria; font-size: Tema.texto-chico; color: zona-tipo.has-hover ? #ffffffbb : Tema.apagado; vertical-alignment: center; overflow: elide; max-width: 190px; }
+                    }
+                    zona-tipo := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { agregar(t.indice); root.close(); }
+                    }
+                }
+            }
+        }
+    }
+    init => { campo.focus(); }
+}

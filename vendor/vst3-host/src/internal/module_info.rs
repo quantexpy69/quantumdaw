@@ -622,14 +622,17 @@ fn validate_compatibility(
             if !exported {
                 continue;
             }
-            if let Some(previous) = old_to_new.insert(old_class_id.clone(), new_class_id.clone()) {
-                if previous != new_class_id {
-                    return invalid(format!(
-                        "old class {old_class_id} maps to both {previous} and {new_class_id}"
-                    ));
-                }
-                return invalid(format!("old class {old_class_id} is listed more than once"));
+            // QUANTUM: some real bundles (e.g. LSP 1.2.x) map one retired id to several
+            // replacements. Rejecting the whole moduleinfo.json made every class of the bundle
+            // unloadable; keep the first mapping and ignore the repeated one instead.
+            if let Some(previous) = old_to_new.get(&old_class_id) {
+                log::warn!(
+                    "moduleinfo: old class {old_class_id} maps to both {previous} and \
+                     {new_class_id}; keeping the first mapping"
+                );
+                continue;
             }
+            old_to_new.insert(old_class_id.clone(), new_class_id.clone());
             old_class_ids.push(old_class_id);
         }
         if exported {

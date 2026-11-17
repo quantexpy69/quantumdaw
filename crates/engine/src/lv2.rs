@@ -185,7 +185,14 @@ fn marca(uri: &str, autor: Option<&str>) -> String {
 
 fn categoria(nombre: &str, clases: &[&str], instrumento: bool) -> Categoria {
     let n = nombre.to_lowercase();
-    let es = |c: &str| clases.iter().any(|x| x.starts_with(c));
+    // La clase puede venir como nombre («Reverb Plugin») o como URI («…lv2core#ReverbPlugin»).
+    let es = |c: &str| {
+        let sin_espacios = c.replace(' ', "");
+        clases.iter().any(|x| {
+            let x = x.rsplit(['#', '/']).next().unwrap_or(x);
+            x.starts_with(c) || x.starts_with(&sin_espacios)
+        })
+    };
     if instrumento {
         return if n.contains("drum") || n.contains("percussion") {
             Categoria::Bateria
@@ -216,7 +223,25 @@ fn categoria(nombre: &str, clases: &[&str], instrumento: bool) -> Categoria {
     } else if es("Analyser") {
         Categoria::Analisis
     } else {
-        Categoria::Utilidad
+        // Sin una clase que lo diga: por el nombre.
+        let tiene = |palabras: &[&str]| palabras.iter().any(|p| n.contains(p));
+        if tiene(&["reverb", "reflections", "room", "plate"]) {
+            Categoria::Reverb
+        } else if tiene(&["delay", "echo"]) {
+            Categoria::Delay
+        } else if tiene(&["compressor", "limiter", "gate", "expander", "dynamic", "de-esser", "deesser"]) {
+            Categoria::Dinamica
+        } else if tiene(&["equalizer", " eq", "eq ", "filter"]) || n.starts_with("eq") {
+            Categoria::Eq
+        } else if tiene(&["distort", "saturat", "clipper", "crusher"]) {
+            Categoria::Distorsion
+        } else if tiene(&["chorus", "flanger", "phaser", "tremolo", "vibrato"]) {
+            Categoria::Modulacion
+        } else if tiene(&["analyzer", "analyser", "meter", "spectrum", "oscilloscope"]) {
+            Categoria::Analisis
+        } else {
+            Categoria::Utilidad
+        }
     }
 }
 

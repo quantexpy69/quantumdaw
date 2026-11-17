@@ -1,0 +1,133 @@
+// Sistema visual de QUANTUM: colores, superficies de vidrio, radios y tipografía.
+// Fondo azul noche con un brillo suave; los paneles son tarjetas de vidrio translúcido que flotan
+// sobre él (borde fino y un filo de luz arriba). Casi monocromo, con un único acento azul; los
+// colores de función (play, grabar, mute, solo) son sobrios pero inconfundibles.
+
+export global Tema {
+    // Fondo: un degradado vertical continuo (sin brillos ni cortes).
+    out property <color> fondo: #0d1118;
+    out property <brush> superficie-ventana: @linear-gradient(180deg, #121823 0%, #0d1118 45%, #0a0d13 100%);
+
+    // Vidrio: rellenos translúcidos sobre el fondo, de más hondo a más elevado.
+    out property <color> hondo: #00000059;
+    out property <color> panel: #ffffff08;
+    out property <color> panel-bajo: #ffffff05;
+    out property <color> elevado: #ffffff0f;
+    out property <color> elevado-hover: #ffffff1a;
+    out property <color> borde: #ffffff1c;
+    out property <color> borde-suave: #ffffff10;
+    out property <color> filo: #ffffff1f;
+    out property <color> separador: #00000047;
+    // Menús y ventanas emergentes (opacos, para que se lean sobre cualquier cosa).
+    out property <color> emergente: #161c27;
+
+    // Texto.
+    out property <color> texto: #e8ecf3;
+    out property <color> tenue: #94a0b4;
+    out property <color> apagado: #5f6a7d;
+    out property <color> sobre-color: #ffffff;
+
+    // Acento único (azul) y selección.
+    out property <color> acento: #4f7cff;
+    out property <color> acento-2: #4169e6;
+    out property <color> seleccion: #4f7cff24;
+    out property <color> seleccion-borde: #6b92ff;
+
+    // Colores de función: sobrios, cada uno el suyo.
+    out property <color> play: #4fb17a;
+    out property <color> play-2: #43996a;
+    out property <color> grabar: #e0535e;
+    out property <color> grabar-2: #c64550;
+    out property <color> mute: #d49b3a;
+    out property <color> mute-2: #bd8830;
+    out property <color> solo: #47a3c4;
+    out property <color> solo-2: #3c8fad;
+
+    // Medidores: un solo color; el rojo solo avisa de saturación.
+    out property <color> medidor: #5fbf8a;
+    out property <color> medidor-rojo: #e0535e;
+    out property <color> medidor-ambar: #d49b3a;
+
+    // Radios.
+    out property <length> r-chico: 4px;
+    out property <length> r-medio: 6px;
+    out property <length> r-grande: 10px;
+    // Espacio entre los paneles flotantes.
+    out property <length> hueco: 8px;
+
+    // Tipografía.
+    out property <string> fuente: "Noto Sans";
+    out property <length> texto-chico: 10.5px;
+    out property <length> texto-normal: 12px;
+    out property <length> texto-titulo: 13px;
+
+    // Superficies de vidrio (degradado translúcido, apenas más claro arriba).
+    out property <brush> superficie-panel: @linear-gradient(180deg, #ffffff0e 0%, #ffffff06 100%);
+    out property <brush> superficie-elevada: @linear-gradient(180deg, #ffffff17 0%, #ffffff0c 100%);
+    out property <brush> superficie-barra: transparent;
+    out property <brush> superficie-fondo: transparent;
+    out property <brush> superficie-acento: @linear-gradient(180deg, #5a85ff 0%, #4a74f0 100%);
+    // Tira de canal: normal, elegida y callada.
+    out property <brush> tira: @linear-gradient(180deg, #ffffff0b 0%, #ffffff05 100%);
+    out property <brush> tira-hover: @linear-gradient(180deg, #ffffff12 0%, #ffffff09 100%);
+    out property <brush> tira-elegida: @linear-gradient(180deg, #4f7cff2e 0%, #4f7cff14 100%);
+    out property <brush> tira-callada: #00000033;
+}
+
+// Escala del fader y los medidores: la misma curva que el motor (-60..+6 dB).
+export global Escala {
+    public pure function pos-de-db(db: float) -> float {
+        return Math.pow(Math.max(0, (db + 60) / 66), 2);
+    }
+}
+
+// Tarjeta de vidrio: los paneles flotantes de la ventana (borde fino y filo de luz arriba).
+export component Vidrio inherits Rectangle {
+    border-radius: Tema.r-grande;
+    background: Tema.superficie-panel;
+    border-width: 1px;
+    border-color: Tema.borde-suave;
+    clip: true;
+    Rectangle {
+        y: 0;
+        x: Tema.r-grande;
+        width: parent.width - 2 * Tema.r-grande;
+        height: 1px;
+        background: Tema.filo;
+    }
+    @children
+}
+
+// Iconos de la interfaz (SVG propios en ui/iconos, dibujados en negro: `colorize` les da el color).
+export global Iconos {
+    out property <image> inicio: @image-url("iconos/inicio.svg");
+    out property <image> final: @image-url("iconos/final.svg");
+    out property <image> detener: @image-url("iconos/detener.svg");
+    out property <image> reproducir: @image-url("iconos/reproducir.svg");
+    out property <image> pausa: @image-url("iconos/pausa.svg");
+    out property <image> grabar: @image-url("iconos/grabar.svg");
+    out property <image> loop: @image-url("iconos/loop.svg");
+    out property <image> metronomo: @image-url("iconos/metronomo.svg");
+    out property <image> biblioteca: @image-url("iconos/biblioteca.svg");
+    out property <image> inspector: @image-url("iconos/inspector.svg");
+    out property <image> panel: @image-url("iconos/panel.svg");
+    out property <image> mixer: @image-url("iconos/mixer.svg");
+    out property <image> puntero: @image-url("iconos/puntero.svg");
+    out property <image> cuchilla: @image-url("iconos/cuchilla.svg");
+    out property <image> borrar: @image-url("iconos/borrar.svg");
+    out property <image> iman: @image-url("iconos/iman.svg");
+    out property <image> lupa-mas: @image-url("iconos/lupa-mas.svg");
+    out property <image> lupa-menos: @image-url("iconos/lupa-menos.svg");
+    out property <image> carpeta: @image-url("iconos/carpeta.svg");
+    out property <image> onda: @image-url("iconos/onda.svg");
+    out property <image> subir: @image-url("iconos/subir.svg");
+    out property <image> cerrar: @image-url("iconos/cerrar.svg");
+    out property <image> encendido: @image-url("iconos/encendido.svg");
+    out property <image> mas: @image-url("iconos/mas.svg");
+    out property <image> instrumento: @image-url("iconos/instrumento.svg");
+    out property <image> video: @image-url("iconos/video.svg");
+    out property <image> descargar: @image-url("iconos/descargar.svg");
+    out property <image> check: @image-url("iconos/check.svg");
+    out property <image> logo: @image-url("imagenes/logo.svg");
+    out property <image> marca: @image-url("imagenes/marca.svg");
+}

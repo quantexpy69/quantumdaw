@@ -398,6 +398,10 @@ pub struct Fx {
     /// Plugin VST3 (tipo `Externo`): se procesa fuera de `State` porque la ventana del plugin lo
     /// usa desde la interfaz.
     pub vst3: Option<Arc<crate::vst3::Instancia>>,
+    /// Plugin VST2 (tipo `Externo`): se procesa fuera de `State`, como VST3.
+    pub vst2: Option<Arc<crate::vst2::Instancia>>,
+    /// Parámetros de un plugin VST2 (0..1, con sus nombres).
+    defs_externos: Option<&'static [(&'static str, f32, f32, f32)]>,
     /// Historial reciente para los visores en vivo.
     pub vivo: Vivo,
     state: Mutex<State>,
@@ -485,7 +489,7 @@ impl Fx {
         let bandas = |v: f32| if matches!(kind, FxKind::Curves | FxKind::EqPro) { (0..BANDAS).map(|_| AtomicF32::new(v)).collect() } else { vec![] };
         let (espectro, reduccion, promedio) = (bandas(-120.0), bandas(0.0), bandas(-120.0));
         let medidores = if kind.pro().is_some() { (0..crate::pro::MEDIDORES).map(|_| AtomicF32::new(-120.0)).collect() } else { vec![] };
-        Self { kind, params, bypass: false.into(), readout: Default::default(), espectro, reduccion, promedio, sidechain: AtomicU64::new(0), clave: AtomicUsize::new(0), vu: Default::default(), medidores, lv2: None, vst3: None, vivo: Vivo::default(), state: Mutex::new(st) }
+        Self { kind, params, bypass: false.into(), readout: Default::default(), espectro, reduccion, promedio, sidechain: AtomicU64::new(0), clave: AtomicUsize::new(0), vu: Default::default(), medidores, lv2: None, vst3: None, vst2: None, defs_externos: None, vivo: Vivo::default(), state: Mutex::new(st) }
     }
 
     /// Plugin LV2 como efecto o instrumento (None si no se puede abrir).
@@ -507,9 +511,24 @@ impl Fx {
         Ok(fx)
     }
 
-    /// Lo que se guarda en el proyecto: el nombre del efecto, «lv2:<uri>» o «vst3:<ruta>#<clase>».
+    /// Plugin VST2 como efecto o instrumento: sus parámetros (0..1) quedan como perillas.
+    pub fn vst2(info: &Arc<crate::vst2::Info>, sample_rate: u32) -> anyhow::Result<Self> {
+        let inst = crate::vst2::Instancia::nueva(info, sample_rate)?;
+        let mut fx = Self::new(FxKind::Externo, sample_rate);
+        let defs: Vec<(&'static str, f32, f32, f32)> = inst.parametros.iter().zip(&inst.iniciales).map(|(n, &v)| (&*Box::leak(n.clone().into_boxed_str()), 0.0, 1.0, v.clamp(0.0, 1.0))).collect();
+        fx.params = defs.iter().map(|d| AtomicF32::new(d.3)).collect();
+        fx.defs_externos = Some(Box::leak(defs.into_boxed_slice()));
+        fx.vst2 = Some(Arc::new(inst));
+        Ok(fx)
+    }
+
+    /// Lo que se guarda en el proyecto: el nombre del efecto, «lv2:<uri>», «vst3:<ruta>#<clase>» o
+    /// «vst2:<ruta>».
     pub fn clave(&self) -> String {
         if let Some(v) = &self.vst3 {
+            return v.info.clave();
+        }
+        if let Some(v) = &self.vst2 {
             return v.info.clave();
         }
         self.lv2.as_ref().map_or_else(|| self.kind.name().to_string(), |i| format!("lv2:{}", i.uri))
@@ -519,6 +538,9 @@ impl Fx {
     pub fn desde_clave(clave: &str, sample_rate: u32) -> Option<Self> {
         if clave.starts_with("vst3:") {
             return Self::vst3(&crate::vst3::info(clave)?, sample_rate).ok();
+        }
+        if clave.starts_with("vst2:") {
+            return Self::vst2(&crate::vst2::info(clave)?, sample_rate).ok();
         }
         match clave.strip_prefix("lv2:") {
             Some(uri) => Self::lv2(&crate::lv2::info(uri)?, sample_rate),
@@ -530,16 +552,25 @@ impl Fx {
         if let Some(v) = &self.vst3 {
             return v.info.nombre.as_str();
         }
+        if let Some(v) = &self.vst2 {
+            return v.info.nombre.as_str();
+        }
         self.lv2.as_ref().map_or(self.kind.name(), |i| i.nombre.as_str())
     }
 
     /// ¿Es un instrumento de terceros (LV2 o VST3)?
     pub fn es_instrumento(&self) -> bool {
+        if let Some(v) = &self.vst2 {
+            return v.info.instrumento;
+        }
         self.vst3.as_ref().map_or_else(|| self.lv2.as_ref().is_some_and(|i| i.instrumento), |v| v.info.instrumento)
     }
 
     /// (nombre, mínimo, máximo, valor por defecto) de cada parámetro.
     pub fn defs(&self) -> &'static [(&'static str, f32, f32, f32)] {
+        if let Some(d) = self.defs_externos {
+            return d;
+        }
         self.lv2.as_ref().map_or(self.kind.params(), |i| i.defs)
     }
 
@@ -550,6 +581,10 @@ impl Fx {
         }
         if let Some(v) = &self.vst3 {
             v.procesar(buf, eventos, offline);
+            return;
+        }
+        if let Some(v) = &self.vst2 {
+            v.procesar(buf, &self.params, eventos, offline);
             return;
         }
         let st = if offline { self.state.lock().ok() } else { self.state.try_lock().ok() };
@@ -591,6 +626,10 @@ impl Fx {
     fn process_interno(&self, buf: &mut [[f32; 2]], sr: f32, bpm: f32, offline: bool, clave: Option<&[[f32; 2]]>) {
         if let Some(v) = &self.vst3 {
             v.procesar(buf, &[], offline);
+            return;
+        }
+        if let Some(v) = &self.vst2 {
+            v.procesar(buf, &self.params, &[], offline);
             return;
         }
         let Some(mut st) = (if offline { self.state.lock().ok() } else { self.state.try_lock().ok() }) else {

@@ -1,0 +1,240 @@
+// Inspector: lo que se puede ver y cambiar de la pista elegida (o del master).
+import { Tema, Escala, Vidrio } from "tema.slint";
+import { Canal, Dispositivo } from "tipos.slint";
+import { BotonEstado, Perilla } from "controles.slint";
+
+// Título de sección en mayúsculas con una línea.
+component Seccion inherits Rectangle {
+    in property <string> titulo;
+    height: 22px;
+    Text {
+        x: 0;
+        text: titulo;
+        font-size: 9.5px;
+        font-weight: 700;
+        letter-spacing: 1px;
+        color: Tema.apagado;
+        vertical-alignment: center;
+    }
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Tema.borde-suave;
+    }
+}
+
+// Deslizador horizontal (volumen): arrastrar o clic; doble clic vuelve al valor por defecto.
+export component Deslizador inherits Rectangle {
+    in property <float> valor;
+    in property <float> por-defecto;
+    callback cambio(float);
+    property <float> al-tocar;
+    height: 18px;
+    Rectangle {
+        y: 7px;
+        height: 4px;
+        border-radius: 1px;
+        background: Tema.separador;
+        Rectangle {
+            x: 0;
+            width: parent.width * valor;
+            background: Tema.acento.with-alpha(0.7);
+        }
+    }
+    // Marca de 0 dB.
+    Rectangle {
+        x: parent.width * por-defecto;
+        y: 3px;
+        width: 1px;
+        height: 12px;
+        background: Tema.apagado;
+    }
+    Rectangle {
+        x: (parent.width - 12px) * valor;
+        width: 12px;
+        height: 18px;
+        border-radius: Tema.r-chico;
+        background: zona.pressed ? @linear-gradient(180deg, #5a5f68 0%, #464a51 100%) : @linear-gradient(180deg, #4c5058 0%, #3a3d43 100%);
+        border-width: 1px;
+        border-color: zona.pressed ? Tema.seleccion-borde : #1a1c1f;
+        Rectangle { width: 2px; height: 10px; background: #f2f3f5; }
+    }
+    zona := TouchArea {
+        mouse-cursor: ew-resize;
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down {
+                al-tocar = valor;
+            }
+        }
+        moved => {
+            if self.pressed {
+                cambio(Math.clamp(al-tocar + (self.mouse-x - self.pressed-x) / self.width, 0, 1));
+            }
+        }
+        double-clicked => { cambio(por-defecto); }
+    }
+}
+
+export component Inspector inherits Vidrio {
+    in property <Canal> canal;
+    in property <bool> es-master;
+    in property <int> numero;
+    in property <string> detalle;
+    in property <[Dispositivo]> efectos;
+    in property <[color]> colores;
+    callback boton(string);
+    callback fader(float);
+    callback pan(float);
+    callback elegir-color(int);
+    callback ver-dispositivos();
+    callback accion(string);
+    in property <bool> hay-cadena-copiada;
+    property <bool> apagada: !es-master && (canal.mute || !canal.audible);
+
+    VerticalLayout {
+        padding: 12px;
+        spacing: 10px;
+        alignment: start;
+        // Nombre y tipo.
+        HorizontalLayout {
+            spacing: 10px;
+            Rectangle {
+                width: 6px;
+                background: es-master ? Tema.acento : (apagada ? #5d6676 : canal.color);
+            }
+            VerticalLayout {
+                spacing: 2px;
+                Text {
+                    text: canal.nombre;
+                    font-size: 15px;
+                    font-weight: 700;
+                    color: apagada ? Tema.tenue : Tema.texto;
+                    overflow: elide;
+                }
+                Text {
+                    text: es-master ? "Salida principal" : "Pista " + numero + " · " + detalle;
+                    font-size: Tema.texto-chico;
+                    color: Tema.tenue;
+                    overflow: elide;
+                }
+            }
+        }
+        if !es-master: HorizontalLayout {
+            spacing: 3px;
+            BotonEstado { ancho: 50px; texto: "Mute"; activo: canal.mute; color-activo: Tema.mute; color-activo-2: Tema.mute-2; clic => { boton("mute"); } }
+            BotonEstado { ancho: 50px; texto: "Solo"; activo: canal.solo; color-activo: Tema.solo; color-activo-2: Tema.solo-2; clic => { boton("solo"); } }
+            BotonEstado { ancho: 54px; texto: "Monitor"; activo: canal.monitor; color-activo: Tema.play; color-activo-2: Tema.play-2; clic => { boton("monitor"); } }
+            BotonEstado { ancho: 58px; texto: "● Grabar"; activo: canal.grabar; color-activo: Tema.grabar; color-activo-2: Tema.grabar-2; clic => { boton("grabar"); } }
+        }
+
+        Seccion { titulo: "MEZCLA"; }
+        HorizontalLayout {
+            spacing: 8px;
+            Text { text: "Volumen"; width: 58px; font-size: Tema.texto-chico; color: Tema.tenue; vertical-alignment: center; }
+            Deslizador {
+                horizontal-stretch: 1;
+                valor: canal.fader;
+                por-defecto: Escala.pos-de-db(0);
+                cambio(v) => { fader(v); }
+            }
+            Text { text: canal.db + " dB"; width: 52px; font-size: Tema.texto-chico; color: Tema.texto; horizontal-alignment: right; vertical-alignment: center; }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            Text { text: "Panorama"; width: 58px; font-size: Tema.texto-chico; color: Tema.tenue; vertical-alignment: center; }
+            Perilla {
+                valor: canal.pan;
+                cambio(v) => { pan(v); }
+            }
+            Text {
+                text: abs(canal.pan) < 0.01 ? "Centro" : (canal.pan < 0 ? "Izq. " + round(-canal.pan * 100) : "Der. " + round(canal.pan * 100));
+                font-size: Tema.texto-chico;
+                color: Tema.texto;
+                vertical-alignment: center;
+            }
+        }
+
+        if !es-master: Seccion { titulo: "COLOR"; }
+        if !es-master: HorizontalLayout {
+            spacing: 4px;
+            for c[k] in colores: Rectangle {
+                width: 18px;
+                height: 18px;
+                border-radius: Tema.r-chico;
+                background: c;
+                border-width: c == canal.color ? 2px : 1px;
+                border-color: c == canal.color ? Tema.texto : #00000060;
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { elegir-color(k); }
+                }
+            }
+        }
+
+        Seccion { titulo: "EFECTOS"; }
+        if efectos.length == 0: Text {
+            text: "Sin efectos";
+            font-size: Tema.texto-chico;
+            color: Tema.apagado;
+        }
+        for d[i] in efectos: Rectangle {
+            height: 24px;
+            border-radius: Tema.r-chico;
+            background: zona-efecto.has-hover ? Tema.elevado : Tema.hondo;
+            HorizontalLayout {
+                padding-left: 8px;
+                padding-right: 8px;
+                spacing: 8px;
+                Rectangle {
+                    width: 6px;
+                    height: 6px;
+                    y: 9px;
+                    border-radius: 3px;
+                    background: d.activo ? Tema.play : Tema.apagado;
+                }
+                Text {
+                    text: (i + 1) + "  " + d.nombre;
+                    font-size: Tema.texto-chico;
+                    color: d.activo ? Tema.texto : Tema.apagado;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
+            zona-efecto := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { ver-dispositivos(); }
+            }
+        }
+        Rectangle {
+            height: 26px;
+            border-radius: Tema.r-chico;
+            background: zona-agregar.has-hover ? Tema.elevado-hover : Tema.superficie-elevada;
+            border-width: 1px;
+            border-color: Tema.borde;
+            Text { text: "+ Agregar efecto"; font-size: Tema.texto-chico; font-weight: 600; color: Tema.texto; }
+            zona-agregar := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { ver-dispositivos(); }
+            }
+        }
+        // Copiar y pegar la cadena entera (de una pista a otra, o al master).
+        HorizontalLayout {
+            spacing: 4px;
+            for b[k] in ["Copiar cadena", "Pegar cadena"]: Rectangle {
+                height: 24px;
+                horizontal-stretch: 1;
+                border-radius: Tema.r-chico;
+                property <bool> activo: k == 0 ? efectos.length > 0 : hay-cadena-copiada;
+                background: activo && zona-cadena.has-hover ? Tema.elevado-hover : Tema.hondo;
+                border-width: 1px;
+                border-color: Tema.borde-suave;
+                Text { text: b; font-size: Tema.texto-chico; color: activo ? Tema.texto : Tema.apagado; }
+                zona-cadena := TouchArea {
+                    enabled: activo;
+                    mouse-cursor: pointer;
+                    clicked => { accion(k == 0 ? "copiar-cadena" : "pegar-cadena"); }
+                }
+            }
+        }
+    }
+}

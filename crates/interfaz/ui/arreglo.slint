@@ -1,0 +1,961 @@
+// Vista de arreglo: regla con compases, cabeceras de pista, carriles con regiones y forma de onda,
+// y el cursor de reproducción.
+import { Tema, Escala } from "tema.slint";
+import { Canal, Medicion, PistaArreglo, Region } from "tipos.slint";
+import { BotonEstado, BotonIcono } from "controles.slint";
+import { Iconos } from "tema.slint";
+import { Callado } from "mixer.slint";
+
+export global Medidas {
+    out property <length> alto-pista: 76px;
+    out property <length> ancho-cabecera: 262px;
+    out property <length> alto-regla: 30px;
+}
+
+// Cabecera de una pista: color, nombre, botones y un medidor horizontal con el volumen.
+component Cabecera inherits Rectangle {
+    in property <Canal> canal;
+    in property <Medicion> medida;
+    in property <int> numero;
+    in property <bool> elegida;
+    // Entre las pistas elegidas (Ctrl+clic o Mayús+clic).
+    in property <bool> marcada;
+    callback boton(string);
+    // Elegir: 0 solo esta, 1 sumar o quitar (Ctrl), 2 rango desde la elegida (Mayús).
+    callback elegir(int);
+    callback pedir-efecto();
+    callback borrar();
+    callback accion(string);
+    // Ctrl+rueda: agrandar (+1) o achicar (-1).
+    callback cambiar-alto(int);
+    // Automatización: mostrarla y elegir qué se automatiza (0 volumen, 1 panorama).
+    in property <bool> auto-visible;
+    in property <int> auto-param;
+    callback auto-alternar();
+    callback auto-param-cambio();
+    property <bool> apagada: canal.mute || !canal.audible;
+    property <color> tono: apagada ? Callado.tono : canal.color;
+    property <int> modo;
+    background: elegida ? Tema.tira-elegida : (marcada ? Tema.seleccion : (apagada ? Tema.tira-callada : (zona.has-hover ? Tema.tira-hover : Tema.tira)));
+    animate background { duration: 120ms; }
+    zona := TouchArea {
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down {
+                modo = e.modifiers.control ? 1 : (e.modifiers.shift ? 2 : 0);
+            }
+        }
+        clicked => { elegir(modo); }
+        scroll-event(e) => {
+            if e.modifiers.control {
+                cambiar-alto(e.delta-y > 0 ? 1 : -1);
+                return accept;
+            }
+            return reject;
+        }
+    }
+    ContextMenuArea {
+        Menu {
+            MenuItem { title: canal.mute ? "Quitar mute" : "Mute"; activated => { boton("mute"); } }
+            MenuItem { title: canal.solo ? "Quitar solo" : "Solo"; activated => { boton("solo"); } }
+            MenuItem { title: canal.monitor ? "Quitar monitoreo" : "Monitorear la entrada"; activated => { boton("monitor"); } }
+            MenuItem { title: canal.grabar ? "Desarmar" : "Armar para grabar"; activated => { boton("grabar"); } }
+            MenuSeparator { }
+            MenuItem { title: "Agregar efecto…"; activated => { elegir(0); pedir-efecto(); } }
+            MenuItem { title: "Copiar cadena de efectos"; activated => { accion("copiar-cadena"); } }
+            MenuItem { title: "Pegar cadena de efectos"; activated => { accion("pegar-cadena"); } }
+            MenuItem { title: "Pegar región en el cursor"; activated => { accion("pegar"); } }
+            MenuSeparator { }
+            MenuSeparator { }
+            MenuItem { title: "Nueva pista de audio"; activated => { accion("nueva-audio"); } }
+            MenuItem { title: "Nueva pista de instrumento"; activated => { accion("nueva-instrumento"); } }
+            MenuItem { title: "Nueva pista de video…"; activated => { accion("nueva-video"); } }
+            MenuSeparator { }
+            MenuItem { title: "Agrandar pista"; activated => { cambiar-alto(1); } }
+            MenuItem { title: "Achicar pista"; activated => { cambiar-alto(-1); } }
+            MenuSeparator { }
+            MenuItem { title: "Eliminar pista"; activated => { borrar(); } }
+        }
+    }
+    // Franja del color de la pista.
+    Rectangle {
+        x: 0;
+        width: 5px;
+        background: tono;
+    }
+    // Línea inferior y, si está elegida, el borde del acento.
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Tema.borde-suave;
+    }
+    if elegida: Rectangle {
+        border-width: 1px;
+        border-color: Tema.seleccion-borde;
+    }
+    VerticalLayout {
+        padding-left: 14px;
+        padding-right: 10px;
+        padding-top: 9px;
+        padding-bottom: 9px;
+        spacing: 8px;
+        HorizontalLayout {
+            spacing: 6px;
+            Image {
+                width: 14px;
+                height: 14px;
+                y: 3px;
+                source: canal.tipo == 1 ? Iconos.instrumento : (canal.tipo == 2 ? Iconos.video : Iconos.onda);
+                colorize: apagada ? Tema.apagado : Tema.tenue;
+            }
+            Text {
+                text: numero;
+                width: 16px;
+                font-size: Tema.texto-chico;
+                font-weight: 700;
+                color: Tema.apagado;
+                vertical-alignment: center;
+            }
+            Text {
+                text: canal.nombre;
+                font-size: Tema.texto-titulo;
+                font-weight: 700;
+                color: apagada ? Tema.tenue : Tema.texto;
+                vertical-alignment: center;
+                overflow: elide;
+                horizontal-stretch: 1;
+            }
+            BotonEstado { texto: "M"; activo: canal.mute; color-activo: Tema.mute; color-activo-2: Tema.mute-2; clic => { boton("mute"); } }
+            BotonEstado { texto: "S"; activo: canal.solo; color-activo: Tema.solo; color-activo-2: Tema.solo-2; clic => { boton("solo"); } }
+            BotonEstado { texto: "I"; activo: canal.monitor; color-activo: Tema.play; color-activo-2: Tema.play-2; clic => { boton("monitor"); } }
+            BotonEstado { texto: "A"; activo: auto-visible; color-activo: #b07cff; color-activo-2: #9563f0; clic => { auto-alternar(); } }
+            BotonEstado { texto: "●"; activo: canal.grabar; color-activo: Tema.grabar; color-activo-2: Tema.grabar-2; clic => { boton("grabar"); } }
+        }
+        // Volumen (posición del fader) con el nivel encima, y el valor en dB.
+        HorizontalLayout {
+            spacing: 8px;
+            Rectangle {
+                horizontal-stretch: 1;
+                height: 8px;
+                y: 4px;
+                border-radius: 1px;
+                background: Tema.hondo;
+                border-width: 1px;
+                border-color: Tema.separador;
+                clip: true;
+                Rectangle {
+                    x: 0;
+                    width: parent.width * canal.fader;
+                    background: tono.with-alpha(0.28);
+                }
+                Rectangle {
+                    x: 0;
+                    width: parent.width * medida.nivel;
+                    background: Tema.medidor;
+                    opacity: apagada ? 0.4 : 1;
+                }
+            }
+            if auto-visible: Rectangle {
+                width: 42px;
+                height: 16px;
+                y: 0px;
+                border-radius: Tema.r-chico;
+                background: zona-param.has-hover ? #b07cff55 : #b07cff33;
+                border-width: 1px;
+                border-color: #b07cff;
+                Text { text: auto-param == 0 ? "Vol" : "Pan"; font-size: 9.5px; font-weight: 700; color: Tema.texto; }
+                zona-param := TouchArea { mouse-cursor: pointer; clicked => { auto-param-cambio(); } }
+            }
+            Text {
+                text: canal.db;
+                width: 40px;
+                font-size: Tema.texto-chico;
+                color: apagada ? Tema.apagado : Tema.tenue;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+            }
+        }
+    }
+}
+
+// Una región: tinte del color de la pista, título arriba y la forma de onda.
+// - Puntero: elegir y arrastrar (ajustada a la rejilla si el imán está activo).
+// - Cuchilla: corta exactamente donde está el mouse, sin fundidos. Goma: borra.
+// - Tiradores: fundido de entrada (arriba a la izquierda) y de salida (arriba a la derecha), la raya
+//   de ganancia (arriba, se arrastra en vertical) y estirar el tiempo (abajo a la derecha).
+component VistaRegion inherits Rectangle {
+    in property <Region> region;
+    in property <color> tono;
+    in property <bool> apagada;
+    in property <float> zoom;
+    in property <int> herramienta;
+    in property <bool> ajuste;
+    in property <float> rejilla;
+    in property <length> alto-carril;
+    callback presionar();
+    callback mover(float);
+    callback soltar();
+    callback cortar(float);
+    callback borrar();
+    callback duplicar();
+    callback afinar();
+    callback dividir-cursor();
+    callback copiar();
+    callback abrir();
+    callback fundidos(float, float);
+    callback ganancia(float);
+    callback estirar(float);
+    // Recortar desde un borde (0 = izquierdo: nuevo inicio; 1 = derecho: nuevo final), en segundos.
+    callback recortar(int, float);
+    callback rueda(length, length, length, bool, bool);
+    property <float> al-tocar;
+    // Posición del elemento al presionar: los arrastres se miden en coordenadas fijas (el elemento
+    // se mueve mientras se arrastra; sin esto, el movimiento se realimenta y salta).
+    property <length> x-al-tocar;
+    property <bool> arrastrando;
+    // Estirado en curso: el largo nuevo (segundos) mientras se arrastra el tirador.
+    property <float> largo-estirado: 0;
+    property <length> cuerpo: self.height - 17px;
+    // Raya de ganancia: -24 dB abajo del cuerpo, +12 dB arriba; 0 dB a un tercio.
+    property <length> y-ganancia: 17px + cuerpo * (1 - (Math.clamp(region.ganancia, -24, 12) + 24) / 36);
+    pure function ajustar(t: float) -> float {
+        return ajuste && rejilla > 0 ? Math.round(t / rejilla) * rejilla : t;
+    }
+    x: region.inicio * zoom * 1px;
+    width: Math.max(4px, (largo-estirado > 0 ? largo-estirado : region.largo) * zoom * 1px);
+    y: 4px;
+    height: alto-carril - 9px;
+    border-radius: Tema.r-chico;
+    background: @linear-gradient(180deg, tono.with-alpha(region.elegida ? 0.46 : 0.30) 0%, tono.with-alpha(region.elegida ? 0.38 : 0.24) 100%);
+    border-width: region.elegida ? 2px : 1px;
+    border-color: largo-estirado > 0 ? Tema.mute : (region.elegida ? white.with-alpha(0.85) : tono.with-alpha(0.7));
+    clip: true;
+    opacity: apagada ? 0.55 : 1;
+    // Onda (su altura sale de la parte en Rust: el deslizador de la esquina y la ganancia).
+    // Los trazados vienen en píxeles del cuerpo: la caja es del mismo tamaño que el elemento.
+    if !region.midi: Image {
+        x: 0;
+        y: 17px;
+        height: parent.height - 17px;
+        width: parent.width;
+        source: region.imagen;
+        image-fit: fill;
+        colorize: apagada ? #9a9fa788 : tono.brighter(0.6).with-alpha(0.85);
+    }
+    // Región MIDI: sus notas como barras finas.
+    if region.midi: Path {
+        y: 17px;
+        height: parent.height - 17px;
+        width: parent.width;
+        viewbox-width: self.width / 1px;
+        viewbox-height: self.height / 1px;
+        fill: apagada ? #9a9fa7aa : tono.brighter(0.7);
+        commands: region.onda;
+    }
+    // Fundidos: la parte que se apaga, sombreada.
+    if region.fundido-entrada > 0: Path {
+        x: 0;
+        y: 17px;
+        height: parent.height - 17px;
+        width: region.fundido-entrada * zoom * 1px;
+        viewbox-width: self.width / 1px;
+        viewbox-height: self.height / 1px;
+        fill: #00000066;
+        stroke: white.with-alpha(0.7);
+        stroke-width: 1px;
+        commands: "M 0 0 L " + self.width / 1px + " 0 L 0 " + self.height / 1px + " Z";
+    }
+    if region.fundido-salida > 0: Path {
+        x: parent.width - self.width;
+        y: 17px;
+        height: parent.height - 17px;
+        width: region.fundido-salida * zoom * 1px;
+        viewbox-width: self.width / 1px;
+        viewbox-height: self.height / 1px;
+        fill: #00000066;
+        stroke: white.with-alpha(0.7);
+        stroke-width: 1px;
+        commands: "M 0 0 L " + self.width / 1px + " 0 L " + self.width / 1px + " " + self.height / 1px + " Z";
+    }
+    // Título.
+    Rectangle {
+        y: 0;
+        height: 17px;
+        background: tono.with-alpha(0.75);
+        Text {
+            x: 8px;
+            text: region.nombre + (largo-estirado > 0 ? "  ·  " + Math.round(largo-estirado / region.largo * 100) + " %" : "");
+            font-size: Tema.texto-chico;
+            font-weight: 700;
+            color: white;
+            vertical-alignment: center;
+            overflow: elide;
+            width: parent.width - 12px;
+        }
+    }
+    // Línea de corte que sigue al mouse con la cuchilla (exacta, sin ajustar a la rejilla).
+    if herramienta == 1 && zona.has-hover: Rectangle {
+        x: zona.mouse-x;
+        width: 1px;
+        background: white;
+    }
+    zona := TouchArea {
+        // Puntero: la flecha de siempre (al arrastrar, la de mover).
+        mouse-cursor: herramienta == 0 ? (arrastrando ? MouseCursor.move : MouseCursor.default) : (herramienta == 1 ? MouseCursor.text : MouseCursor.pointer);
+        pointer-event(e) => {
+            if e.button == PointerEventButton.left && e.kind == PointerEventKind.down {
+                al-tocar = region.inicio;
+                x-al-tocar = root.x;
+                presionar();
+            }
+            if e.button == PointerEventButton.left && e.kind == PointerEventKind.up && arrastrando {
+                arrastrando = false;
+                soltar();
+            }
+        }
+        moved => {
+            if self.pressed && herramienta == 0 {
+                arrastrando = true;
+                mover(Math.max(0, ajustar(al-tocar + (self.mouse-x - self.pressed-x + root.x - x-al-tocar) / 1px / zoom)));
+            }
+        }
+        double-clicked => { abrir(); }
+        clicked => {
+            if herramienta == 1 {
+                cortar(region.inicio + self.mouse-x / 1px / zoom);
+            } else if herramienta == 2 {
+                borrar();
+            }
+        }
+        scroll-event(e) => {
+            if e.modifiers.shift || e.modifiers.control {
+                rueda(root.x + self.mouse-x, e.delta-x, e.delta-y, e.modifiers.shift, e.modifiers.control);
+                return accept;
+            }
+            return reject;
+        }
+    }
+    // Bordes: arrastrarlos recorta la región o recupera lo recortado (hasta donde llega el audio).
+    // Ocupan la parte de en medio del alto, para no chocar con los fundidos ni con el estirado.
+    for lado in 2: Rectangle {
+        property <float> t-al-tocar;
+        property <length> abs-al-tocar;
+        x: lado == 0 ? 0px : parent.width - 7px;
+        y: 22px;
+        width: 7px;
+        height: Math.max(6px, parent.height - 22px - 16px);
+        visible: herramienta == 0;
+        background: borde-zona.has-hover || borde-zona.pressed ? white.with-alpha(0.35) : transparent;
+        border-radius: 2px;
+        borde-zona := TouchArea {
+            mouse-cursor: MouseCursor.col-resize;
+            pointer-event(e) => {
+                if e.button == PointerEventButton.left && e.kind == PointerEventKind.down {
+                    t-al-tocar = lado == 0 ? region.inicio : region.inicio + region.largo;
+                    abs-al-tocar = self.absolute-position.x + self.mouse-x;
+                    presionar();
+                }
+                if e.button == PointerEventButton.left && e.kind == PointerEventKind.up {
+                    soltar();
+                }
+            }
+            moved => {
+                if self.pressed {
+                    // En coordenadas de la ventana: el borde se mueve mientras se arrastra.
+                    recortar(lado, Math.max(0, ajustar(t-al-tocar + (self.absolute-position.x + self.mouse-x - abs-al-tocar) / 1px / zoom)));
+                }
+            }
+        }
+    }
+    // Tiradores (solo con el puntero y en regiones de audio).
+    if herramienta == 0 && !region.midi: Rectangle {
+        // Raya de ganancia.
+        Rectangle {
+            y: y-ganancia - 1px;
+            height: 2px;
+            background: zona-gan.has-hover || zona-gan.pressed ? Tema.mute : white.with-alpha(0.45);
+        }
+        if zona-gan.has-hover || zona-gan.pressed: Rectangle {
+            x: Math.max(4px, Math.min(zona-gan.mouse-x - 30px, parent.width - 64px));
+            y: Math.max(18px, y-ganancia - 22px);
+            width: 60px;
+            height: 18px;
+            border-radius: Tema.r-chico;
+            background: Tema.emergente;
+            Text { text: (region.ganancia >= 0 ? "+" : "") + Math.round(region.ganancia * 10) / 10 + " dB"; font-size: 10px; color: Tema.texto; }
+        }
+        property <float> gan-al-tocar;
+        property <length> y-gan-al-tocar;
+        zona-gan := TouchArea {
+            x: 14px;
+            width: parent.width - 28px;
+            y: y-ganancia - 5px;
+            height: 10px;
+            mouse-cursor: ns-resize;
+            pointer-event(e) => {
+                if e.kind == PointerEventKind.down { gan-al-tocar = region.ganancia; y-gan-al-tocar = self.y; }
+            }
+            moved => {
+                if self.pressed {
+                    ganancia(Math.clamp(gan-al-tocar - (self.mouse-y - self.pressed-y + self.y - y-gan-al-tocar) / cuerpo * 36, -24, 12));
+                }
+            }
+            double-clicked => { ganancia(0); }
+        }
+        // Fundido de entrada: tirador arriba a la izquierda.
+        property <float> fade-al-tocar;
+        property <length> x-tirador-al-tocar;
+        Rectangle {
+            x: region.fundido-entrada * zoom * 1px - 5px;
+            y: 17px;
+            width: 10px;
+            height: 10px;
+            border-radius: 5px;
+            background: zona-fi.has-hover || zona-fi.pressed ? Tema.acento : white;
+            border-width: 1px;
+            border-color: #00000080;
+            zona-fi := TouchArea {
+                mouse-cursor: ew-resize;
+                pointer-event(e) => {
+                    if e.kind == PointerEventKind.down { fade-al-tocar = region.fundido-entrada; x-tirador-al-tocar = parent.x; }
+                }
+                moved => {
+                    if self.pressed {
+                        fundidos(Math.clamp(fade-al-tocar + (self.mouse-x - self.pressed-x + parent.x - x-tirador-al-tocar) / 1px / zoom, 0, region.largo - region.fundido-salida), region.fundido-salida);
+                    }
+                }
+                double-clicked => { fundidos(0, region.fundido-salida); }
+            }
+        }
+        // Fundido de salida: tirador arriba a la derecha.
+        Rectangle {
+            x: parent.width - region.fundido-salida * zoom * 1px - 5px;
+            y: 17px;
+            width: 10px;
+            height: 10px;
+            border-radius: 5px;
+            background: zona-fo.has-hover || zona-fo.pressed ? Tema.acento : white;
+            border-width: 1px;
+            border-color: #00000080;
+            zona-fo := TouchArea {
+                mouse-cursor: ew-resize;
+                pointer-event(e) => {
+                    if e.kind == PointerEventKind.down { fade-al-tocar = region.fundido-salida; x-tirador-al-tocar = parent.x; }
+                }
+                moved => {
+                    if self.pressed {
+                        fundidos(region.fundido-entrada, Math.clamp(fade-al-tocar - (self.mouse-x - self.pressed-x + parent.x - x-tirador-al-tocar) / 1px / zoom, 0, region.largo - region.fundido-entrada));
+                    }
+                }
+                double-clicked => { fundidos(region.fundido-entrada, 0); }
+            }
+        }
+        // Estirar el tiempo: tirador abajo a la derecha (se aplica al soltar).
+        Rectangle {
+            x: parent.width - 14px;
+            y: parent.height - 14px;
+            width: 14px;
+            height: 14px;
+            Path {
+                width: 14px;
+                height: 14px;
+                viewbox-width: 14;
+                viewbox-height: 14;
+                fill: zona-est.has-hover || zona-est.pressed ? Tema.mute : white.with-alpha(0.8);
+                commands: "M 14 0 L 14 14 L 0 14 Z";
+            }
+            zona-est := TouchArea {
+                mouse-cursor: ew-resize;
+                pointer-event(e) => {
+                    if e.kind == PointerEventKind.down { x-tirador-al-tocar = parent.x; }
+                    if e.kind == PointerEventKind.up && largo-estirado > 0 {
+                        estirar(largo-estirado);
+                        largo-estirado = 0;
+                    }
+                }
+                moved => {
+                    if self.pressed {
+                        largo-estirado = Math.max(region.largo * 0.25, Math.min(region.largo * 4, region.largo + (self.mouse-x - self.pressed-x + parent.x - x-tirador-al-tocar) / 1px / zoom));
+                    }
+                }
+            }
+        }
+    }
+    ContextMenuArea {
+        Menu {
+            MenuItem { title: "Dividir en el cursor"; activated => { presionar(); dividir-cursor(); } }
+            MenuItem { title: "Duplicar"; activated => { presionar(); duplicar(); } }
+            MenuItem { title: "Copiar"; activated => { presionar(); copiar(); } }
+            MenuItem { title: "Cortar"; activated => { presionar(); copiar(); borrar(); } }
+            MenuSeparator { }
+            MenuItem { title: "Quitar fundidos"; activated => { fundidos(0, 0); } }
+            MenuItem { title: "Ganancia a 0 dB"; activated => { ganancia(0); } }
+            if !region.midi: MenuItem { title: "Afinar la voz…"; activated => { presionar(); afinar(); } }
+            MenuSeparator { }
+            MenuItem { title: "Eliminar"; activated => { borrar(); } }
+        }
+    }
+}
+
+export component VistaArreglo inherits Rectangle {
+    in property <[Canal]> canales;
+    in property <[Medicion]> medidas;
+    in property <[PistaArreglo]> pistas;
+    in-out property <int> elegido;
+    // Píxeles por segundo.
+    in-out property <float> zoom: 40;
+    // Cursor, largo de la canción y duración de un compás, en segundos.
+    in property <float> cursor;
+    in property <float> total;
+    in property <float> compas: 2;
+    in property <bool> loop;
+    in property <float> loop-inicio;
+    in property <float> loop-fin;
+    in property <bool> sonando;
+    // Herramienta (0 puntero, 1 cuchilla, 2 goma), ajuste a la rejilla y su paso en segundos.
+    in property <int> herramienta;
+    in property <bool> ajuste;
+    in property <float> rejilla;
+    // Alto total de las pistas (suma de sus altos, en píxeles).
+    in property <float> alto-total;
+    in-out property <float> escala-onda: 1;
+    callback boton(int, string);
+    callback elegir-pista(int, int);
+    callback cambiar-alto(int, int);
+    callback mover-cursor(float);
+    callback tomar-foco();
+    callback region-presionar(int, int);
+    callback region-mover(int, int, float);
+    callback region-soltar(int, int);
+    callback region-recortar(int, int, int, float);
+    callback region-cortar(int, int, float);
+    callback region-borrar(int, int);
+    callback region-duplicar(int, int);
+    callback dividir-cursor();
+    callback pedir-efecto(int);
+    // Acción sobre la pista `i` (eliminar, copiar o pegar su cadena, pegar una región).
+    callback accion-pista(int, string);
+    // Región MIDI nueva en la pista `i` desde el tiempo `t` (segundos), y abrir una región en su editor.
+    callback region-midi-nueva(int, float);
+    callback region-abrir(int, int);
+    callback region-fundidos(int, int, float, float);
+    callback region-ganancia(int, int, float);
+    callback region-estirar(int, int, float);
+    callback auto-alternar(int);
+    callback auto-param-cambio(int);
+    callback auto-agregar(int, float, float);
+    callback auto-mover(int, int, float, float);
+    callback auto-borrar(int, int);
+    // Rueda: Mayús acerca o aleja alrededor del mouse (hasta ver la onda en detalle);
+    // Ctrl+Mayús desplaza de un lado a otro. `x` es la posición en el contenido.
+    function rueda(x: length, dx: length, dy: length, mayus: bool, ctrl: bool) {
+        // Con Mayús algunos sistemas mandan el giro como desplazamiento horizontal.
+        if mayus && ctrl {
+            carriles.content-x = Math.min(0px, Math.max(carriles.width - ancho-contenido, carriles.content-x + (dy != 0 ? dy : dx) * 2));
+        } else if mayus {
+            // Acercar o alejar dejando quieto el tiempo bajo el mouse.
+            zoom-en(x, (dy != 0 ? dy : dx) > 0 ? 1.25 : 0.8);
+        }
+    }
+    function zoom-en(x: length, factor: float) {
+        // `x` en el contenido: el tiempo que queda bajo el mouse no se mueve.
+        // Máximo 3000 px por segundo (unas 16 muestras por píxel a 48 kHz).
+        // (El contenido se recalcula con el zoom nuevo.)
+        // Posición del mouse en la vista:
+        // en-vista = x + viewport-x
+        zoom-anclado(x / 1px / zoom, x + carriles.content-x, Math.clamp(zoom * factor, 4, 3000));
+    }
+    function zoom-anclado(t: float, en-vista: length, nuevo: float) {
+        zoom = nuevo;
+        carriles.content-x = Math.min(0px, en-vista - t * nuevo * 1px);
+    }
+    property <length> ancho-contenido: Math.max(carriles.width, (total + compas * 4) * zoom * 1px);
+    property <int> compases: Math.ceil((total + compas * 4) / compas);
+    background: transparent;
+
+    // Esquina sobre las cabeceras: cantidad de pistas y zoom.
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: Medidas.ancho-cabecera;
+        height: Medidas.alto-regla;
+        background: Tema.superficie-barra;
+        Rectangle { y: parent.height - 1px; height: 1px; background: Tema.borde-suave; }
+        Rectangle { x: parent.width - 1px; width: 1px; background: Tema.borde-suave; }
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 8px;
+            spacing: 4px;
+            Text {
+                text: canales.length + (canales.length == 1 ? " pista" : " pistas");
+                font-size: Tema.texto-chico;
+                font-weight: 700;
+                color: Tema.tenue;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+        }
+    }
+
+    // Regla: compases, loop y cursor. Clic o arrastre: mueve el cursor.
+    Rectangle {
+        x: Medidas.ancho-cabecera;
+        y: 0;
+        width: parent.width - Medidas.ancho-cabecera;
+        height: Medidas.alto-regla;
+        background: Tema.superficie-barra;
+        clip: true;
+        Rectangle { y: parent.height - 1px; height: 1px; background: Tema.borde-suave; }
+        Rectangle {
+            x: carriles.content-x;
+            width: ancho-contenido;
+            if loop: Rectangle {
+                x: loop-inicio * zoom * 1px;
+                width: (loop-fin - loop-inicio) * zoom * 1px;
+                y: 2px;
+                height: 4px;
+                border-radius: 2px;
+                background: Tema.acento.with-alpha(0.55);
+            }
+            for b in compases: Rectangle {
+                x: b * compas * zoom * 1px;
+                width: 1px;
+                Rectangle {
+                    y: parent.height - 10px;
+                    height: 10px;
+                    background: Tema.borde;
+                }
+                // Número de compás si hay lugar.
+                if compas * zoom >= 26 || Math.mod(b, 4) == 0: Text {
+                    x: 4px;
+                    y: 12px;
+                    text: b + 1;
+                    font-size: Tema.texto-chico;
+                    font-weight: 600;
+                    color: Tema.tenue;
+                }
+            }
+            // Cabeza del cursor.
+            Path {
+                x: cursor * zoom * 1px - 6px;
+                y: parent.height - 12px;
+                width: 12px;
+                height: 12px;
+                viewbox-width: 12;
+                viewbox-height: 12;
+                fill: sonando ? Tema.play : Tema.texto;
+                commands: "M 0 0 L 12 0 L 12 5 L 6 12 L 0 5 Z";
+            }
+        }
+        TouchArea {
+            mouse-cursor: pointer;
+            pointer-event(e) => {
+                if e.kind == PointerEventKind.down {
+                    mover-cursor(Math.max(0, (self.mouse-x - carriles.content-x) / 1px / zoom));
+                }
+            }
+            moved => {
+                if self.pressed {
+                    mover-cursor(Math.max(0, (self.mouse-x - carriles.content-x) / 1px / zoom));
+                }
+            }
+        }
+    }
+
+    // Cabeceras: siguen el desplazamiento vertical de los carriles.
+    Rectangle {
+        x: 0;
+        y: Medidas.alto-regla;
+        width: Medidas.ancho-cabecera;
+        height: parent.height - Medidas.alto-regla;
+        clip: true;
+        background: transparent;
+        Rectangle { x: parent.width - 1px; width: 1px; background: Tema.borde-suave; }
+        Rectangle {
+            y: carriles.content-y;
+            height: alto-total * 1px;
+            width: parent.width - 1px;
+            // Clic derecho en el espacio libre debajo de las cabeceras.
+            ContextMenuArea {
+                y: alto-total * 1px;
+                height: Math.max(0px, carriles.height - alto-total * 1px - carriles.content-y);
+                Menu {
+                    MenuItem { title: "Nueva pista de audio"; activated => { root.accion-pista(-1, "nueva-audio"); } }
+                    MenuItem { title: "Nueva pista de instrumento"; activated => { root.accion-pista(-1, "nueva-instrumento"); } }
+                    MenuItem { title: "Nueva pista de video…"; activated => { root.accion-pista(-1, "nueva-video"); } }
+                }
+            }
+            for c[i] in canales: Cabecera {
+                medida: i < medidas.length ? medidas[i] : { pico-db: "-∞" };
+                y: (i < pistas.length ? pistas[i].y : 0) * 1px;
+                height: (i < pistas.length ? pistas[i].alto : 76) * 1px;
+                width: parent.width;
+                canal: c;
+                numero: i + 1;
+                elegida: i == elegido;
+                marcada: i < pistas.length && pistas[i].marcada;
+                elegir(modo) => { root.elegir-pista(i, modo); tomar-foco(); }
+                cambiar-alto(d) => { root.cambiar-alto(i, d); }
+                auto-visible: i < pistas.length && pistas[i].auto-visible;
+                auto-param: i < pistas.length ? pistas[i].auto-param : 0;
+                auto-alternar => { root.auto-alternar(i); }
+                auto-param-cambio => { root.auto-param-cambio(i); }
+                boton(b) => { root.boton(i, b); }
+                pedir-efecto => { root.pedir-efecto(i); }
+                borrar => { root.accion-pista(i, "borrar-pista"); }
+                accion(id) => { root.accion-pista(i, id); }
+            }
+        }
+    }
+
+    // Carriles con las regiones.
+    carriles := Flickable {
+        // Sin arrastrar para desplazar: el arrastre es de los controles (la rueda desplaza).
+        interactive: false;
+        x: Medidas.ancho-cabecera;
+        y: Medidas.alto-regla;
+        width: parent.width - Medidas.ancho-cabecera;
+        height: parent.height - Medidas.alto-regla;
+        content-width: ancho-contenido;
+        content-height: Math.max(self.height, alto-total * 1px);
+        // Rejilla de compases, de fondo.
+        for b in compases: Rectangle {
+            x: b * compas * zoom * 1px;
+            width: 1px;
+            height: Math.max(carriles.height, alto-total * 1px);
+            background: Math.mod(b, 4) == 0 ? #ffffff14 : #ffffff08;
+        }
+        // Clic derecho en el espacio vacío debajo de las pistas.
+        ContextMenuArea {
+            y: alto-total * 1px;
+            width: ancho-contenido;
+            height: Math.max(0px, carriles.height - alto-total * 1px);
+            Menu {
+                MenuItem { title: "Nueva pista de audio"; activated => { root.accion-pista(-1, "nueva-audio"); } }
+                MenuItem { title: "Nueva pista de instrumento"; activated => { root.accion-pista(-1, "nueva-instrumento"); } }
+                MenuItem { title: "Nueva pista de video…"; activated => { root.accion-pista(-1, "nueva-video"); } }
+                MenuSeparator { }
+                MenuItem { title: "Importar audio…"; activated => { root.accion-pista(-1, "importar"); } }
+            }
+        }
+        for p[i] in pistas: Rectangle {
+            y: p.y * 1px;
+            width: ancho-contenido;
+            height: p.alto * 1px;
+            property <bool> apagada: i < canales.length && (canales[i].mute || !canales[i].audible);
+            background: i == elegido || p.marcada ? Tema.seleccion : (apagada ? #00000026 : transparent);
+            Rectangle { y: parent.height - 1px; height: 1px; background: #ffffff0d; }
+            TouchArea {
+                clicked => {
+                    root.elegir-pista(i, 0);
+                    mover-cursor(Math.max(0, self.mouse-x / 1px / zoom));
+                    tomar-foco();
+                }
+                scroll-event(e) => {
+                    if e.modifiers.shift {
+                        root.rueda(self.mouse-x, e.delta-x, e.delta-y, true, e.modifiers.control);
+                        return accept;
+                    }
+                    if e.modifiers.control {
+                        root.cambiar-alto(i, e.delta-y > 0 ? 1 : -1);
+                        return accept;
+                    }
+                    return reject;
+                }
+                // Doble clic en una pista de instrumento: región MIDI nueva desde ese compás.
+                double-clicked => {
+                    if i < canales.length && canales[i].tipo == 1 {
+                        root.region-midi-nueva(i, Math.floor(self.mouse-x / 1px / zoom / compas) * compas);
+                    }
+                }
+            }
+            ContextMenuArea {
+                Menu {
+                    MenuItem { title: "Nueva región MIDI aquí"; enabled: i < canales.length && canales[i].tipo == 1; activated => { root.region-midi-nueva(i, -1); } }
+                    MenuItem { title: "Pegar región aquí"; activated => { root.elegir-pista(i, 0); root.accion-pista(i, "pegar"); } }
+                    MenuSeparator { }
+                    MenuItem { title: "Nueva pista de audio"; activated => { root.accion-pista(-1, "nueva-audio"); } }
+                    MenuItem { title: "Nueva pista de instrumento"; activated => { root.accion-pista(-1, "nueva-instrumento"); } }
+                    MenuItem { title: "Nueva pista de video…"; activated => { root.accion-pista(-1, "nueva-video"); } }
+                    MenuSeparator { }
+                    MenuItem { title: "Agrandar pista"; activated => { root.cambiar-alto(i, 1); } }
+                    MenuItem { title: "Achicar pista"; activated => { root.cambiar-alto(i, -1); } }
+                }
+            }
+            for r[j] in p.regiones: VistaRegion {
+                region: r;
+                zoom: zoom;
+                tono: apagada ? Callado.tono : (i < canales.length ? canales[i].color : Tema.acento);
+                apagada: apagada;
+                herramienta: herramienta;
+                ajuste: ajuste;
+                rejilla: rejilla;
+                alto-carril: p.alto * 1px;
+                fundidos(fi, fo) => { root.region-fundidos(i, j, fi, fo); }
+                ganancia(g) => { root.region-ganancia(i, j, g); }
+                estirar(l) => { root.region-estirar(i, j, l); }
+                rueda(x, dx, dy, m, c) => {
+                    if m { root.rueda(x, dx, dy, m, c); } else if c { root.cambiar-alto(i, (dy != 0 ? dy : dx) > 0 ? 1 : -1); }
+                }
+                presionar => { elegido = i; root.region-presionar(i, j); tomar-foco(); }
+                mover(t) => { root.region-mover(i, j, t); }
+                soltar => { root.region-soltar(i, j); }
+                recortar(lado, t) => { root.region-recortar(i, j, lado, t); }
+                cortar(t) => { root.region-cortar(i, j, t); }
+                borrar => { root.region-borrar(i, j); }
+                duplicar => { root.region-duplicar(i, j); }
+                afinar => { root.accion-pista(i, "afinar"); }
+                dividir-cursor => { root.dividir-cursor(); }
+                copiar => { root.accion-pista(i, "copiar"); }
+                abrir => { root.region-abrir(i, j); }
+            }
+            // Automatización a la vista: curva violeta encima de las regiones. Clic agrega un punto,
+            // arrastrar lo mueve, doble clic lo borra.
+            if p.auto-visible: Rectangle {
+                background: #0000004d;
+                Rectangle { y: 0; height: 14px; width: 120px; x: 4px;
+                    Text { x: 4px; text: p.auto-param == 0 ? "Automatización: volumen" : "Automatización: panorama"; font-size: 9.5px; font-weight: 700; color: #cdb4ff; }
+                }
+                if p.auto-param == 1: Rectangle { y: parent.height / 2; height: 1px; background: #ffffff22; }
+                TouchArea {
+                    clicked => { root.auto-agregar(i, self.mouse-x / 1px / zoom, Math.clamp(1 - self.mouse-y / self.height, 0, 1)); }
+                    scroll-event(e) => {
+                        if e.modifiers.shift { root.rueda(self.mouse-x, e.delta-x, e.delta-y, true, e.modifiers.control); return accept; }
+                        return reject;
+                    }
+                }
+                Path {
+                    x: 0;
+                    y: 0;
+                    width: p.auto-ancho * zoom * 1px;
+                    height: parent.height;
+                    viewbox-width: self.width / 1px;
+                    viewbox-height: self.height / 1px;
+                    stroke: #b07cff;
+                    stroke-width: 2px;
+                    commands: p.auto-trazo;
+                }
+                for punto[k] in p.auto-puntos: Rectangle {
+                    x: punto.t * zoom * 1px - 5px;
+                    y: (1 - punto.v) * parent.height - 5px;
+                    width: 10px;
+                    height: 10px;
+                    border-radius: 5px;
+                    background: zona-punto.pressed || zona-punto.has-hover ? white : #b07cff;
+                    border-width: 1px;
+                    border-color: #2a1a4a;
+                    property <float> t-al-tocar;
+                    property <float> v-al-tocar;
+                    property <length> px-al-tocar;
+                    property <length> py-al-tocar;
+                    zona-punto := TouchArea {
+                        mouse-cursor: move;
+                        pointer-event(e) => {
+                            if e.kind == PointerEventKind.down { t-al-tocar = punto.t; v-al-tocar = punto.v; px-al-tocar = parent.x; py-al-tocar = parent.y; }
+                        }
+                        moved => {
+                            if self.pressed {
+                                root.auto-mover(i, k, Math.max(0, t-al-tocar + (self.mouse-x - self.pressed-x + parent.x - px-al-tocar) / 1px / zoom),
+                                    Math.clamp(v-al-tocar - (self.mouse-y - self.pressed-y + parent.y - py-al-tocar) / (p.alto * 1px), 0, 1));
+                            }
+                        }
+                        double-clicked => { root.auto-borrar(i, k); }
+                    }
+                }
+            }
+        }
+        // Zona del loop sobre los carriles.
+        if loop: Rectangle {
+            x: loop-inicio * zoom * 1px;
+            width: (loop-fin - loop-inicio) * zoom * 1px;
+            height: Math.max(carriles.height, alto-total * 1px);
+            background: Tema.acento.with-alpha(0.04);
+        }
+        // Cursor de reproducción.
+        Rectangle {
+            x: cursor * zoom * 1px - 1px;
+            width: 2px;
+            height: Math.max(carriles.height, alto-total * 1px);
+            background: sonando ? Tema.play : Tema.texto;
+        }
+    }
+
+    // Tamaño de la onda: un deslizador vertical en la esquina de abajo a la derecha (arriba agranda).
+    Rectangle {
+        x: parent.width - self.width - 12px;
+        y: parent.height - self.height - 12px;
+        width: 30px;
+        height: 150px;
+        border-radius: Tema.r-grande;
+        background: Tema.emergente.with-alpha(0.88);
+        border-width: 1px;
+        border-color: Tema.borde-suave;
+        property <float> valor: Math.log(escala-onda, 16) + 0.5;
+        property <float> al-tocar;
+        property <length> riel: self.height - 52px;
+        Text {
+            y: 6px;
+            width: parent.width;
+            text: "×" + Math.round(escala-onda * 10) / 10;
+            font-size: 9px;
+            color: Tema.tenue;
+            horizontal-alignment: center;
+        }
+        // Riel y su tramo lleno.
+        Rectangle {
+            x: (parent.width - 4px) / 2;
+            y: 24px;
+            width: 4px;
+            height: riel;
+            border-radius: 2px;
+            background: Tema.separador;
+            Rectangle {
+                y: parent.height * (1 - valor);
+                height: parent.height * valor;
+                border-radius: 2px;
+                background: Tema.acento.with-alpha(0.7);
+            }
+        }
+        // Tapa.
+        Rectangle {
+            x: (parent.width - 18px) / 2;
+            y: 24px + riel * (1 - valor) - 6px;
+            width: 18px;
+            height: 12px;
+            border-radius: Tema.r-chico;
+            background: zona-onda.pressed ? @linear-gradient(180deg, #5a5f68 0%, #464a51 100%) : @linear-gradient(180deg, #4c5058 0%, #3a3d43 100%);
+            border-width: 1px;
+            border-color: zona-onda.pressed ? Tema.seleccion-borde : #1a1c1f;
+            Rectangle { width: 10px; height: 2px; background: #f2f3f5; }
+        }
+        Image { y: parent.height - 22px; width: 14px; height: 14px; x: (parent.width - 14px) / 2; source: Iconos.onda; colorize: Tema.tenue; }
+        zona-onda := TouchArea {
+            mouse-cursor: ns-resize;
+            pointer-event(e) => {
+                if e.kind == PointerEventKind.down {
+                    al-tocar = valor;
+                }
+            }
+            moved => {
+                if self.pressed {
+                    escala-onda = Math.pow(16, Math.clamp(al-tocar + (self.pressed-y - self.mouse-y) / riel, 0, 1) - 0.5);
+                }
+            }
+            double-clicked => { escala-onda = 1; }
+            scroll-event(e) => {
+                escala-onda = Math.pow(16, Math.clamp(valor + (e.delta-y > 0 ? 0.05 : -0.05), 0, 1) - 0.5);
+                return accept;
+            }
+        }
+    }
+
+    // Sin pistas: una guía.
+    if canales.length == 0: Text {
+        x: Medidas.ancho-cabecera;
+        width: parent.width - Medidas.ancho-cabecera;
+        text: "Clic derecho para crear una pista, o doble clic en un archivo de la biblioteca";
+        font-size: Tema.texto-titulo;
+        color: Tema.tenue;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}

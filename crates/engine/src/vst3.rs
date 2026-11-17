@@ -118,13 +118,144 @@ fn leer_bundle(ruta: &Path) -> Vec<Info> {
                 }
             })
             .collect(),
-        // Sin datos: por el nombre (se adivina si es instrumento).
-        _ => {
+        // Con un moduleinfo.json que la librería no acepta entero (p. ej. un mapeo de clases viejas
+        // repetido, como en LSP): se leen sus clases igual.
+        Err(_) if let Some(v) = moduleinfo_tolerante(ruta) => v,
+        // Sin moduleinfo.json: las clases se leen abriendo el bundle en otro proceso (si se cae,
+        // no se cae QUANTUM). Un bundle puede traer muchos plugins (LSP trae más de cien).
+        _ if !ruta.is_dir() || std::env::var_os("QUANTUM_VST3_SIN_ABRIR").is_some() => por_nombre(ruta, &base),
+        _ => match clases_aparte(ruta) {
+            Some(clases) if !clases.is_empty() => clases
+                .into_iter()
+                .map(|(nombre, clase, marca)| {
+                    let n = nombre.to_lowercase();
+                    let instrumento = INSTRUMENTOS_CONOCIDOS.iter().any(|k| n.contains(k));
+                    Info { ruta: ruta.to_path_buf(), clase, categoria: categoria(if instrumento { "instrument" } else { "" }, &nombre), nombre, marca, instrumento }
+                })
+                .collect(),
+            _ => por_nombre(ruta, &base),
+        },
+    }
+}
+
+/// Un bundle sin datos: una entrada por su nombre (se adivina si es instrumento).
+fn por_nombre(ruta: &Path, base: &str) -> Vec<Info> {
+    {
+        {
             let n = base.to_lowercase();
             let instrumento = INSTRUMENTOS_CONOCIDOS.iter().any(|k| n.contains(k));
-            vec![Info { ruta: ruta.to_path_buf(), clase: String::new(), nombre: base.clone(), marca: String::new(), instrumento, categoria: categoria("", &base) }]
+            vec![Info { ruta: ruta.to_path_buf(), clase: String::new(), nombre: base.to_string(), marca: String::new(), instrumento, categoria: categoria("", base) }]
         }
     }
+}
+
+/// Clases de audio de un `moduleinfo.json` leído sin validar lo que no hace falta (nombres, ids,
+/// marca y subcategorías).
+fn moduleinfo_tolerante(ruta: &Path) -> Option<Vec<Info>> {
+    let archivo = [ruta.join("Contents/Resources/moduleinfo.json"), ruta.join("Contents/moduleinfo.json")].into_iter().find(|p| p.is_file())?;
+    let v: serde_json::Value = serde_json::from_slice(&std::fs::read(archivo).ok()?).ok()?;
+    let marca_fabrica = v["Factory Info"]["Vendor"].as_str().unwrap_or("").to_string();
+    let clases: Vec<Info> = v["Classes"]
+        .as_array()?
+        .iter()
+        .filter(|c| c["Category"].as_str() == Some("Audio Module Class"))
+        .filter_map(|c| {
+            let nombre = c["Name"].as_str()?.to_string();
+            let sub: Vec<&str> = c["Sub Categories"].as_array().into_iter().flatten().filter_map(|x| x.as_str()).collect();
+            let sub = sub.join("|");
+            Some(Info {
+                ruta: ruta.to_path_buf(),
+                clase: c["CID"].as_str()?.to_string(),
+                marca: c["Vendor"].as_str().map(String::from).unwrap_or_else(|| marca_fabrica.clone()),
+                instrumento: sub.to_lowercase().contains("instrument"),
+                categoria: categoria(&sub, &nombre),
+                nombre,
+            })
+        })
+        .collect();
+    (!clases.is_empty()).then_some(clases)
+}
+
+static CACHE: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+/// Archivo donde se recuerdan las clases de los bundles sin moduleinfo.json (para no abrirlos en
+/// cada arranque).
+pub fn archivo_cache(ruta: PathBuf) {
+    if let Ok(mut c) = CACHE.lock() {
+        *c = Some(ruta);
+    }
+}
+
+const ARG_ESCANEO: &str = "--quantum-escanear-vst3";
+
+/// (nombre, clase, marca) de las clases de audio del bundle: de la caché, o abriéndolo en otro proceso.
+fn clases_aparte(ruta: &Path) -> Option<Vec<(String, String, String)>> {
+    let fecha = std::fs::metadata(ruta).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
+    let clave = ruta.to_string_lossy().to_string();
+    let cache = CACHE.lock().ok().and_then(|c| c.clone());
+    let mut todo: serde_json::Map<String, serde_json::Value> = cache.as_ref().and_then(|c| std::fs::read(c).ok()).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    let leer = |v: &serde_json::Value| -> Vec<(String, String, String)> {
+        v["clases"].as_array().into_iter().flatten().filter_map(|c| Some((c["nombre"].as_str()?.to_string(), c["clase"].as_str()?.to_string(), c["marca"].as_str().unwrap_or("").to_string()))).collect()
+    };
+    if let Some(v) = todo.get(&clave)
+        && v["fecha"].as_u64() == Some(fecha)
+    {
+        return Some(leer(v));
+    }
+    let exe = std::env::current_exe().ok()?;
+    let mut hijo = std::process::Command::new(exe).arg(ARG_ESCANEO).arg(ruta).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null()).spawn().ok()?;
+    let fin = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    let mut salida = String::new();
+    let mut out = hijo.stdout.take()?;
+    let lector = std::thread::spawn(move || {
+        let mut s = String::new();
+        let _ = std::io::Read::read_to_string(&mut out, &mut s);
+        s
+    });
+    loop {
+        match hijo.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) if std::time::Instant::now() < fin => std::thread::sleep(std::time::Duration::from_millis(10)),
+            _ => {
+                let _ = hijo.kill();
+                let _ = hijo.wait();
+                break;
+            }
+        }
+    }
+    salida += &lector.join().unwrap_or_default();
+    let v: serde_json::Value = serde_json::from_str(salida.lines().rev().find(|l| l.starts_with('{'))?).ok()?;
+    let clases = leer(&v);
+    if let Some(c) = cache {
+        todo.insert(clave, serde_json::json!({ "fecha": fecha, "clases": v["clases"] }));
+        let _ = std::fs::create_dir_all(c.parent().unwrap_or(Path::new(".")));
+        let _ = std::fs::write(c, serde_json::Value::Object(todo).to_string());
+    }
+    Some(clases)
+}
+
+/// Llamar al principio de `main`: si este proceso se abrió para leer las clases de un bundle VST3,
+/// las lee, las escribe y termina.
+pub fn atender_escaneo() {
+    let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
+    if args.len() != 3 || args[1] != ARG_ESCANEO {
+        return;
+    }
+    let ruta = PathBuf::from(&args[2]);
+    let r = vst3_host::discovery::get_detailed_plugin_info(&ruta);
+    if let Err(e) = &r {
+        eprintln!("{e}");
+    }
+    if let Ok(d) = r {
+        let clases: Vec<serde_json::Value> = d
+            .classes
+            .iter()
+            .filter(|c| c.category == "Audio Module Class")
+            .map(|c| serde_json::json!({ "nombre": c.name, "clase": c.class_id, "marca": d.factory.vendor }))
+            .collect();
+        println!("{}", serde_json::json!({ "clases": clases }));
+    }
+    std::process::exit(0);
 }
 
 /// Catálogo de plugins VST3 (se busca la primera vez y se recuerda hasta `recargar`).

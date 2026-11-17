@@ -1,0 +1,432 @@
+// Pantalla de bienvenida: se muestra al abrir QUANTUM. Inicio (recientes y acciones), Proyectos
+// (canciones con sus datos), Audio y motor (dispositivos, frecuencia, búfer) y Carpetas.
+import { ListView } from "std-widgets.slint";
+import { Tema, Vidrio, Iconos } from "tema.slint";
+import { Ficha, DispositivoAudio } from "tipos.slint";
+
+// Fila de una canción: título, artista y proyecto; a la derecha su formato, tempo y fechas.
+component FilaCancion inherits Rectangle {
+    in property <Ficha> ficha;
+    callback abrir();
+    height: 58px;
+    border-radius: Tema.r-medio;
+    background: zona.has-hover ? Tema.elevado : Tema.panel;
+    border-width: 1px;
+    border-color: zona.has-hover ? Tema.borde : Tema.borde-suave;
+    zona := TouchArea {
+        mouse-cursor: pointer;
+        double-clicked => { abrir(); }
+        clicked => { abrir(); }
+    }
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        spacing: 14px;
+        Rectangle {
+            width: 34px;
+            height: 34px;
+            y: 12px;
+            border-radius: Tema.r-medio;
+            background: Tema.superficie-acento;
+            Image { width: 16px; height: 16px; source: Iconos.onda; colorize: white; }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            horizontal-stretch: 1;
+            Text { text: ficha.titulo; font-size: 13px; font-weight: 700; color: Tema.texto; overflow: elide; }
+            Text {
+                text: (ficha.artista != "" ? ficha.artista : "Sin artista") + (ficha.proyecto != "" ? "  ·  " + ficha.proyecto : "");
+                font-size: Tema.texto-chico;
+                color: Tema.tenue;
+                overflow: elide;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            width: 230px;
+            Text { text: ficha.tempo + "  ·  " + ficha.pistas + (ficha.pistas == 1 ? " pista" : " pistas"); font-size: Tema.texto-chico; color: Tema.texto; horizontal-alignment: right; }
+            Text { text: ficha.formato; font-size: Tema.texto-chico; color: Tema.apagado; horizontal-alignment: right; }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            width: 190px;
+            Text { text: ficha.guardado != "" ? "Guardada " + ficha.guardado : "Sin guardar"; font-size: Tema.texto-chico; color: Tema.texto; horizontal-alignment: right; overflow: elide; }
+            Text { text: ficha.creado != "" ? "Creada " + ficha.creado : ""; font-size: Tema.texto-chico; color: Tema.apagado; horizontal-alignment: right; overflow: elide; }
+        }
+    }
+}
+
+// Tarjeta de acción grande (Nueva canción, Abrir…).
+component Accion inherits Rectangle {
+    in property <image> icono;
+    in property <string> titulo;
+    in property <string> detalle;
+    in property <bool> principal;
+    callback clic();
+    height: 74px;
+    horizontal-stretch: 1;
+    border-radius: Tema.r-grande;
+    background: principal ? (zona.has-hover ? @linear-gradient(180deg, #6b92ff 0%, #5079f2 100%) : Tema.superficie-acento) : (zona.has-hover ? Tema.elevado : Tema.panel);
+    border-width: 1px;
+    border-color: principal ? #ffffff2e : Tema.borde-suave;
+    zona := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { clic(); }
+    }
+    HorizontalLayout {
+        padding: 16px;
+        spacing: 12px;
+        Image { width: 20px; height: 20px; y: 11px; source: icono; colorize: principal ? white : Tema.texto; }
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            Text { text: titulo; font-size: 13px; font-weight: 700; color: principal ? white : Tema.texto; }
+            Text { text: detalle; font-size: Tema.texto-chico; color: principal ? #ffffffcc : Tema.tenue; overflow: elide; }
+        }
+    }
+}
+
+// Elegible en una lista (dispositivos): el elegido con el tinte del acento y un ✓.
+component Opcion inherits Rectangle {
+    in property <string> texto;
+    in property <bool> elegida;
+    callback clic();
+    height: 32px;
+    border-radius: Tema.r-chico;
+    background: elegida ? Tema.seleccion : (zona.has-hover ? Tema.elevado : transparent);
+    border-width: elegida ? 1px : 0px;
+    border-color: Tema.seleccion-borde.with-alpha(0.6);
+    zona := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { clic(); }
+    }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 8px;
+        Image { width: 14px; height: 14px; y: 9px; source: Iconos.check; colorize: elegida ? Tema.seleccion-borde : transparent; }
+        Text { text: texto; font-size: Tema.texto-normal; color: Tema.texto; vertical-alignment: center; overflow: elide; }
+    }
+}
+
+// Chip para valores (frecuencia, búfer).
+component Chip inherits Rectangle {
+    in property <string> texto;
+    in property <bool> elegido;
+    callback clic();
+    height: 30px;
+    min-width: etiqueta.preferred-width + 22px;
+    border-radius: Tema.r-chico;
+    background: elegido ? Tema.superficie-acento : (zona.has-hover ? Tema.elevado-hover : Tema.elevado);
+    border-width: 1px;
+    border-color: elegido ? Tema.acento-2 : Tema.borde-suave;
+    etiqueta := Text { text: texto; font-size: Tema.texto-chico; font-weight: 600; color: elegido ? white : Tema.texto; }
+    zona := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { clic(); }
+    }
+}
+
+component Titulo inherits Text {
+    font-size: 20px;
+    font-weight: 800;
+    color: Tema.texto;
+}
+
+component Subtitulo inherits Text {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 1px;
+    color: Tema.apagado;
+}
+
+// Fila de carpeta: nombre, ruta y botones.
+component FilaCarpeta inherits Rectangle {
+    in property <string> titulo;
+    in property <string> ruta;
+    in property <string> detalle;
+    in property <bool> cambiable;
+    callback abrir();
+    callback cambiar();
+    height: 64px;
+    border-radius: Tema.r-medio;
+    background: Tema.panel;
+    border-width: 1px;
+    border-color: Tema.borde-suave;
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 10px;
+        spacing: 12px;
+        Image { width: 18px; height: 18px; y: 23px; source: Iconos.carpeta; colorize: Tema.mute; }
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            horizontal-stretch: 1;
+            Text { text: titulo; font-size: 13px; font-weight: 700; color: Tema.texto; }
+            Text { text: ruta; font-size: Tema.texto-chico; color: Tema.tenue; overflow: elide; }
+            if detalle != "": Text { text: detalle; font-size: 9.5px; color: Tema.apagado; overflow: elide; }
+        }
+        if cambiable: Chip { y: 17px; texto: "Cambiar…"; clic => { cambiar(); } }
+        Chip { y: 17px; texto: "Abrir"; clic => { abrir(); } }
+    }
+}
+
+export component Bienvenida inherits Rectangle {
+    in property <string> version;
+    in property <string> autor;
+    in property <[Ficha]> recientes;
+    in property <[Ficha]> proyectos;
+    in property <string> carpeta-proyectos;
+    in property <string> carpeta-librerias;
+    in property <string> carpeta-config;
+    in property <string> info-motor;
+    in property <[DispositivoAudio]> salidas;
+    in property <[DispositivoAudio]> entradas-audio;
+    in property <string> ajuste-salida;
+    in property <string> ajuste-entrada;
+    in property <int> ajuste-frecuencia;
+    in property <int> ajuste-bufer;
+    in property <bool> audio-cambiado;
+    in property <bool> hay-cancion-abierta;
+    in-out property <int> seccion: 0;
+    callback abrir-cancion(string);
+    // «nueva», «abrir», «demo», «cerrar», «cambiar-carpeta», «ver-proyectos», «ver-librerias»,
+    // «ver-config», «aplicar-audio».
+    callback accion(string);
+    callback elegir-salida(string);
+    callback elegir-entrada(string);
+    callback elegir-frecuencia(int);
+    callback elegir-bufer(int);
+
+    // Fondo opaco que tapa la ventana, con la marca de QUANTUM muy tenue.
+    background: Tema.fondo;
+    Rectangle { background: Tema.superficie-ventana; }
+    Image {
+        width: Math.min(root.width, root.height) * 0.62;
+        height: self.width * 1.05;
+        x: (root.width - self.width) / 2 + 120px;
+        y: (root.height - self.height) / 2;
+        source: Iconos.marca;
+        colorize: white;
+        opacity: 0.025;
+    }
+    TouchArea { }
+
+    HorizontalLayout {
+        padding: 18px;
+        spacing: 14px;
+        // ── Barra lateral ──
+        Vidrio {
+            width: 236px;
+            VerticalLayout {
+                padding: 16px;
+                spacing: 6px;
+                HorizontalLayout {
+                    spacing: 10px;
+                    height: 54px;
+                    Image { width: 34px; height: 34px; y: 10px; source: Iconos.logo; }
+                    VerticalLayout {
+                        alignment: center;
+                        Text { text: "QUANTUM"; font-size: 17px; font-weight: 800; letter-spacing: 1.5px; color: Tema.texto; }
+                        Text { text: "v" + version; font-size: 10px; color: Tema.apagado; }
+                    }
+                }
+                Rectangle { height: 10px; }
+                for item[k] in ["Inicio", "Proyectos", "Audio y motor", "Carpetas"]: Rectangle {
+                    height: 36px;
+                    border-radius: Tema.r-medio;
+                    background: seccion == k ? Tema.superficie-acento : (zona-nav.has-hover ? Tema.elevado : transparent);
+                    Text {
+                        x: 14px;
+                        text: item;
+                        font-size: Tema.texto-normal;
+                        font-weight: seccion == k ? 700 : 500;
+                        color: seccion == k ? white : Tema.texto;
+                        vertical-alignment: center;
+                    }
+                    zona-nav := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { seccion = k; }
+                    }
+                }
+                Rectangle { vertical-stretch: 1; }
+                Rectangle {
+                    height: 38px;
+                    border-radius: Tema.r-medio;
+                    background: zona-cerrar.has-hover ? Tema.elevado-hover : Tema.superficie-elevada;
+                    border-width: 1px;
+                    border-color: Tema.borde;
+                    Text { text: hay-cancion-abierta ? "Seguir trabajando" : "Ir al arreglo"; font-size: Tema.texto-normal; font-weight: 700; color: Tema.texto; }
+                    zona-cerrar := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { accion("cerrar"); }
+                    }
+                }
+                Text { text: "Ctrl+Mayús+H vuelve a esta pantalla"; font-size: 9.5px; color: Tema.apagado; horizontal-alignment: center; }
+            }
+        }
+
+        // ── Contenido ──
+        Vidrio {
+            horizontal-stretch: 1;
+            // Inicio.
+            if seccion == 0: VerticalLayout {
+                padding: 26px;
+                spacing: 16px;
+                Titulo { text: autor != "" ? "Hola, " + autor : "Hola"; }
+                Text { text: "¿Qué hacemos hoy?"; font-size: 13px; color: Tema.tenue; }
+                HorizontalLayout {
+                    spacing: 12px;
+                    Accion { icono: Iconos.mas; titulo: "Nueva canción"; detalle: "Empieza con una canción vacía"; principal: true; clic => { accion("nueva"); } }
+                    Accion { icono: Iconos.carpeta; titulo: "Abrir canción…"; detalle: "Busca una carpeta o un archivo .qtm"; clic => { accion("abrir"); } }
+                    Accion { icono: Iconos.subir; titulo: "Importar proyectos anteriores"; detalle: "Trae tus canciones .qtm de otra carpeta o disco"; clic => { accion("importar-carpeta"); } }
+                    Accion { icono: Iconos.reproducir; titulo: "Demostración"; detalle: "Seis pistas para probar"; clic => { accion("demo"); } }
+                }
+                Subtitulo { text: "RECIENTES"; }
+                if recientes.length == 0: Text { text: "Todavía no hay canciones recientes: las que guardes aparecerán aquí."; font-size: Tema.texto-normal; color: Tema.tenue; }
+                Flickable {
+                    // Sin arrastrar para desplazar: el arrastre es de los controles (la rueda desplaza).
+                    interactive: false;
+                    vertical-stretch: 1;
+                    content-height: recientes.length * 64px;
+                    for f[i] in recientes: FilaCancion {
+                        y: i * 64px;
+                        ficha: f;
+                        abrir => { abrir-cancion(f.ruta); }
+                    }
+                }
+            }
+            // Proyectos.
+            if seccion == 1: VerticalLayout {
+                padding: 26px;
+                spacing: 12px;
+                Titulo { text: "Proyectos"; }
+                HorizontalLayout {
+                    spacing: 10px;
+                    Text { text: carpeta-proyectos; font-size: Tema.texto-chico; color: Tema.tenue; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                    Chip { texto: "Abrir carpeta"; clic => { accion("ver-proyectos"); } }
+                    Chip { texto: "Importar anteriores…"; clic => { accion("importar-carpeta"); } }
+                    Chip { texto: "Nueva canción"; elegido: true; clic => { accion("nueva"); } }
+                }
+                if proyectos.length == 0: Text { text: "No hay canciones en la carpeta de proyectos."; font-size: Tema.texto-normal; color: Tema.tenue; }
+                ListView {
+                    vertical-stretch: 1;
+                    for f[i] in proyectos: VerticalLayout {
+                        padding-bottom: 6px;
+                        // Título de proyecto al empezar cada grupo.
+                        if i == 0 || proyectos[i - 1].proyecto != f.proyecto: Text {
+                            height: 30px;
+                            text: f.proyecto != "" ? f.proyecto : "Canciones sueltas";
+                            font-size: 12px;
+                            font-weight: 700;
+                            color: Tema.texto;
+                            vertical-alignment: bottom;
+                        }
+                        FilaCancion {
+                            ficha: f;
+                            abrir => { abrir-cancion(f.ruta); }
+                        }
+                    }
+                }
+            }
+            // Audio y motor.
+            if seccion == 2: Flickable {
+                content-height: audio.preferred-height;
+                audio := VerticalLayout {
+                    padding: 26px;
+                    spacing: 12px;
+                    alignment: start;
+                    Titulo { text: "Audio y motor"; }
+                    Rectangle {
+                        height: 44px;
+                        border-radius: Tema.r-medio;
+                        background: Tema.panel;
+                        border-width: 1px;
+                        border-color: Tema.borde-suave;
+                        HorizontalLayout {
+                            padding-left: 14px;
+                            spacing: 10px;
+                            Rectangle { width: 8px; height: 8px; y: 18px; border-radius: 4px; background: Tema.play; }
+                            Text { text: info-motor; font-size: Tema.texto-normal; color: Tema.texto; vertical-alignment: center; overflow: elide; }
+                        }
+                    }
+                    Subtitulo { text: "SALIDA"; }
+                    Opcion { texto: "Predeterminada del sistema"; elegida: ajuste-salida == ""; clic => { elegir-salida(""); } }
+                    for d in salidas: Opcion { texto: d.nombre; elegida: ajuste-salida == d.id; clic => { elegir-salida(d.id); } }
+                    Subtitulo { text: "ENTRADA"; }
+                    Opcion { texto: "Predeterminada del sistema"; elegida: ajuste-entrada == ""; clic => { elegir-entrada(""); } }
+                    Opcion { texto: "Sin entrada"; elegida: ajuste-entrada == "-"; clic => { elegir-entrada("-"); } }
+                    for d in entradas-audio: Opcion { texto: d.nombre; elegida: ajuste-entrada == d.id; clic => { elegir-entrada(d.id); } }
+                    Subtitulo { text: "FRECUENCIA"; }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        alignment: start;
+                        for f[k] in [0, 44100, 48000, 88200, 96000]: Chip {
+                            texto: f == 0 ? "Automática" : (f / 1000) + " kHz";
+                            elegido: ajuste-frecuencia == f;
+                            clic => { elegir-frecuencia(f); }
+                        }
+                    }
+                    Subtitulo { text: "BÚFER (LATENCIA)"; }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        alignment: start;
+                        for b[k] in [0, 64, 128, 256, 512, 1024, 2048]: Chip {
+                            texto: b == 0 ? "Automático" : b;
+                            elegido: ajuste-bufer == b;
+                            clic => { elegir-bufer(b); }
+                        }
+                    }
+                    Text { text: "Un búfer chico baja la latencia para grabar y tocar en vivo; uno grande deja más margen al procesador."; font-size: Tema.texto-chico; color: Tema.apagado; wrap: word-wrap; }
+                    HorizontalLayout {
+                        spacing: 10px;
+                        alignment: start;
+                        Rectangle {
+                            width: 230px;
+                            height: 36px;
+                            border-radius: Tema.r-medio;
+                            background: !audio-cambiado ? Tema.elevado : (zona-aplicar.has-hover ? Tema.acento : Tema.superficie-acento);
+                            Text { text: "Aplicar (reinicia el audio)"; font-size: Tema.texto-normal; font-weight: 700; color: audio-cambiado ? white : Tema.apagado; }
+                            zona-aplicar := TouchArea {
+                                enabled: audio-cambiado;
+                                mouse-cursor: pointer;
+                                clicked => { accion("aplicar-audio"); }
+                            }
+                        }
+                        Text { text: "Se guarda la canción abierta y QUANTUM vuelve a abrirse con el audio nuevo."; font-size: Tema.texto-chico; color: Tema.tenue; vertical-alignment: center; wrap: word-wrap; }
+                    }
+                }
+            }
+            // Carpetas.
+            if seccion == 3: VerticalLayout {
+                padding: 26px;
+                spacing: 12px;
+                alignment: start;
+                Titulo { text: "Carpetas"; }
+                FilaCarpeta {
+                    titulo: "Proyectos y canciones";
+                    ruta: carpeta-proyectos;
+                    detalle: "Cada canción es una carpeta con su .qtm, sus audios (Audio Files) y copias de seguridad (Backups).";
+                    cambiable: true;
+                    abrir => { accion("ver-proyectos"); }
+                    cambiar => { accion("cambiar-carpeta"); }
+                }
+                FilaCarpeta {
+                    titulo: "Librerías de instrumentos";
+                    ruta: carpeta-librerias;
+                    detalle: "Las librerías descargadas desde la biblioteca.";
+                    abrir => { accion("ver-librerias"); }
+                }
+                FilaCarpeta {
+                    titulo: "Configuración";
+                    ruta: carpeta-config;
+                    detalle: "Ajustes de QUANTUM y canciones recientes.";
+                    abrir => { accion("ver-config"); }
+                }
+            }
+        }
+    }
+}

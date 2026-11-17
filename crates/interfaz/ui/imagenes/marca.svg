@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="560 120 800 840">
+  <!-- Marca de QUANTUM (el círculo con el eje), sin el cuadro: para el fondo de la ventana. -->
+  <circle cx="960" cy="540" r="323" fill="none" stroke="#ffffff" stroke-width="70"/>
+  <line x1="960.5" y1="158" x2="960.5" y2="917" stroke="#ffffff" stroke-width="70" stroke-linecap="round"/>
+</svg>

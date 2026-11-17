@@ -9,6 +9,8 @@ repository = "https://github.com/quantexpy69/quantumdaw"
 [dependencies]
 anyhow = "1.0.104"
 arc-swap = "1.9.2"
+# Plugins VST2: abrir su biblioteca.
+libloading = "0.9.1"
 cpal = { version = "0.18.2", features = ["realtime"] }
 midir = "0.11.0"
 rtrb = "0.4.0"

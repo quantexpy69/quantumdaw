@@ -1,0 +1,1051 @@
+// Ventana principal de QUANTUM: menús, barra de transporte, inspector, arreglo con herramientas,
+// panel inferior (dispositivos o mixer), biblioteca y barra de estado.
+import { AboutSlint } from "std-widgets.slint";
+import { Tema, Escala, Vidrio, Iconos } from "tema.slint";
+import { NotaAfinacion, Canal, Medicion, PistaArreglo, Region, Entrada, Parametro, Dispositivo, TipoEfecto, Libreria, Ficha, DispositivoAudio, NotaRoll, Simbolo, Linea } from "tipos.slint";
+import { BotonIcono, Pestana } from "controles.slint";
+import { VistaMixer } from "mixer.slint";
+import { VistaArreglo } from "arreglo.slint";
+import { Biblioteca } from "biblioteca.slint";
+import { Inspector } from "inspector.slint";
+import { CadenaDispositivos, SelectorEfectos } from "dispositivos.slint";
+import { BarraMenu } from "menus.slint";
+import { PianoRoll } from "pianoroll.slint";
+import { Partitura } from "partitura.slint";
+import { EditorAfinacion } from "afinacion.slint";
+import { Bienvenida } from "bienvenida.slint";
+import { Arranque } from "arranque.slint";
+
+export { Arranque }
+export { NotaAfinacion, Tema, Canal, Medicion, PistaArreglo, Region, Entrada, Parametro, Dispositivo, TipoEfecto, Libreria, Ficha, DispositivoAudio, NotaRoll, Simbolo, Linea }
+
+// Botón de reproducir: un círculo del acento (verde mientras suena), como en un reproductor.
+component BotonPlay inherits Rectangle {
+    in property <bool> sonando;
+    callback clic();
+    width: 32px;
+    height: 32px;
+    border-radius: 16px;
+    background: sonando ? @linear-gradient(180deg, Tema.play 0%, Tema.play-2 100%) : (zona.has-hover ? @linear-gradient(180deg, #6b92ff 0%, #5079f2 100%) : Tema.superficie-acento);
+    border-width: 1px;
+    border-color: #ffffff2e;
+    animate background { duration: 120ms; }
+    Image {
+        x: sonando ? 8px : 9px;
+        width: 16px;
+        height: 16px;
+        source: sonando ? Iconos.pausa : Iconos.reproducir;
+        colorize: white;
+    }
+    zona := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { clic(); }
+    }
+}
+
+// Caja de vidrio de la barra con el valor grande y una leyenda chica debajo.
+component Visor inherits Rectangle {
+    in property <string> valor;
+    in property <string> leyenda;
+    in property <color> tinta: Tema.texto;
+    in property <length> ancho: 110px;
+    width: ancho;
+    border-radius: Tema.r-grande;
+    background: Tema.panel;
+    border-width: 1px;
+    border-color: Tema.borde-suave;
+    VerticalLayout {
+        alignment: center;
+        spacing: 0px;
+        Text {
+            text: valor;
+            font-size: 16px;
+            font-weight: 700;
+            color: tinta;
+            horizontal-alignment: center;
+        }
+        Text {
+            text: leyenda;
+            font-size: 8.5px;
+            font-weight: 600;
+            letter-spacing: 0.8px;
+            color: Tema.apagado;
+            horizontal-alignment: center;
+        }
+    }
+    @children
+}
+
+// Cápsula de vidrio que agrupa botones de la barra.
+component Capsula inherits Rectangle {
+    horizontal-stretch: 0;
+    border-radius: Tema.r-grande;
+    background: Tema.panel;
+    border-width: 1px;
+    border-color: Tema.borde-suave;
+    HorizontalLayout {
+        padding: 3px;
+        spacing: 2px;
+        alignment: center;
+        @children
+    }
+}
+
+// Ventana emergente centrada con título.
+component Dialogo inherits PopupWindow {
+    in property <string> titulo;
+    width: 460px;
+    Rectangle {
+        background: Tema.emergente;
+        border-radius: Tema.r-grande;
+        border-width: 1px;
+        border-color: Tema.borde;
+        drop-shadow-blur: 24px;
+        drop-shadow-offset-y: 8px;
+        drop-shadow-color: #000000b0;
+        VerticalLayout {
+            padding: 18px;
+            spacing: 12px;
+            Text { text: titulo; font-size: 15px; font-weight: 700; color: Tema.texto; }
+            @children
+        }
+    }
+}
+
+export component Ventana inherits Window {
+    // Pistas: el canal (mixer y cabecera) y sus regiones.
+    in property <[Canal]> canales;
+    in property <[PistaArreglo]> pistas;
+    in property <Canal> master;
+    // Medidores (cambian en cada cuadro; van aparte de los canales).
+    in property <[Medicion]> medidas;
+    in property <Medicion> medida-master: { pico-db: "-∞" };
+    in-out property <int> elegido: 0;
+    // Hay una región elegida, una región o una cadena de efectos copiadas (para Editar y Pegar).
+    in property <bool> hay-region;
+    in property <bool> hay-region-copiada;
+    in property <bool> hay-cadena-copiada;
+    // Transporte.
+    in property <bool> sonando;
+    in property <bool> grabando;
+    in property <bool> puede-deshacer;
+    in property <bool> puede-rehacer;
+    in property <bool> loop;
+    in property <bool> metronomo;
+    in property <float> cursor;
+    in property <float> total;
+    in property <float> compas: 2;
+    in property <float> loop-inicio;
+    in property <float> loop-fin;
+    in property <string> tiempo;
+    in property <string> posicion;
+    in property <string> tempo;
+    in property <string> metrica;
+    // Biblioteca.
+    in property <[Entrada]> entradas;
+    in property <string> carpeta;
+    in property <[Libreria]> librerias;
+    in-out property <int> pestana-biblioteca: 0;
+    in property <string> resumen-librerias;
+    in property <bool> faltan-librerias: true;
+    // Barra de estado y versión.
+    in property <string> estado;
+    in property <string> formato;
+    in property <float> carga;
+    in property <string> version;
+    // Vista: 0 arreglo (con el panel inferior), 1 mixer a pantalla completa.
+    in-out property <int> vista: 0;
+    in-out property <bool> ver-biblioteca: true;
+    in-out property <bool> ver-inspector: false;
+    in-out property <bool> ver-marca: true;
+    // Panel inferior: visible, su pestaña (0 dispositivos, 1 mixer) y su alto.
+    in-out property <bool> ver-mixer: true;
+    in-out property <int> pestana-panel: 0;
+    in-out property <length> alto-mixer: 420px;
+    // Herramientas del arreglo.
+    in-out property <int> herramienta: 0;
+    in-out property <bool> ajuste: true;
+    in-out property <int> rejilla: 2;
+    in-out property <float> zoom: 40;
+    in-out property <float> escala-onda: 1;
+    // Alto total de las pistas en el arreglo (píxeles).
+    in property <float> alto-total;
+    // Dispositivos de la pista elegida, efectos que se pueden agregar y colores de pista.
+    in property <[Dispositivo]> dispositivos;
+    in property <[TipoEfecto]> tipos;
+    // Búsqueda de plugins en curso («Buscando plugins VST3…»; vacío al terminar).
+    in property <string> buscando-plugins;
+    // La pista elegida suena con un instrumento de plugin que tiene ventana.
+    in property <bool> hay-instrumento-plugin;
+    callback buscar-efecto(string);
+    // Panel lateral de efectos: el elegido y su vista previa.
+    in property <int> efecto-elegido: -1;
+    in property <Dispositivo> vista-efecto;
+    in property <string> descripcion-efecto;
+    callback ver-efecto(int);
+    callback agregar-efecto-en(int, string);
+    // Editor de afinación de voz (pestaña 4 del panel inferior).
+    in property <bool> afinacion-activa;
+    in property <[NotaAfinacion]> afinacion-notas;
+    in property <string> afinacion-curva-original;
+    in property <string> afinacion-curva-nueva;
+    in property <float> afinacion-largo;
+    in property <int> afinacion-baja: 40;
+    in property <int> afinacion-alta: 84;
+    in property <float> afinacion-px: 120;
+    in property <float> afinacion-enderezar;
+    in property <string> afinacion-estado;
+    callback afinacion-elegir(int, int);
+    callback afinacion-mover(int, float);
+    callback afinacion-soltar();
+    callback afinacion-semitono(int);
+    callback afinacion-corregir();
+    callback afinacion-cambiar-enderezar(float);
+    callback afinacion-restablecer();
+    callback afinacion-zoom(float);
+    in property <[color]> colores;
+    in property <string> detalle;
+    // Canción abierta (título para la ventana) y pantalla de bienvenida.
+    in property <string> titulo-cancion;
+    in-out property <bool> ver-bienvenida: true;
+    in-out property <int> seccion-bienvenida: 0;
+    in property <string> autor;
+    in property <[Ficha]> recientes;
+    in property <[Ficha]> proyectos;
+    in property <string> carpeta-proyectos;
+    in property <string> carpeta-librerias;
+    in property <string> carpeta-config;
+    in property <string> info-motor;
+    in property <[DispositivoAudio]> salidas;
+    in property <[DispositivoAudio]> entradas-audio;
+    in property <string> ajuste-salida;
+    in property <string> ajuste-entrada;
+    in property <int> ajuste-frecuencia;
+    in property <int> ajuste-bufer;
+    in property <bool> audio-cambiado;
+    in property <bool> hay-cancion-abierta;
+    // Lo que no se pudo cargar al abrir o importar una canción (se muestra en una ventana).
+    in property <[string]> avisos;
+    in property <string> titulo-avisos;
+    callback mostrar-avisos();
+    mostrar-avisos => { ventana-avisos.show(); }
+    // Región MIDI elegida: sus notas (piano roll) y su partitura.
+    in property <bool> roll-activo;
+    in property <[NotaRoll]> roll-notas;
+    in property <float> roll-largo;
+    in property <string> roll-nombre;
+    in property <color> roll-color;
+    in property <bool> hay-notas-elegidas;
+    in property <int> roll-centro: 60;
+    in-out property <float> roll-zoom: 70;
+    in property <[Simbolo]> partitura-simbolos;
+    in property <[Linea]> partitura-lineas;
+    in property <float> partitura-ancho;
+
+    callback fader(int, float);
+    callback pan(int, float);
+    callback boton(int, string);
+    callback reiniciar-pico(int);
+    callback reproducir();
+    callback detener();
+    callback ir-al-inicio();
+    callback ir-al-final();
+    callback alternar-loop();
+    callback alternar-metronomo();
+    callback mover-cursor(float);
+    callback abrir-carpeta(string);
+    callback subir();
+    callback agregar(string);
+    callback elegir-pista(int);
+    callback parametro(int, int, float);
+    callback reiniciar-parametro(int, int);
+    callback restablecer-dispositivo(int);
+    callback alternar-dispositivo(int);
+    callback quitar-dispositivo(int);
+    callback agregar-dispositivo(int);
+    callback cambiar-color(int);
+    callback region-presionar(int, int);
+    callback region-mover(int, int, float);
+    callback region-soltar(int, int);
+    callback region-recortar(int, int, int, float);
+    callback region-cortar(int, int, float);
+    callback region-borrar(int, int);
+    callback region-duplicar(int, int);
+    // Acciones de los menús y atajos que resuelve la parte en Rust («nueva», «importar», «dividir»…).
+    callback accion(string);
+    // Tempo (BPM) y métrica (índice en la lista de métricas).
+    callback cambiar-tempo(float);
+    callback cambiar-metrica();
+    // Acción sobre una pista concreta (-1 = master): se elige y se aplica en el mismo paso.
+    callback accion-pista(int, string);
+    // Acción sobre un dispositivo de la cadena elegida (-1 = la cadena entera).
+    callback accion-dispositivo(string, int);
+    // Elegir pistas (0 solo esta, 1 sumar/quitar, 2 rango) y cambiar su alto (+1 / -1).
+    callback elegir-pistas(int, int);
+    callback cambiar-alto(int, int);
+    // Librería de instrumentos: descargar o usar en una pista nueva.
+    callback libreria(int);
+    callback descargar-todas();
+    // Bienvenida.
+    callback abrir-cancion(string);
+    callback accion-bienvenida(string);
+    callback elegir-salida(string);
+    callback elegir-entrada(string);
+    callback elegir-frecuencia(int);
+    callback elegir-bufer(int);
+    // MIDI.
+    callback region-midi-nueva(int, float);
+    callback region-abrir(int, int);
+    callback roll-agregar(float, int);
+    callback roll-mover(int, float, int);
+    callback roll-alargar(int, float);
+    callback roll-elegir(int, int);
+    callback roll-velocidad(int, int);
+    callback roll-soltar();
+    callback roll-borrar(int);
+    callback roll-tocar(int, bool);
+    callback partitura-escribir(float, float);
+    // Regiones: fundidos, ganancia y estirar el tiempo; automatización.
+    callback region-fundidos(int, int, float, float);
+    callback region-ganancia(int, int, float);
+    callback region-estirar(int, int, float);
+    callback auto-alternar(int);
+    callback auto-param-cambio(int);
+    callback auto-agregar(int, float, float);
+    callback auto-mover(int, int, float, float);
+    callback auto-borrar(int, int);
+    // Cambió el zoom o la altura de la onda: la onda se vuelve a calcular con ese detalle.
+    callback vista-cambio();
+    changed zoom => { vista-cambio(); }
+    changed escala-onda => { vista-cambio(); }
+
+    changed elegido => { elegir-pista(elegido); }
+
+    // Acciones de menú: las de la interfaz se resuelven aquí; el resto va a Rust.
+    function ejecutar(id: string) {
+        if id == "vista-arreglo" { vista = 0; }
+        else if id == "vista-mixer" { vista = 1; }
+        else if id == "ver-inspector" { ver-inspector = !ver-inspector; }
+        else if id == "ver-panel" { vista = 0; ver-mixer = !ver-mixer; }
+        else if id == "ver-biblioteca" { ver-biblioteca = !ver-biblioteca; }
+        else if id == "ver-marca" { ver-marca = !ver-marca; }
+        else if id == "zoom-mas" { zoom = Math.min(3000, zoom * 1.4); }
+        else if id == "zoom-menos" { zoom = Math.max(4, zoom / 1.4); }
+        else if id == "reproducir" { if grabando { accion("grabar"); } else { reproducir(); } }
+        else if id == "detener" { if grabando { accion("grabar"); } detener(); }
+        else if id == "inicio" { ir-al-inicio(); }
+        else if id == "final" { ir-al-final(); }
+        else if id == "loop" { alternar-loop(); }
+        else if id == "metronomo" { alternar-metronomo(); }
+        else if id == "atajos" { ventana-atajos.show(); }
+        else if id == "acerca" { ventana-acerca.show(); }
+        else if id == "bienvenida" { ver-bienvenida = true; accion("refrescar-bienvenida"); }
+        else { accion(id); }
+        teclas.focus();
+    }
+
+    // Abre el selector de efectos para la pista `i` (-1 = master).
+    function pedir-efecto(i: int) {
+        elegido = i;
+        buscar-efecto(""); selector.show();
+    }
+
+    // Muestra la cadena de dispositivos de la pista `i`.
+    function ver-efectos(i: int) {
+        elegido = i;
+        vista = 0;
+        ver-mixer = true;
+        pestana-panel = 0;
+    }
+
+    title: titulo-cancion != "" ? titulo-cancion + " — QUANTUM" : "QUANTUM";
+    icon: Iconos.logo;
+    preferred-width: 1440px;
+    preferred-height: 880px;
+    min-width: 960px;
+    min-height: 600px;
+    background: Tema.fondo;
+    default-font-family: Tema.fuente;
+    forward-focus: teclas;
+
+    // Fondo: degradado vertical continuo y, si se quiere, la marca de QUANTUM muy tenue al centro.
+    Rectangle {
+        background: Tema.superficie-ventana;
+    }
+    if ver-marca: Image {
+        width: Math.min(root.width, root.height) * 0.62;
+        height: self.width * 1.05;
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2 + 20px;
+        source: Iconos.marca;
+        colorize: white;
+        opacity: 0.025;
+    }
+
+    selector := SelectorEfectos {
+        x: (root.width - 300px) / 2;
+        y: 110px;
+        tipos: tipos;
+        pista: elegido < 0 ? "Master" : canales[elegido].nombre;
+        buscando: buscando-plugins;
+        agregar(t) => { agregar-dispositivo(t); teclas.focus(); }
+        buscar(texto) => { buscar-efecto(texto); }
+    }
+
+    ventana-acerca := Dialogo {
+        titulo: "Acerca de QUANTUM";
+        x: (root.width - 460px) / 2;
+        y: 120px;
+        HorizontalLayout {
+            spacing: 14px;
+            Image { width: 56px; height: 56px; source: Iconos.logo; }
+            VerticalLayout {
+                alignment: center;
+                spacing: 4px;
+                Text { text: "QUANTUM DAW " + version; font-size: 14px; font-weight: 700; color: Tema.texto; }
+                Text { text: "© Ivan Cheaib (QUANTEX) · quantumdaw.com"; font-size: Tema.texto-chico; color: Tema.tenue; }
+                Text { text: "Interfaz nueva en desarrollo"; font-size: Tema.texto-chico; color: Tema.apagado; }
+            }
+        }
+        Rectangle { height: 1px; background: Tema.borde-suave; }
+        Text { text: "La interfaz está hecha con Slint."; font-size: Tema.texto-chico; color: Tema.tenue; }
+        AboutSlint { height: 110px; }
+    }
+
+    ventana-avisos := Dialogo {
+        titulo: titulo-avisos;
+        x: (root.width - 460px) / 2;
+        y: 110px;
+        Text { text: "Se abrió todo lo demás. Al guardar, estas pistas conservan su instrumento original."; font-size: Tema.texto-chico; color: Tema.tenue; wrap: word-wrap; }
+        for a in avisos: HorizontalLayout {
+            spacing: 8px;
+            Rectangle { width: 6px; height: 6px; y: 6px; border-radius: 3px; background: Tema.mute; }
+            Text { text: a; font-size: Tema.texto-chico; color: Tema.texto; wrap: word-wrap; horizontal-stretch: 1; }
+        }
+    }
+
+    ventana-atajos := Dialogo {
+        titulo: "Atajos de teclado";
+        x: (root.width - 460px) / 2;
+        y: 90px;
+        for fila in [
+            ["Espacio", "Reproducir / pausa"],
+            ["Inicio / Fin", "Ir al inicio / al final"],
+            ["L · K", "Loop · metrónomo"],
+            ["V · C · E", "Puntero · cuchilla · goma"],
+            ["N", "Ajustar a la rejilla"],
+            ["Ctrl+E · Ctrl+D · Supr", "Dividir · duplicar · eliminar región"],
+            ["← → ↑ ↓", "Cambiar de pista"],
+            ["M · S · R", "Mute · solo · grabar de la pista elegida"],
+            ["I · B · D · X", "Inspector · biblioteca · dispositivos · mixer"],
+            ["Ctrl+N · Ctrl+I", "Nueva canción · importar audio"],
+            ["Ctrl++ · Ctrl+−", "Acercar · alejar"],
+        ]: HorizontalLayout {
+            spacing: 12px;
+            Text { width: 170px; text: fila[0]; font-size: Tema.texto-chico; font-weight: 700; color: Tema.texto; }
+            Text { text: fila[1]; font-size: Tema.texto-chico; color: Tema.tenue; }
+        }
+    }
+
+    teclas := FocusScope {
+        key-pressed(e) => {
+            if ver-bienvenida {
+                if e.text == Key.Escape { ver-bienvenida = false; return accept; }
+                return reject;
+            }
+            if e.modifiers.control && e.modifiers.shift {
+                if e.text == "z" || e.text == "Z" { accion("rehacer"); return accept; }
+                if e.text == "e" || e.text == "E" { accion("exportar"); return accept; }
+                if e.text == "s" || e.text == "S" { accion("guardar-como"); return accept; }
+                if e.text == "h" || e.text == "H" { ver-bienvenida = true; accion("refrescar-bienvenida"); return accept; }
+            }
+            if e.modifiers.control {
+                if e.text == "z" || e.text == "Z" { accion("deshacer"); return accept; }
+                if e.text == "y" || e.text == "Y" { accion("rehacer"); return accept; }
+                if e.text == "r" || e.text == "R" { accion("grabar"); return accept; }
+                if e.text == "s" || e.text == "S" { accion("guardar"); return accept; }
+                if e.text == "o" || e.text == "O" { accion("abrir"); return accept; }
+                if e.text == "e" || e.text == "E" { accion("dividir"); return accept; }
+                if e.text == "c" || e.text == "C" { accion("copiar"); return accept; }
+                if e.text == "x" || e.text == "X" { accion("cortar"); return accept; }
+                if e.text == "v" || e.text == "V" { accion("pegar"); return accept; }
+                if e.text == "d" || e.text == "D" { accion("duplicar"); return accept; }
+                if e.text == "n" || e.text == "N" { accion("nueva"); return accept; }
+                if e.text == "i" || e.text == "I" { accion(e.modifiers.shift ? "importar-midi" : "importar"); return accept; }
+                if e.text == "q" || e.text == "Q" { accion("salir"); return accept; }
+                if e.text == "a" || e.text == "A" { accion("elegir-todas"); return accept; }
+                if e.text == "t" || e.text == "T" { accion(e.modifiers.shift ? "nueva-instrumento" : "nueva-audio"); return accept; }
+                if e.text == "+" || e.text == "=" { zoom = Math.min(3000, zoom * 1.4); return accept; }
+                if e.text == "-" { zoom = Math.max(4, zoom / 1.4); return accept; }
+                return reject;
+            }
+            if e.text == " " { if grabando { accion("grabar"); } else { reproducir(); } return accept; }
+            if e.text == Key.Home { ir-al-inicio(); return accept; }
+            if e.text == Key.End { ir-al-final(); return accept; }
+            if e.text == Key.Delete || e.text == Key.Backspace {
+                accion(hay-notas-elegidas && vista == 0 && ver-mixer && pestana-panel >= 2 ? "borrar-notas" : "borrar-region");
+                return accept;
+            }
+            if e.text == Key.F1 { ventana-atajos.show(); return accept; }
+            if e.text == Key.LeftArrow || e.text == Key.UpArrow {
+                elegido = elegido < 0 ? canales.length - 1 : Math.max(0, elegido - 1);
+                return accept;
+            }
+            if e.text == Key.RightArrow || e.text == Key.DownArrow {
+                elegido = elegido < 0 ? -1 : (elegido + 1 >= canales.length ? -1 : elegido + 1);
+                return accept;
+            }
+            if elegido >= 0 && (e.text == "m" || e.text == "M") { boton(elegido, "mute"); return accept; }
+            if elegido >= 0 && (e.text == "s" || e.text == "S") { boton(elegido, "solo"); return accept; }
+            if elegido >= 0 && (e.text == "r" || e.text == "R") { boton(elegido, "grabar"); return accept; }
+            if e.text == "l" || e.text == "L" { alternar-loop(); return accept; }
+            if e.text == "k" || e.text == "K" { alternar-metronomo(); return accept; }
+            if e.text == "v" || e.text == "V" { herramienta = 0; return accept; }
+            if e.text == "c" || e.text == "C" { herramienta = 1; return accept; }
+            if e.text == "e" || e.text == "E" { herramienta = 2; return accept; }
+            if e.text == "n" || e.text == "N" { ajuste = !ajuste; return accept; }
+            if e.text == "b" || e.text == "B" { ver-biblioteca = !ver-biblioteca; return accept; }
+            if e.text == "i" || e.text == "I" { ver-inspector = !ver-inspector; return accept; }
+            if e.text == "x" || e.text == "X" { vista = 0; ver-mixer = !ver-mixer || pestana-panel != 1; pestana-panel = 1; return accept; }
+            if e.text == "d" || e.text == "D" { vista = 0; ver-mixer = !ver-mixer || pestana-panel != 0; pestana-panel = 0; return accept; }
+            reject
+        }
+
+        VerticalLayout {
+            // ── Menús ──
+            BarraMenu {
+                ver-inspector: ver-inspector;
+                ver-panel: ver-mixer;
+                ver-biblioteca: ver-biblioteca;
+                ver-marca: ver-marca;
+                vista: vista;
+                loop: loop;
+                metronomo: metronomo;
+                sonando: sonando;
+                hay-region: hay-region;
+                hay-pista: elegido >= 0 && canales.length > 0;
+                hay-region-copiada: hay-region-copiada;
+                hay-cadena-copiada: hay-cadena-copiada;
+                puede-deshacer: puede-deshacer;
+                puede-rehacer: puede-rehacer;
+                grabando: grabando;
+                accion(id) => { ejecutar(id); }
+            }
+
+            // ── Barra: logo, vistas, transporte, tiempo y paneles ──
+            HorizontalLayout {
+                height: 52px;
+                padding-left: 14px;
+                padding-right: 14px;
+                padding-top: 5px;
+                padding-bottom: 7px;
+                spacing: 10px;
+                // Logo.
+                HorizontalLayout {
+                    spacing: 9px;
+                    alignment: center;
+                    Image { width: 28px; height: 28px; y: 6px; source: Iconos.logo; }
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 0px;
+                        Text {
+                            text: "QUANTUM";
+                            font-size: 15px;
+                            font-weight: 800;
+                            letter-spacing: 1.5px;
+                            color: Tema.texto;
+                        }
+                        Text {
+                            text: "v" + version;
+                            font-size: 9px;
+                            color: Tema.apagado;
+                        }
+                    }
+                }
+                Rectangle { width: 6px; }
+                // Vistas.
+                Capsula {
+                    Pestana { y: 4px; texto: "Arreglo"; activa: vista == 0; clic => { vista = 0; teclas.focus(); } }
+                    Pestana { y: 4px; texto: "Mixer"; activa: vista == 1; clic => { vista = 1; teclas.focus(); } }
+                }
+                // Transporte.
+                Capsula {
+                    BotonIcono { icono: Iconos.inicio; ayuda: "Ir al inicio (Inicio)"; clic => { ir-al-inicio(); teclas.focus(); } }
+                    BotonIcono { icono: Iconos.detener; ayuda: "Detener"; clic => { if grabando { accion("grabar"); } detener(); teclas.focus(); } }
+                    BotonPlay { sonando: sonando; clic => { if grabando { accion("grabar"); } else { reproducir(); } teclas.focus(); } }
+                    BotonIcono { icono: Iconos.grabar; activo: grabando; color-activo: Tema.grabar; color-activo-2: Tema.grabar-2; tinta: Tema.grabar; ayuda: "Grabar en las pistas armadas (Ctrl+R)"; clic => { accion("grabar"); teclas.focus(); } }
+                    BotonIcono { icono: Iconos.final; ayuda: "Ir al final (Fin)"; clic => { ir-al-final(); teclas.focus(); } }
+                    Rectangle { width: 9px; Rectangle { width: 1px; height: 20px; background: Tema.borde; } }
+                    BotonIcono { icono: Iconos.loop; activo: loop; ayuda: "Loop (L)"; clic => { alternar-loop(); teclas.focus(); } }
+                }
+                // Herramientas de edición, fijas en la barra.
+                Capsula {
+                    BotonIcono { icono: Iconos.puntero; activo: herramienta == 0; ayuda: "Puntero (V)"; clic => { herramienta = 0; teclas.focus(); } }
+                    BotonIcono { icono: Iconos.cuchilla; activo: herramienta == 1; ayuda: "Cuchilla (C)"; clic => { herramienta = 1; teclas.focus(); } }
+                    BotonIcono { icono: Iconos.borrar; activo: herramienta == 2; ayuda: "Goma (E)"; clic => { herramienta = 2; teclas.focus(); } }
+                    Rectangle { width: 9px; Rectangle { width: 1px; height: 20px; background: Tema.borde; } }
+                    BotonIcono { icono: Iconos.iman; activo: ajuste; color-activo: Tema.solo; color-activo-2: Tema.solo-2; ayuda: "Ajustar a la rejilla (N)"; clic => { ajuste = !ajuste; teclas.focus(); } }
+                    // Paso de la rejilla: clic para cambiarlo.
+                    Rectangle {
+                        width: 40px;
+                        height: 26px;
+                        y: 3px;
+                        border-radius: Tema.r-chico;
+                        background: zona-rejilla.has-hover ? Tema.elevado-hover : Tema.hondo;
+                        Text {
+                            text: ["1", "1/2", "1/4", "1/8", "1/16"][rejilla];
+                            font-size: Tema.texto-chico;
+                            font-weight: 700;
+                            color: ajuste ? Tema.texto : Tema.apagado;
+                        }
+                        zona-rejilla := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { rejilla = Math.mod(rejilla + 1, 5); teclas.focus(); }
+                        }
+                    }
+                    Rectangle { width: 9px; Rectangle { width: 1px; height: 20px; background: Tema.borde; } }
+                    BotonIcono { icono: Iconos.lupa-menos; ayuda: "Alejar (Ctrl+−)"; clic => { zoom = Math.max(4, zoom / 1.4); teclas.focus(); } }
+                    BotonIcono { icono: Iconos.lupa-mas; ayuda: "Acercar (Ctrl++)"; clic => { zoom = Math.min(3000, zoom * 1.4); teclas.focus(); } }
+                }
+                // Tiempo, posición y tempo.
+                Visor { valor: tiempo; leyenda: "TIEMPO"; ancho: 108px; tinta: sonando ? Tema.play : Tema.texto; }
+                // Compás con el metrónomo: el botón lo enciende y las marcas siguen cada tiempo.
+                Rectangle {
+                    horizontal-stretch: 0;
+                    border-radius: Tema.r-grande;
+                    background: Tema.panel;
+                    border-width: 1px;
+                    border-color: metronomo ? Tema.mute.with-alpha(0.55) : Tema.borde-suave;
+                    property <int> tiempo-actual: Math.mod(Math.floor(cursor / (compas / 4)), 4);
+                    HorizontalLayout {
+                        padding-left: 4px;
+                        padding-right: 10px;
+                        spacing: 8px;
+                        BotonIcono {
+                            y: 4px;
+                            icono: Iconos.metronomo;
+                            activo: metronomo;
+                            color-activo: Tema.mute;
+                            color-activo-2: Tema.mute-2;
+                            ayuda: "Metrónomo (K)";
+                            clic => { alternar-metronomo(); teclas.focus(); }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            spacing: 3px;
+                            Text {
+                                text: posicion;
+                                width: 66px;
+                                font-size: 16px;
+                                font-weight: 700;
+                                color: sonando ? Tema.play : Tema.texto;
+                                horizontal-alignment: center;
+                            }
+                            HorizontalLayout {
+                                alignment: center;
+                                spacing: 5px;
+                                for k in 4: Rectangle {
+                                    width: k == 0 ? 12px : 8px;
+                                    height: 4px;
+                                    border-radius: 2px;
+                                    background: sonando && k == tiempo-actual ? (k == 0 ? Tema.mute : Tema.texto) : Tema.borde;
+                                }
+                            }
+                        }
+                    }
+                }
+                // Tempo: arrastrar arriba o abajo (Mayús: fino) o la rueda; doble clic vuelve a 120.
+                Visor {
+                    valor: tempo;
+                    leyenda: "BPM";
+                    ancho: 68px;
+                    property <float> al-tocar;
+                    property <bool> fino;
+                    TouchArea {
+                        mouse-cursor: ns-resize;
+                        pointer-event(e) => {
+                            if e.kind == PointerEventKind.down { al-tocar = tempo.to-float(); fino = e.modifiers.shift; }
+                        }
+                        moved => {
+                            if self.pressed { cambiar-tempo(Math.round((al-tocar + (self.pressed-y - self.mouse-y) / 1px * (fino ? 0.1 : 0.5)) * 10) / 10); }
+                        }
+                        scroll-event(e) => {
+                            cambiar-tempo(tempo.to-float() + (e.delta-y > 0 ? 1 : -1));
+                            return accept;
+                        }
+                        double-clicked => { cambiar-tempo(120); }
+                    }
+                }
+                // Métrica: clic para cambiarla.
+                Visor {
+                    valor: metrica;
+                    leyenda: "MÉTRICA";
+                    ancho: 62px;
+                    TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { cambiar-metrica(); teclas.focus(); }
+                    }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                // Paneles.
+                Capsula {
+                    BotonIcono { icono: Iconos.inspector; activo: ver-inspector; ayuda: "Inspector (I)"; clic => { ver-inspector = !ver-inspector; teclas.focus(); } }
+                    BotonIcono { icono: Iconos.panel; activo: ver-mixer && vista == 0; ayuda: "Panel inferior (D / X)"; clic => { vista = 0; ver-mixer = !ver-mixer; teclas.focus(); } }
+                    BotonIcono { icono: Iconos.biblioteca; activo: ver-biblioteca; ayuda: "Biblioteca (B)"; clic => { ver-biblioteca = !ver-biblioteca; teclas.focus(); } }
+                }
+            }
+
+            // ── Cuerpo: inspector, arreglo con el panel inferior, biblioteca (paneles de vidrio) ──
+            HorizontalLayout {
+                vertical-stretch: 1;
+                padding-left: Tema.hueco;
+                padding-right: Tema.hueco;
+                spacing: Tema.hueco;
+                if ver-inspector: Inspector {
+                    width: 250px;
+                    canal: elegido < 0 ? master : canales[elegido];
+                    es-master: elegido < 0;
+                    numero: elegido + 1;
+                    detalle: detalle;
+                    efectos: dispositivos;
+                    colores: colores;
+                    boton(b) => { boton(elegido, b); teclas.focus(); }
+                    fader(v) => { fader(elegido, v); }
+                    pan(v) => { pan(elegido, v); }
+                    elegir-color(k) => { cambiar-color(k); }
+                    ver-dispositivos => { ver-efectos(elegido); }
+                    accion(id) => { accion-pista(elegido, id); teclas.focus(); }
+                    hay-cadena-copiada: hay-cadena-copiada;
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    if vista == 0: Vidrio {
+                        vertical-stretch: 1;
+                        HorizontalLayout {
+                            VistaArreglo {
+                                horizontal-stretch: 1;
+                                canales: canales;
+                                medidas: medidas;
+                                pistas: pistas;
+                                elegido <=> root.elegido;
+                                zoom <=> root.zoom;
+                                cursor: cursor;
+                                total: total;
+                                compas: compas;
+                                loop: loop;
+                                loop-inicio: loop-inicio;
+                                loop-fin: loop-fin;
+                                sonando: sonando;
+                                herramienta: herramienta;
+                                ajuste: ajuste;
+                                rejilla: compas / [1, 2, 4, 8, 16][rejilla];
+                                alto-total: alto-total;
+                                escala-onda <=> root.escala-onda;
+                                elegir-pista(i, modo) => { if modo == 0 { elegido = i; } elegir-pistas(i, modo); }
+                                cambiar-alto(i, d) => { cambiar-alto(i, d); }
+                                boton(i, b) => { boton(i, b); }
+                                mover-cursor(s) => { mover-cursor(s); }
+                                tomar-foco => { teclas.focus(); }
+                                region-presionar(p, r) => { region-presionar(p, r); }
+                                region-mover(p, r, t) => { region-mover(p, r, t); }
+                                region-soltar(p, r) => { region-soltar(p, r); }
+                                region-recortar(p, r, l, t) => { region-recortar(p, r, l, t); }
+                                region-cortar(p, r, t) => { region-cortar(p, r, t); }
+                                region-borrar(p, r) => { region-borrar(p, r); }
+                                region-duplicar(p, r) => { region-duplicar(p, r); }
+                                dividir-cursor => { accion("dividir"); }
+                                pedir-efecto(i) => { pedir-efecto(i); }
+                                accion-pista(i, id) => { if i >= 0 { elegido = i; } accion-pista(i, id); }
+                                region-midi-nueva(i, t) => { elegido = i; region-midi-nueva(i, t); vista = 0; ver-mixer = true; pestana-panel = 2; }
+                                region-fundidos(p, r, fi, fo) => { region-fundidos(p, r, fi, fo); }
+                                region-ganancia(p, r, g) => { region-ganancia(p, r, g); }
+                                region-estirar(p, r, l) => { region-estirar(p, r, l); }
+                                auto-alternar(i) => { auto-alternar(i); }
+                                auto-param-cambio(i) => { auto-param-cambio(i); }
+                                auto-agregar(i, t, v) => { auto-agregar(i, t, v); }
+                                auto-mover(i, k, t, v) => { auto-mover(i, k, t, v); }
+                                auto-borrar(i, k) => { auto-borrar(i, k); }
+                                region-abrir(i, r) => { elegido = i; region-abrir(i, r); vista = 0; ver-mixer = true; if canales[i].tipo == 1 { pestana-panel = 2; } }
+                            }
+                        }
+                    }
+                    // Hueco entre el arreglo y el panel inferior: se arrastra para cambiar su alto.
+                    if vista == 0 && ver-mixer: Rectangle {
+                        height: Tema.hueco;
+                        property <length> al-tocar;
+                        // Posición del tirador en la ventana al presionar: el tirador sube con el
+                        // panel, así que el arrastre se mide en coordenadas de la ventana.
+                        property <length> y-al-tocar;
+                        Rectangle {
+                            width: 44px;
+                            height: 3px;
+                            border-radius: 1.5px;
+                            background: zona-borde.has-hover || zona-borde.pressed ? Tema.seleccion-borde : transparent;
+                        }
+                        zona-borde := TouchArea {
+                            mouse-cursor: ns-resize;
+                            pointer-event(e) => {
+                                if e.kind == PointerEventKind.down {
+                                    al-tocar = alto-mixer;
+                                    y-al-tocar = self.absolute-position.y;
+                                }
+                            }
+                            moved => {
+                                if self.pressed {
+                                    alto-mixer = Math.clamp(al-tocar + (y-al-tocar + self.pressed-y) - (self.absolute-position.y + self.mouse-y), 240px, root.height * 0.7);
+                                }
+                            }
+                            double-clicked => { alto-mixer = 420px; }
+                        }
+                    }
+                    // Panel inferior: pestañas Dispositivos / Mixer.
+                    if vista == 0 && ver-mixer: Vidrio {
+                        height: alto-mixer;
+                        VerticalLayout {
+                            Rectangle {
+                                height: 34px;
+                                Rectangle { y: parent.height - 1px; height: 1px; background: Tema.separador; }
+                                HorizontalLayout {
+                                    padding-left: 8px;
+                                    padding-top: 4px;
+                                    padding-bottom: 4px;
+                                    spacing: 2px;
+                                    alignment: start;
+                                    Pestana { texto: "Dispositivos"; activa: pestana-panel == 0; clic => { pestana-panel = 0; teclas.focus(); } }
+                                    Pestana { texto: "Piano roll"; activa: pestana-panel == 2; clic => { pestana-panel = 2; teclas.focus(); } }
+                                    Pestana { texto: "Partitura"; activa: pestana-panel == 3; clic => { pestana-panel = 3; teclas.focus(); } }
+                                    Pestana { texto: "Afinación"; activa: pestana-panel == 4; clic => { pestana-panel = 4; accion("afinar"); teclas.focus(); } }
+                                    Pestana { texto: "Mixer"; activa: pestana-panel == 1; clic => { pestana-panel = 1; teclas.focus(); } }
+                                    Rectangle { width: 14px; }
+                                    Text {
+                                        text: pestana-panel == 0 ? (elegido < 0 ? "Master" : canales[elegido].nombre) + " · " + dispositivos.length + (dispositivos.length == 1 ? " efecto" : " efectos")
+                                            : pestana-panel == 4 ? "Arrastrar una nota la mueve al semitono (Mayús: libre) · doble clic la afina · Ctrl+rueda acerca"
+                                            : (pestana-panel >= 2 ? (roll-activo ? roll-nombre + " · " + roll-notas.length + (roll-notas.length == 1 ? " nota" : " notas") + (pestana-panel == 2 ? " · doble clic agrega, arrastrar mueve, borde alarga" : " · doble clic escribe una nota") : "Sin región MIDI elegida") : canales.length + " canales");
+                                        font-size: Tema.texto-chico;
+                                        color: Tema.tenue;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                            }
+                            if pestana-panel == 0: CadenaDispositivos {
+                                vertical-stretch: 1;
+                                dispositivos: dispositivos;
+                                pista: elegido < 0 ? "Master" : canales[elegido].nombre;
+                                color-pista: elegido < 0 ? Tema.acento : canales[elegido].color;
+                                parametro(d, k, v) => { parametro(d, k, v); }
+                                reiniciar(d, k) => { reiniciar-parametro(d, k); }
+                                restablecer(d) => { restablecer-dispositivo(d); }
+                                alternar(d) => { alternar-dispositivo(d); }
+                                quitar(d) => { quitar-dispositivo(d); }
+                                pedir-selector => { buscar-efecto(""); selector.show(); }
+                                accion(id, d) => { accion-dispositivo(id, d); teclas.focus(); }
+                                hay-cadena-copiada: hay-cadena-copiada;
+                                hay-instrumento-plugin: hay-instrumento-plugin;
+                            }
+                            if pestana-panel == 2: PianoRoll {
+                                vertical-stretch: 1;
+                                activo: roll-activo;
+                                notas: roll-notas;
+                                largo: roll-largo;
+                                tono: roll-color;
+                                nombre: roll-nombre;
+                                px-tiempo <=> root.roll-zoom;
+                                centro-tecla: roll-centro;
+                                paso: 4 / [1, 2, 4, 8, 16][rejilla];
+                                ajuste: ajuste;
+                                agregar(t, k) => { roll-agregar(t, k); }
+                                mover(i, t, k) => { roll-mover(i, t, k); }
+                                alargar(i, l) => { roll-alargar(i, l); }
+                                elegir(i, m) => { roll-elegir(i, m); teclas.focus(); }
+                                velocidad(i, v) => { roll-velocidad(i, v); }
+                                soltar => { roll-soltar(); }
+                                borrar(i) => { roll-borrar(i); }
+                                tocar(k, on) => { roll-tocar(k, on); }
+                            }
+                            if pestana-panel == 4: EditorAfinacion {
+                                vertical-stretch: 1;
+                                activo: afinacion-activa;
+                                notas: afinacion-notas;
+                                curva-original: afinacion-curva-original;
+                                curva-nueva: afinacion-curva-nueva;
+                                largo: afinacion-largo;
+                                tecla-baja: afinacion-baja;
+                                tecla-alta: afinacion-alta;
+                                px-seg: afinacion-px;
+                                enderezar: afinacion-enderezar;
+                                estado: afinacion-estado;
+                                elegir(i, m) => { afinacion-elegir(i, m); }
+                                mover(i, t) => { afinacion-mover(i, t); }
+                                soltar => { afinacion-soltar(); teclas.focus(); }
+                                al-semitono(i) => { afinacion-semitono(i); }
+                                corregir-todo => { afinacion-corregir(); teclas.focus(); }
+                                cambiar-enderezar(v) => { afinacion-cambiar-enderezar(v); }
+                                restablecer => { afinacion-restablecer(); teclas.focus(); }
+                                zoom(px) => { afinacion-zoom(px); }
+                            }
+                            if pestana-panel == 3: Partitura {
+                                vertical-stretch: 1;
+                                activo: roll-activo;
+                                nombre: roll-nombre;
+                                simbolos: partitura-simbolos;
+                                lineas: partitura-lineas;
+                                ancho: partitura-ancho;
+                                escribir(x, y) => { partitura-escribir(x, y); }
+                                elegir(i, m) => { roll-elegir(i, m); teclas.focus(); }
+                                borrar(i) => { roll-borrar(i); }
+                            }
+                            if pestana-panel == 1: VistaMixer {
+                                vertical-stretch: 1;
+                                canales: canales;
+                                master: master;
+                                medidas: medidas;
+                                medida-master: medida-master;
+                                elegido <=> root.elegido;
+                                fader(i, v) => { fader(i, v); }
+                                pan(i, v) => { pan(i, v); }
+                                boton(i, b) => { boton(i, b); }
+                                reiniciar-pico(i) => { reiniciar-pico(i); }
+                                tomar-foco => { teclas.focus(); }
+                                pedir-efecto(i) => { pedir-efecto(i); }
+                                ver-efectos(i) => { ver-efectos(i); }
+                                accion-pista(i, id) => { elegido = i; accion-pista(i, id); }
+                            }
+                        }
+                    }
+                    if vista == 1: Vidrio {
+                        vertical-stretch: 1;
+                        VistaMixer {
+                            canales: canales;
+                            master: master;
+                            medidas: medidas;
+                            medida-master: medida-master;
+                            elegido <=> root.elegido;
+                            fader(i, v) => { fader(i, v); }
+                            pan(i, v) => { pan(i, v); }
+                            boton(i, b) => { boton(i, b); }
+                            reiniciar-pico(i) => { reiniciar-pico(i); }
+                            tomar-foco => { teclas.focus(); }
+                            pedir-efecto(i) => { pedir-efecto(i); }
+                            ver-efectos(i) => { ver-efectos(i); }
+                            accion-pista(i, id) => { elegido = i; accion-pista(i, id); }
+                        }
+                    }
+                }
+                if ver-biblioteca: Biblioteca {
+                    width: 290px;
+                    tipos: tipos;
+                    pista: elegido < 0 ? "Master" : (elegido < canales.length ? canales[elegido].nombre : "");
+                    efecto-elegido: efecto-elegido;
+                    vista-efecto: vista-efecto;
+                    descripcion-efecto: descripcion-efecto;
+                    buscando: buscando-plugins;
+                    buscar(t) => { buscar-efecto(t); }
+                    ver-efecto(i) => { ver-efecto(i); }
+                    agregar-efecto(i, d) => { agregar-efecto-en(i, d); teclas.focus(); }
+                    entradas: entradas;
+                    carpeta: carpeta;
+                    abrir-carpeta(r) => { abrir-carpeta(r); }
+                    subir => { subir(); }
+                    agregar(r) => { agregar(r); teclas.focus(); }
+                    librerias: librerias;
+                    pestana <=> root.pestana-biblioteca;
+                    libreria(k) => { libreria(k); teclas.focus(); }
+                    descargar-todas => { descargar-todas(); teclas.focus(); }
+                    resumen-librerias: resumen-librerias;
+                    faltan-librerias: faltan-librerias;
+                }
+            }
+
+            // ── Barra de estado ──
+            HorizontalLayout {
+                height: 28px;
+                padding-left: 16px;
+                padding-right: 16px;
+                spacing: 16px;
+                Rectangle {
+                    width: 8px;
+                    height: 8px;
+                    y: 10px;
+                    border-radius: 4px;
+                    background: Tema.play;
+                }
+                Text {
+                    text: estado;
+                    font-size: Tema.texto-chico;
+                    color: Tema.tenue;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                }
+                Text {
+                    horizontal-stretch: 0;
+                    text: formato;
+                    font-size: Tema.texto-chico;
+                    color: Tema.tenue;
+                    vertical-alignment: center;
+                }
+                HorizontalLayout {
+                    horizontal-stretch: 0;
+                    spacing: 6px;
+                    Text { horizontal-stretch: 0; text: "DSP"; font-size: Tema.texto-chico; font-weight: 700; color: Tema.apagado; vertical-alignment: center; }
+                    Rectangle {
+                        width: 60px;
+                        height: 6px;
+                        y: 11px;
+                        border-radius: 3px;
+                        background: Tema.hondo;
+                        clip: true;
+                        Rectangle {
+                            x: 0;
+                            width: parent.width * Math.min(1, carga);
+                            background: carga >= 0.9 ? Tema.medidor-rojo : (carga >= 0.7 ? Tema.medidor-ambar : Tema.medidor);
+                        }
+                    }
+                    Text {
+                        text: round(carga * 100) + " %";
+                        width: 34px;
+                        font-size: Tema.texto-chico;
+                        color: carga >= 0.9 ? Tema.medidor-rojo : (carga >= 0.7 ? Tema.medidor-ambar : Tema.tenue);
+                        vertical-alignment: center;
+                    }
+                }
+                Text {
+                    text: "v" + version;
+                    font-size: Tema.texto-chico;
+                    color: Tema.apagado;
+                    vertical-alignment: center;
+                }
+            }
+
+        }
+        // Pantalla de bienvenida, encima de todo.
+        if ver-bienvenida: Bienvenida {
+            version: version;
+            autor: autor;
+            recientes: recientes;
+            proyectos: proyectos;
+            carpeta-proyectos: carpeta-proyectos;
+            carpeta-librerias: carpeta-librerias;
+            carpeta-config: carpeta-config;
+            info-motor: info-motor;
+            salidas: salidas;
+            entradas-audio: entradas-audio;
+            ajuste-salida: ajuste-salida;
+            ajuste-entrada: ajuste-entrada;
+            ajuste-frecuencia: ajuste-frecuencia;
+            ajuste-bufer: ajuste-bufer;
+            audio-cambiado: audio-cambiado;
+            hay-cancion-abierta: hay-cancion-abierta;
+            seccion <=> root.seccion-bienvenida;
+            abrir-cancion(r) => { abrir-cancion(r); teclas.focus(); }
+            accion(id) => {
+                if id == "cerrar" { ver-bienvenida = false; teclas.focus(); }
+                else { accion-bienvenida(id); }
+            }
+            elegir-salida(d) => { elegir-salida(d); }
+            elegir-entrada(d) => { elegir-entrada(d); }
+            elegir-frecuencia(f) => { elegir-frecuencia(f); }
+            elegir-bufer(b) => { elegir-bufer(b); }
+        }
+    }
+}

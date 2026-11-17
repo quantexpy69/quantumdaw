@@ -1,0 +1,269 @@
+// Piano roll de la región MIDI elegida: teclado a la izquierda, rejilla con las notas y el carril de
+// velocidad abajo. Doble clic en vacío agrega una nota (del largo de la rejilla); arrastrar una nota
+// la mueve (en tiempo y altura, con las demás elegidas); arrastrar su borde derecho la alarga;
+// doble clic en una nota la borra; Mayús+clic suma notas a la selección.
+import { Tema } from "tema.slint";
+import { NotaRoll } from "tipos.slint";
+
+export global Roll {
+    out property <int> tecla-baja: 21;
+    out property <int> tecla-alta: 108;
+}
+
+component Nota inherits Rectangle {
+    in property <NotaRoll> nota;
+    in property <float> px-tiempo;
+    in property <length> alto-tecla;
+    in property <color> tono;
+    in property <float> paso;
+    in property <bool> ajuste;
+    callback elegir(int);
+    callback mover(float, int);
+    callback alargar(float);
+    callback soltar();
+    callback borrar();
+    property <float> inicio-al-tocar;
+    property <float> largo-al-tocar;
+    property <int> tecla-al-tocar;
+    // Posición de la nota al presionar (la nota se mueve mientras se arrastra).
+    property <length> x-al-tocar;
+    property <length> y-al-tocar;
+    property <bool> estirando;
+    pure function ajustar(t: float) -> float {
+        return ajuste && paso > 0 ? Math.round(t / paso) * paso : t;
+    }
+    x: nota.inicio * px-tiempo * 1px;
+    y: (Roll.tecla-alta - nota.tecla) * alto-tecla + 1px;
+    width: Math.max(4px, nota.largo * px-tiempo * 1px - 1px);
+    height: alto-tecla - 2px;
+    border-radius: 2px;
+    background: nota.elegida ? tono.brighter(0.45) : tono.with-alpha(0.55 + nota.vel / 127 * 0.4);
+    border-width: 1px;
+    border-color: nota.elegida ? white : tono.darker(0.35);
+    // Borde para alargar.
+    Rectangle {
+        x: parent.width - 4px;
+        width: 4px;
+        background: zona.has-hover && zona.mouse-x > parent.width - 6px ? white.with-alpha(0.6) : transparent;
+    }
+    zona := TouchArea {
+        mouse-cursor: self.mouse-x > root.width - 6px ? MouseCursor.ew-resize : (self.pressed ? MouseCursor.move : MouseCursor.default);
+        pointer-event(e) => {
+            if e.button == PointerEventButton.left && e.kind == PointerEventKind.down {
+                inicio-al-tocar = nota.inicio;
+                largo-al-tocar = nota.largo;
+                tecla-al-tocar = nota.tecla;
+                x-al-tocar = root.x;
+                y-al-tocar = root.y;
+                estirando = self.mouse-x > root.width - 6px;
+                elegir(e.modifiers.shift ? 1 : 0);
+            }
+            if e.kind == PointerEventKind.up {
+                soltar();
+            }
+        }
+        moved => {
+            if self.pressed {
+                if estirando {
+                    alargar(Math.max(paso > 0 ? paso / 2 : 0.05, ajustar(inicio-al-tocar + largo-al-tocar + (self.mouse-x - self.pressed-x + root.x - x-al-tocar) / 1px / px-tiempo) - inicio-al-tocar));
+                } else {
+                    mover(Math.max(0, ajustar(inicio-al-tocar + (self.mouse-x - self.pressed-x + root.x - x-al-tocar) / 1px / px-tiempo)),
+                          Math.clamp(tecla-al-tocar - Math.round((self.mouse-y - self.pressed-y + root.y - y-al-tocar) / alto-tecla), Roll.tecla-baja, Roll.tecla-alta));
+                }
+            }
+        }
+        double-clicked => { borrar(); }
+    }
+}
+
+export component PianoRoll inherits Rectangle {
+    in property <[NotaRoll]> notas;
+    // Largo de la región en tiempos y su color.
+    in property <float> largo;
+    in property <color> tono;
+    in property <string> nombre;
+    in property <bool> activo;
+    in property <int> tiempos-compas: 4;
+    // Paso de la rejilla en tiempos y si se ajusta a ella.
+    in property <float> paso: 0.25;
+    in property <bool> ajuste: true;
+    in-out property <float> px-tiempo: 70;
+    in property <length> alto-tecla: 13px;
+    // Tecla que queda al medio de la vista al abrir una región (el centro de sus notas).
+    in property <int> centro-tecla: 60;
+    changed centro-tecla => { centrar(); }
+    function centrar() {
+        rejilla.content-y = - Math.max(0px, Math.min(teclas * alto-tecla - rejilla.height, (Roll.tecla-alta - centro-tecla) * alto-tecla - rejilla.height / 2));
+    }
+    callback agregar(float, int);
+    callback mover(int, float, int);
+    callback alargar(int, float);
+    callback elegir(int, int);
+    callback velocidad(int, int);
+    callback soltar();
+    callback borrar(int);
+    callback tocar(int, bool);
+    property <length> ancho-teclado: 58px;
+    property <length> alto-velocidad: 62px;
+    property <int> teclas: Roll.tecla-alta - Roll.tecla-baja + 1;
+    property <length> ancho-contenido: Math.max(rejilla.width, (largo + tiempos-compas * 2) * px-tiempo * 1px);
+    background: transparent;
+
+    if !activo: Text {
+        text: "Elige una región MIDI (o crea una con doble clic en una pista de instrumento) para editar sus notas";
+        font-size: Tema.texto-titulo;
+        color: Tema.tenue;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        wrap: word-wrap;
+    }
+
+    // Teclado: sigue el desplazamiento vertical de la rejilla. Clic: suena la nota.
+    if activo: Rectangle {
+        x: 0;
+        y: 0;
+        width: ancho-teclado;
+        height: parent.height - alto-velocidad;
+        clip: true;
+        Rectangle {
+            y: rejilla.content-y;
+            height: teclas * alto-tecla;
+            for k in teclas: Rectangle {
+                property <int> tecla: Roll.tecla-alta - k;
+                property <bool> negra: Math.mod(tecla, 12) == 1 || Math.mod(tecla, 12) == 3 || Math.mod(tecla, 12) == 6 || Math.mod(tecla, 12) == 8 || Math.mod(tecla, 12) == 10;
+                y: k * alto-tecla;
+                height: alto-tecla;
+                width: parent.width;
+                background: zona-tecla.pressed ? Tema.acento : (negra ? #1a1c20 : #d9dde4);
+                border-width: 1px;
+                border-color: #00000040;
+                if Math.mod(tecla, 12) == 0: Text {
+                    x: parent.width - 30px;
+                    text: "C" + (Math.floor(tecla / 12) - 1);
+                    font-size: 9px;
+                    font-weight: 700;
+                    color: #303540;
+                    vertical-alignment: center;
+                }
+                zona-tecla := TouchArea {
+                    pointer-event(e) => {
+                        if e.kind == PointerEventKind.down { tocar(tecla, true); }
+                        if e.kind == PointerEventKind.up { tocar(tecla, false); }
+                    }
+                }
+            }
+        }
+    }
+
+    // Rejilla con las notas.
+    rejilla := Flickable {
+        // Sin arrastrar para desplazar: el arrastre es de los controles (la rueda desplaza).
+        interactive: false;
+        x: ancho-teclado;
+        y: 0;
+        width: parent.width - ancho-teclado;
+        height: parent.height - alto-velocidad;
+        visible: activo;
+        content-width: ancho-contenido;
+        content-height: teclas * alto-tecla;
+        init => { centrar(); }
+        // Filas: las teclas negras más oscuras y una línea en cada do.
+        for k in teclas: Rectangle {
+            property <int> tecla: Roll.tecla-alta - k;
+            property <int> clase: Math.mod(tecla, 12);
+            y: k * alto-tecla;
+            height: alto-tecla;
+            width: ancho-contenido;
+            background: clase == 1 || clase == 3 || clase == 6 || clase == 8 || clase == 10 ? #00000038 : #ffffff05;
+            if clase == 0: Rectangle { y: parent.height - 1px; height: 1px; background: #ffffff1a; }
+        }
+        // Líneas de tiempo y de compás.
+        for t in Math.ceil(ancho-contenido / 1px / px-tiempo): Rectangle {
+            x: t * px-tiempo * 1px;
+            width: 1px;
+            height: teclas * alto-tecla;
+            background: Math.mod(t, tiempos-compas) == 0 ? #ffffff2a : #ffffff0e;
+        }
+        // Fin de la región.
+        Rectangle {
+            x: largo * px-tiempo * 1px;
+            width: ancho-contenido - self.x;
+            height: teclas * alto-tecla;
+            background: #00000040;
+            Rectangle { x: 0; width: 2px; background: tono.with-alpha(0.8); }
+        }
+        // Doble clic en vacío: nota nueva; clic: soltar la selección.
+        TouchArea {
+            width: ancho-contenido;
+            height: teclas * alto-tecla;
+            double-clicked => {
+                agregar(ajuste && paso > 0 ? Math.floor(self.mouse-x / 1px / px-tiempo / paso) * paso : self.mouse-x / 1px / px-tiempo,
+                        Roll.tecla-alta - Math.floor(self.mouse-y / alto-tecla));
+            }
+            clicked => { elegir(-1, 0); }
+            scroll-event(e) => {
+                if e.modifiers.control {
+                    px-tiempo = Math.clamp(e.delta-y > 0 ? px-tiempo * 1.2 : px-tiempo / 1.2, 12, 400);
+                    return accept;
+                }
+                return reject;
+            }
+        }
+        for n[i] in notas: Nota {
+            nota: n;
+            px-tiempo: px-tiempo;
+            alto-tecla: alto-tecla;
+            tono: tono;
+            paso: paso;
+            ajuste: ajuste;
+            elegir(modo) => { root.elegir(i, modo); }
+            mover(t, k) => { root.mover(i, t, k); }
+            alargar(l) => { root.alargar(i, l); }
+            soltar => { root.soltar(); }
+            borrar => { root.borrar(i); }
+        }
+    }
+
+    // Carril de velocidad: una barra por nota; arrastrar arriba o abajo cambia su velocidad.
+    if activo: Rectangle {
+        x: 0;
+        y: parent.height - alto-velocidad;
+        width: parent.width;
+        height: alto-velocidad;
+        background: #0000002e;
+        Rectangle { y: 0; height: 1px; background: Tema.separador; }
+        Text { x: 8px; y: 6px; text: "Velocidad"; font-size: 9px; font-weight: 700; color: Tema.apagado; }
+        Rectangle {
+            x: ancho-teclado;
+            width: parent.width - ancho-teclado;
+            clip: true;
+            Rectangle {
+                x: rejilla.content-x;
+                width: ancho-contenido;
+                for n[i] in notas: Rectangle {
+                    x: n.inicio * px-tiempo * 1px;
+                    y: 6px + (alto-velocidad - 12px) * (1 - n.vel / 127);
+                    width: 5px;
+                    height: (alto-velocidad - 12px) * n.vel / 127 + 1px;
+                    background: n.elegida ? white : tono;
+                    property <float> vel-al-tocar;
+                    TouchArea {
+                        y: - parent.y + 6px;
+                        height: alto-velocidad - 12px;
+                        width: 9px;
+                        mouse-cursor: ns-resize;
+                        pointer-event(e) => {
+                            if e.kind == PointerEventKind.down { vel-al-tocar = n.vel; }
+                            if e.kind == PointerEventKind.up { soltar(); }
+                        }
+                        moved => {
+                            if self.pressed {
+                                velocidad(i, Math.clamp(Math.round(vel-al-tocar + (self.pressed-y - self.mouse-y) / (alto-velocidad - 12px) * 127), 1, 127));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

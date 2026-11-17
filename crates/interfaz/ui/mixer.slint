@@ -1,0 +1,249 @@
+// Mixer de QUANTUM: tiras de canal con el master fijo a la derecha.
+import { Tema, Escala } from "tema.slint";
+import { Canal, Medicion } from "tipos.slint";
+import { BotonEstado, Perilla, Fader, Ranura, Lectura } from "controles.slint";
+
+// Gris de un canal en mute o que no suena por un solo: así se ve de lejos qué está callado.
+export global Callado {
+    out property <color> tono: #5d6676;
+}
+
+component Tira inherits Rectangle {
+    in property <Canal> canal;
+    in property <Medicion> medida;
+    in property <bool> es-master;
+    in property <bool> elegida;
+    callback fader(float);
+    callback pan(float);
+    callback boton(string);
+    callback reiniciar-pico();
+    callback elegir();
+    callback pedir-efecto();
+    callback ver-efectos();
+    callback borrar();
+    callback accion(string);
+    // Apagada: en mute, o callada por el solo de otra pista.
+    property <bool> apagada: !es-master && (canal.mute || !canal.audible);
+    property <color> tono: apagada ? Callado.tono : canal.color;
+    width: es-master ? 100px : 96px;
+    border-radius: Tema.r-chico;
+    background: apagada ? Tema.tira-callada : (elegida ? Tema.tira-elegida : (fondo.has-hover ? Tema.tira-hover : Tema.tira));
+    border-width: 1px;
+    border-color: elegida ? Tema.seleccion-borde : Tema.separador;
+    animate background, border-color { duration: 100ms; }
+
+    // Clic en cualquier parte libre de la tira la elige (los controles van encima).
+    fondo := TouchArea {
+        clicked => { elegir(); }
+    }
+    ContextMenuArea {
+        Menu {
+            MenuItem { title: "Agregar efecto…"; activated => { elegir(); pedir-efecto(); } }
+            MenuItem { title: "Copiar cadena de efectos"; activated => { accion("copiar-cadena"); } }
+            MenuItem { title: "Pegar cadena de efectos"; activated => { accion("pegar-cadena"); } }
+            MenuSeparator { }
+            MenuItem { title: "Volumen a 0 dB"; activated => { fader(Escala.pos-de-db(0)); } }
+            MenuItem { title: "Panorama al centro"; activated => { pan(0); } }
+            if !es-master: MenuSeparator { }
+            if !es-master: MenuItem { title: canal.mute ? "Quitar mute" : "Mute"; activated => { boton("mute"); } }
+            if !es-master: MenuItem { title: canal.solo ? "Quitar solo" : "Solo"; activated => { boton("solo"); } }
+            if !es-master: MenuSeparator { }
+            if !es-master: MenuItem { title: "Eliminar pista"; activated => { borrar(); } }
+        }
+    }
+    // Filo de luz a la izquierda, como el borde de un módulo de consola.
+    Rectangle {
+        x: 1px;
+        width: 1px;
+        background: Tema.filo;
+    }
+    // Elegida: una franja del acento arriba, además del borde.
+    if elegida: Rectangle {
+        y: 0;
+        height: 2px;
+        background: Tema.seleccion-borde;
+    }
+    VerticalLayout {
+        padding: 8px;
+        padding-top: 10px;
+        spacing: 6px;
+        // Barra del color de la pista.
+        Rectangle {
+            height: 3px;
+            background: tono;
+        }
+        Rectangle {
+            vertical-stretch: 0;
+            opacity: apagada ? 0.45 : 1;
+            animate opacity { duration: 140ms; }
+            VerticalLayout {
+                spacing: 6px;
+                // Inserciones: alto fijo de tres ranuras (todas las tiras quedan alineadas); con más
+                // efectos, la lista se desplaza.
+                Flickable {
+                    // Sin arrastrar para desplazar: el arrastre es de los controles (la rueda desplaza).
+                    interactive: false;
+                    height: 66px;
+                    content-height: (canal.efectos.length + 1) * 23px;
+                    VerticalLayout {
+                        spacing: 3px;
+                        alignment: start;
+                        for nombre in canal.efectos: Ranura {
+                            texto: nombre;
+                            lleno: true;
+                            clic => { elegir(); ver-efectos(); }
+                        }
+                        Ranura {
+                            texto: "+ Efecto";
+                            clic => { elegir(); pedir-efecto(); }
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    Perilla {
+                        valor: canal.pan;
+                        cambio(v) => { pan(v); }
+                    }
+                }
+                Text {
+                    text: abs(canal.pan) < 0.01 ? "C" : (canal.pan < 0 ? "L " + round(-canal.pan * 100) : "R " + round(canal.pan * 100));
+                    font-family: Tema.fuente;
+                    font-size: Tema.texto-chico;
+                    color: Tema.tenue;
+                    horizontal-alignment: center;
+                }
+            }
+        }
+        // Los botones quedan siempre a todo color (son los que dicen por qué está callada).
+        if !es-master: HorizontalLayout {
+            alignment: center;
+            spacing: 2px;
+            BotonEstado { ancho: 18px; texto: "M"; activo: canal.mute; color-activo: Tema.mute; color-activo-2: Tema.mute-2; clic => { boton("mute"); } }
+            BotonEstado { ancho: 18px; texto: "S"; activo: canal.solo; color-activo: Tema.solo; color-activo-2: Tema.solo-2; clic => { boton("solo"); } }
+            BotonEstado { ancho: 18px; texto: "I"; activo: canal.monitor; color-activo: Tema.play; color-activo-2: Tema.play-2; clic => { boton("monitor"); } }
+            BotonEstado { ancho: 18px; texto: "●"; activo: canal.grabar; color-activo: Tema.grabar; color-activo-2: Tema.grabar-2; clic => { boton("grabar"); } }
+        }
+        // Valor del fader y pico retenido (clic en el pico: reiniciarlo).
+        HorizontalLayout {
+            spacing: 3px;
+            Lectura { texto: canal.db; tinta: apagada ? Tema.apagado : Tema.texto; }
+            Lectura {
+                texto: medida.pico-db;
+                tinta: medida.saturado ? Tema.medidor-rojo : Tema.tenue;
+                clic => { reiniciar-pico(); }
+            }
+        }
+        Rectangle {
+            vertical-stretch: 1;
+            min-height: 90px;
+            opacity: apagada ? 0.5 : 1;
+            animate opacity { duration: 140ms; }
+            HorizontalLayout {
+                alignment: center;
+                Fader {
+                    valor: canal.fader;
+                    nivel: medida.nivel;
+                    pico: medida.pico;
+                    cambio(v) => { fader(v); }
+                }
+            }
+        }
+        // Nombre en la cinta de rotulación: oscura, con el color de la pista a la izquierda.
+        Rectangle {
+            height: 24px;
+            border-radius: Tema.r-chico;
+            background: Tema.hondo;
+            border-width: 1px;
+            border-color: elegida ? Tema.seleccion-borde.with-alpha(0.7) : Tema.separador;
+            Rectangle {
+                x: 0;
+                width: 3px;
+                background: es-master ? Tema.acento : tono;
+            }
+            Text {
+                x: 8px;
+                text: canal.nombre;
+                font-family: Tema.fuente;
+                font-size: Tema.texto-normal;
+                font-weight: 600;
+                color: apagada ? Tema.apagado : Tema.texto;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                overflow: elide;
+                width: parent.width - 12px;
+            }
+        }
+    }
+}
+
+export component VistaMixer inherits Rectangle {
+    in property <[Canal]> canales;
+    in property <Canal> master;
+    in property <[Medicion]> medidas;
+    in property <Medicion> medida-master;
+    // Canal elegido (-1 = master), compartido con el arreglo.
+    in-out property <int> elegido;
+    callback fader(int, float);
+    callback pan(int, float);
+    callback boton(int, string);
+    callback reiniciar-pico(int);
+    callback tomar-foco();
+    callback pedir-efecto(int);
+    callback ver-efectos(int);
+    callback accion-pista(int, string);
+    background: Tema.superficie-fondo;
+
+    HorizontalLayout {
+        padding: 10px;
+        spacing: 10px;
+        desliza := Flickable {
+            // Sin arrastrar para desplazar: el arrastre es de los controles (la rueda desplaza).
+            interactive: false;
+            horizontal-stretch: 1;
+            content-width: Math.max(self.width, canales.length * 98px + 12px);
+            // Las tiras ocupan el alto del panel; si es muy bajo, se desplazan en vertical.
+            content-height: Math.max(self.height, 300px);
+            HorizontalLayout {
+                height: desliza.content-height;
+                padding: 6px;
+                spacing: 2px;
+                alignment: start;
+                for c[i] in canales: Tira {
+                    canal: c;
+                    medida: i < medidas.length ? medidas[i] : { pico-db: "-∞" };
+                    elegida: i == elegido;
+                    elegir => { elegido = i; tomar-foco(); }
+                    fader(v) => { root.fader(i, v); }
+                    pan(v) => { root.pan(i, v); }
+                    boton(b) => { root.boton(i, b); }
+                    reiniciar-pico => { root.reiniciar-pico(i); }
+                    pedir-efecto => { root.pedir-efecto(i); }
+                    ver-efectos => { root.ver-efectos(i); }
+                    borrar => { root.accion-pista(i, "borrar-pista"); }
+                    accion(id) => { root.accion-pista(i, id); }
+                }
+            }
+        }
+        Rectangle {
+            width: 1px;
+            background: Tema.borde-suave;
+        }
+        HorizontalLayout {
+            padding: 6px;
+            Tira {
+                canal: master;
+                medida: medida-master;
+                es-master: true;
+                elegida: elegido < 0;
+                elegir => { elegido = -1; tomar-foco(); }
+                fader(v) => { root.fader(-1, v); }
+                pan(v) => { root.pan(-1, v); }
+                reiniciar-pico => { root.reiniciar-pico(-1); }
+                pedir-efecto => { root.pedir-efecto(-1); }
+                ver-efectos => { root.ver-efectos(-1); }
+                accion(id) => { root.accion-pista(-1, id); }
+            }
+        }
+    }
+}

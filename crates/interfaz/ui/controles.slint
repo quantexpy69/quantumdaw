@@ -1,0 +1,362 @@
+// Controles de QUANTUM con aspecto de consola: botones de estado, perilla, fader con medidor y ranuras.
+import { Tema, Escala } from "tema.slint";
+
+// Botón de estado (M, S, grabar…), como la tecla iluminada de una consola. Apagado: tecla gris con
+// la letra en su color. Encendido: la tecla se ilumina en su color con la letra blanca.
+export component BotonEstado inherits Rectangle {
+    in property <string> texto;
+    in property <bool> activo;
+    in property <color> color-activo: Tema.acento;
+    in property <color> color-activo-2: Tema.acento-2;
+    in property <length> ancho: 22px;
+    callback clic();
+    width: ancho;
+    height: 20px;
+    border-radius: Tema.r-chico;
+    background: activo ? @linear-gradient(180deg, color-activo 0%, color-activo-2 100%) : (zona.has-hover ? Tema.elevado-hover : Tema.superficie-elevada);
+    border-width: 1px;
+    border-color: activo ? color-activo-2.darker(0.2) : color-activo.with-alpha(zona.has-hover ? 0.65 : 0.4);
+    animate background, border-color { duration: 90ms; }
+    // Filo de luz arriba, como el borde de una tecla.
+    Rectangle {
+        y: 1px;
+        x: 1px;
+        width: parent.width - 2px;
+        height: 1px;
+        background: Tema.filo;
+    }
+    Text {
+        text: texto;
+        font-family: Tema.fuente;
+        font-size: 10.5px;
+        font-weight: 700;
+        color: activo ? Tema.sobre-color : color-activo.brighter(0.1);
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    zona := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { clic(); }
+    }
+}
+
+// Botón de icono de la barra (transporte, loop, metrónomo, paneles, herramientas). Apagado: tecla
+// gris con el icono en su color; encendido: se ilumina en su color con el icono blanco.
+export component BotonIcono inherits Rectangle {
+    in property <image> icono;
+    in property <bool> activo;
+    in property <color> color-activo: Tema.acento;
+    in property <color> color-activo-2: Tema.acento-2;
+    // Color del icono apagado (por defecto, el texto: así se lee siempre).
+    in property <color> tinta: Tema.texto;
+    in property <string> ayuda;
+    in property <length> lado: 32px;
+    callback clic();
+    width: lado;
+    height: lado;
+    border-radius: Tema.r-medio;
+    background: activo ? @linear-gradient(180deg, color-activo 0%, color-activo-2 100%) : (zona.pressed ? Tema.elevado-hover : (zona.has-hover ? Tema.elevado : transparent));
+    border-width: 1px;
+    border-color: activo ? color-activo-2.darker(0.2) : (zona.has-hover ? Tema.borde : transparent);
+    animate background, border-color { duration: 90ms; }
+    Image {
+        width: 16px;
+        height: 16px;
+        source: icono;
+        colorize: activo ? Tema.sobre-color : (zona.has-hover ? Tema.texto : tinta);
+    }
+    zona := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { clic(); }
+    }
+    // Ayuda al pasar el ratón: una etiqueta debajo del botón.
+    if zona.has-hover && ayuda != "": Rectangle {
+        y: parent.height + 6px;
+        x: (parent.width - etiqueta.preferred-width - 16px) / 2;
+        width: etiqueta.preferred-width + 16px;
+        height: 24px;
+        border-radius: Tema.r-chico;
+        background: Tema.emergente;
+        border-width: 1px;
+        border-color: Tema.borde;
+        etiqueta := Text {
+            text: ayuda;
+            font-size: Tema.texto-chico;
+            color: Tema.texto;
+        }
+    }
+}
+
+// Pestaña de texto (vistas): la elegida queda elevada con una línea del acento abajo.
+export component Pestana inherits Rectangle {
+    in property <string> texto;
+    in property <bool> activa;
+    callback clic();
+    height: 26px;
+    min-width: etiqueta.preferred-width + 24px;
+    border-radius: Tema.r-chico;
+    background: activa ? Tema.superficie-elevada : (zona.has-hover ? Tema.elevado : transparent);
+    etiqueta := Text {
+        text: texto;
+        font-family: Tema.fuente;
+        font-size: Tema.texto-normal;
+        font-weight: 600;
+        color: activa ? Tema.texto : Tema.tenue;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    if activa: Rectangle {
+        y: parent.height - 2px;
+        x: 6px;
+        width: parent.width - 12px;
+        height: 2px;
+        background: Tema.acento;
+    }
+    zona := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { clic(); }
+    }
+}
+
+// Perilla de panorama, como un potenciómetro: capuchón gris con raya blanca y un arco fino que
+// marca el valor desde el centro. Arrastrar arriba o abajo; doble clic vuelve al centro.
+export component Perilla inherits Rectangle {
+    in property <float> valor;
+    callback cambio(float);
+    property <float> al-tocar;
+    property <angle> angulo: valor * 135deg;
+    width: 36px;
+    height: 36px;
+    // Escala de fondo.
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 36;
+        viewbox-height: 36;
+        stroke: Tema.hondo;
+        stroke-width: 2.5px;
+        MoveTo { x: 18 + 15 * sin(-135deg); y: 18 - 15 * cos(-135deg); }
+        ArcTo { x: 18 + 15 * sin(135deg); y: 18 - 15 * cos(135deg); radius-x: 15; radius-y: 15; large-arc: true; sweep: true; }
+    }
+    if abs(valor) > 0.01: Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 36;
+        viewbox-height: 36;
+        stroke: Tema.acento;
+        stroke-width: 2.5px;
+        MoveTo { x: 18; y: 3; }
+        ArcTo { x: 18 + 15 * sin(angulo); y: 18 - 15 * cos(angulo); radius-x: 15; radius-y: 15; large-arc: false; sweep: valor > 0; }
+    }
+    // Capuchón.
+    Rectangle {
+        width: 22px;
+        height: 22px;
+        border-radius: 11px;
+        background: zona.pressed || zona.has-hover ? @linear-gradient(180deg, #4b4f57 0%, #3a3d43 100%) : @linear-gradient(180deg, #44484f 0%, #33363c 100%);
+        border-width: 1px;
+        border-color: #1a1c1f;
+        drop-shadow-blur: 2px;
+        drop-shadow-offset-y: 1px;
+        drop-shadow-color: #00000070;
+    }
+    // Raya indicadora.
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 36;
+        viewbox-height: 36;
+        stroke: Tema.texto;
+        stroke-width: 1.8px;
+        MoveTo { x: 18 + 3 * sin(angulo); y: 18 - 3 * cos(angulo); }
+        LineTo { x: 18 + 9.5 * sin(angulo); y: 18 - 9.5 * cos(angulo); }
+    }
+    // Arrastrar arriba o a la derecha sube; la rueda también (Mayús: fino); doble clic al centro.
+    property <bool> fino;
+    zona := TouchArea {
+        mouse-cursor: self.pressed ? MouseCursor.grabbing : MouseCursor.ns-resize;
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down {
+                al-tocar = valor;
+                fino = e.modifiers.shift;
+            }
+        }
+        moved => {
+            if self.pressed {
+                cambio(Math.clamp(al-tocar + (self.pressed-y - self.mouse-y + self.mouse-x - self.pressed-x) / (fino ? 600px : 120px), -1, 1));
+            }
+        }
+        scroll-event(e) => {
+            if e.delta-y == 0 { return reject; }
+            cambio(Math.clamp(valor + (e.delta-y > 0 ? 1 : -1) * (e.modifiers.shift ? 0.01 : 0.05), -1, 1));
+            return accept;
+        }
+        double-clicked => { cambio(0); }
+    }
+}
+
+// Medidor vertical de un solo color, con el pico retenido como una línea (roja si satura).
+export component Medidor inherits Rectangle {
+    in property <float> nivel;
+    in property <float> pico;
+    width: 7px;
+    border-radius: 1px;
+    background: Tema.hondo;
+    border-width: 1px;
+    border-color: Tema.separador;
+    clip: true;
+    Rectangle {
+        y: parent.height * (1 - nivel);
+        height: parent.height * nivel;
+        background: Tema.medidor;
+    }
+    if pico > 0.001: Rectangle {
+        y: parent.height * (1 - pico);
+        height: 2px;
+        background: pico > Escala.pos-de-db(0) ? Tema.medidor-rojo : Tema.texto;
+    }
+}
+
+// Fader de consola: ranura honda, escala en dB y capuchón gris con estrías y raya blanca.
+// Arrastrar mueve (con Mayús, más fino); doble clic vuelve a 0 dB.
+export component Fader inherits Rectangle {
+    in property <float> valor;
+    in property <float> nivel;
+    in property <float> pico;
+    callback cambio(float);
+    property <float> al-tocar;
+    property <bool> fino;
+    property <length> riel: self.height - 20px;
+    width: 70px;
+    // Escala.
+    for marca in [6, 0, -6, -12, -24, -36, -60]: Text {
+        x: 0;
+        y: 10px + riel * (1 - Escala.pos-de-db(marca)) - 6px;
+        width: 18px;
+        height: 12px;
+        text: marca > 0 ? "+" + marca : marca;
+        font-family: Tema.fuente;
+        font-size: 9px;
+        color: marca == 0 ? Tema.texto : Tema.apagado;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+    }
+    for marca in [6, 0, -6, -12, -24, -36, -60]: Rectangle {
+        x: 21px;
+        y: 10px + riel * (1 - Escala.pos-de-db(marca));
+        width: 5px;
+        height: 1px;
+        background: marca == 0 ? Tema.tenue : Tema.borde;
+    }
+    // Ranura.
+    Rectangle {
+        x: 32px;
+        y: 10px;
+        width: 4px;
+        height: riel;
+        border-radius: 1px;
+        background: Tema.separador;
+        border-width: 1px;
+        border-color: #000000;
+    }
+    Medidor {
+        x: 57px;
+        y: 10px;
+        height: riel;
+        nivel: nivel;
+        pico: pico;
+    }
+    // Capuchón.
+    Rectangle {
+        x: 22px;
+        y: 10px + riel * (1 - valor) - 11px;
+        width: 24px;
+        height: 22px;
+        border-radius: Tema.r-chico;
+        background: zona.pressed ? @linear-gradient(180deg, #5a5f68 0%, #464a51 100%) : (zona.has-hover ? @linear-gradient(180deg, #535860 0%, #41454b 100%) : @linear-gradient(180deg, #4c5058 0%, #3a3d43 100%));
+        border-width: 1px;
+        border-color: zona.pressed ? Tema.seleccion-borde : #1a1c1f;
+        drop-shadow-blur: 3px;
+        drop-shadow-offset-y: 2px;
+        drop-shadow-color: #00000080;
+        // Estrías.
+        for k in [-6, -3, 3, 6]: Rectangle {
+            y: parent.height / 2 + k * 1px;
+            x: 4px;
+            width: parent.width - 8px;
+            height: 1px;
+            background: #00000040;
+        }
+        // Raya blanca al centro.
+        Rectangle {
+            x: 2px;
+            width: parent.width - 4px;
+            height: 2px;
+            background: #f2f3f5;
+        }
+    }
+    zona := TouchArea {
+        x: 16px;
+        width: 36px;
+        mouse-cursor: ns-resize;
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down {
+                al-tocar = valor;
+                fino = e.modifiers.shift;
+            }
+        }
+        moved => {
+            if self.pressed {
+                cambio(Math.clamp(al-tocar + (self.pressed-y - self.mouse-y) / (fino ? riel * 5 : riel), 0, 1));
+            }
+        }
+        double-clicked => { cambio(Escala.pos-de-db(0)); }
+    }
+}
+
+// Ranura de efecto: con un efecto, su nombre sobre un tinte del acento; vacía, «+ Efecto».
+export component Ranura inherits Rectangle {
+    in property <string> texto;
+    in property <bool> lleno;
+    callback clic();
+    height: 20px;
+    border-radius: Tema.r-chico;
+    background: lleno ? (zona.has-hover ? Tema.acento.with-alpha(0.38) : Tema.acento.with-alpha(0.22)) : (zona.has-hover ? Tema.elevado : Tema.hondo);
+    border-width: 1px;
+    border-color: lleno ? Tema.acento.with-alpha(0.5) : (zona.has-hover ? Tema.borde : Tema.borde-suave);
+    Text {
+        x: 6px;
+        width: parent.width - 10px;
+        text: texto;
+        font-family: Tema.fuente;
+        font-size: Tema.texto-chico;
+        color: lleno ? Tema.texto : (zona.has-hover ? Tema.texto : Tema.tenue);
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    zona := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { clic(); }
+    }
+}
+
+// Valor en una caja honda (dB, pico).
+export component Lectura inherits Rectangle {
+    in property <string> texto;
+    in property <color> tinta: Tema.texto;
+    callback clic();
+    height: 18px;
+    border-radius: Tema.r-chico;
+    background: Tema.hondo;
+    border-width: 1px;
+    border-color: Tema.separador;
+    Text {
+        text: texto;
+        font-family: Tema.fuente;
+        font-size: Tema.texto-chico;
+        color: root.tinta;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    TouchArea { clicked => { clic(); } }
+}

@@ -1,0 +1,269 @@
+// Afinación de voz nota por nota: la región de audio elegida se analiza y sus notas aparecen como
+// bloques sobre una rejilla de semitonos, con la curva del tono original (gris) y la corregida
+// (azul). Arrastrar una nota arriba o abajo la mueve (al semitono; con Mayús, libre); doble clic
+// la lleva al semitono exacto. «Enderezar» quita la deriva y el vibrato de las notas elegidas.
+// Cada cambio se aplica enseguida a la región (y se puede deshacer).
+import { Tema } from "tema.slint";
+import { NotaAfinacion } from "tipos.slint";
+
+component Bloque inherits Rectangle {
+    in property <NotaAfinacion> nota;
+    in property <float> px-seg;
+    in property <length> alto;
+    in property <int> tecla-alta;
+    callback elegir(int);
+    callback mover(float);
+    callback soltar();
+    callback al-semitono();
+    property <float> tono-al-tocar;
+    property <length> y-al-tocar;
+    property <bool> fino;
+    property <float> desvio: (nota.tono - Math.round(nota.tono)) * 100;
+    x: nota.inicio * px-seg * 1px;
+    y: (tecla-alta + 0.5 - nota.tono) * alto - alto / 2 + 2px;
+    width: Math.max(6px, nota.largo * px-seg * 1px - 1px);
+    height: alto - 4px;
+    border-radius: 5px;
+    background: nota.elegida ? Tema.acento.with-alpha(0.55) : Tema.acento.with-alpha(0.28);
+    border-width: 1px;
+    border-color: nota.elegida ? white : Tema.acento.with-alpha(0.8);
+    // Dónde estaba antes de corregirla.
+    if abs(nota.tono - nota.original) > 0.02: Rectangle {
+        y: (nota.tono - nota.original) * alto + 2px;
+        height: root.height;
+        border-radius: 5px;
+        border-width: 1px;
+        border-color: #ffffff38;
+        background: transparent;
+    }
+    if self.width > 46px: Text {
+        x: 6px;
+        text: nota.nombre + (abs(desvio) >= 1 ? (desvio > 0 ? " +" : " ") + Math.round(desvio) + "¢" : "");
+        font-size: 10px;
+        font-weight: 700;
+        color: white;
+        vertical-alignment: center;
+    }
+    zona := TouchArea {
+        mouse-cursor: self.pressed ? MouseCursor.grabbing : MouseCursor.grab;
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                tono-al-tocar = nota.tono;
+                y-al-tocar = root.y;
+                fino = e.modifiers.shift;
+                elegir(e.modifiers.shift || e.modifiers.control ? 1 : 0);
+            }
+            if e.kind == PointerEventKind.up {
+                soltar();
+            }
+        }
+        moved => {
+            if self.pressed {
+                // El bloque se mueve mientras se arrastra: se compensa su propio corrimiento.
+                mover(fino ? tono-al-tocar - (self.mouse-y - self.pressed-y + root.y - y-al-tocar) / alto
+                           : Math.round(tono-al-tocar - (self.mouse-y - self.pressed-y + root.y - y-al-tocar) / alto));
+            }
+        }
+        double-clicked => { al-semitono(); }
+    }
+}
+
+export component EditorAfinacion inherits Rectangle {
+    in property <[NotaAfinacion]> notas;
+    in property <string> curva-original;
+    in property <string> curva-nueva;
+    // Largo de la región (segundos) y teclas que se ven.
+    in property <float> largo;
+    in property <int> tecla-baja: 40;
+    in property <int> tecla-alta: 84;
+    in property <float> px-seg: 120;
+    in property <bool> activo;
+    in property <string> estado;
+    in property <float> enderezar;
+    in property <length> alto: 14px;
+    callback elegir(int, int);
+    callback mover(int, float);
+    callback soltar();
+    callback al-semitono(int);
+    callback corregir-todo();
+    callback cambiar-enderezar(float);
+    callback restablecer();
+    callback zoom(float);
+    property <int> filas: tecla-alta - tecla-baja + 1;
+    property <length> ancho-teclas: 46px;
+    property <length> ancho-contenido: Math.max(rejilla.width, largo * px-seg * 1px + 40px);
+    background: transparent;
+
+    if !activo: Text {
+        text: estado != "" ? estado : "Elige una región de audio con voz (clic derecho → «Afinar la voz») para corregir su afinación nota por nota";
+        font-size: Tema.texto-titulo;
+        color: Tema.tenue;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        wrap: word-wrap;
+    }
+
+    // Barra de herramientas.
+    if activo: Rectangle {
+        x: 0;
+        y: 0;
+        height: 34px;
+        HorizontalLayout {
+            padding-left: 8px;
+            padding-right: 8px;
+            spacing: 8px;
+            alignment: start;
+            Rectangle {
+                width: corregir-texto.preferred-width + 20px;
+                height: 24px;
+                y: 5px;
+                border-radius: Tema.r-chico;
+                background: zona-corregir.has-hover ? Tema.acento : Tema.superficie-acento;
+                corregir-texto := Text { text: "Corregir todo al semitono"; font-size: Tema.texto-normal; font-weight: 600; color: white; horizontal-alignment: center; vertical-alignment: center; }
+                zona-corregir := TouchArea { mouse-cursor: pointer; clicked => { corregir-todo(); } }
+            }
+            Text { text: "Enderezar"; font-size: Tema.texto-normal; color: Tema.texto; vertical-alignment: center; }
+            // Deslizador 0–100 %: deriva y vibrato de las notas elegidas (o de todas).
+            Rectangle {
+                width: 140px;
+                property <float> al-tocar;
+                Rectangle { y: (parent.height - 4px) / 2; height: 4px; border-radius: 2px; background: Tema.hondo; }
+                Rectangle { x: 0; y: (parent.height - 4px) / 2; width: parent.width * enderezar; height: 4px; border-radius: 2px; background: Tema.acento; }
+                Rectangle {
+                    x: parent.width * enderezar - 7px;
+                    y: (parent.height - 14px) / 2;
+                    width: 14px;
+                    height: 14px;
+                    border-radius: 7px;
+                    background: white;
+                }
+                TouchArea {
+                    mouse-cursor: ew-resize;
+                    pointer-event(e) => {
+                        if e.kind == PointerEventKind.down { cambiar-enderezar(Math.clamp(self.mouse-x / self.width, 0, 1)); }
+                        if e.kind == PointerEventKind.up { soltar(); }
+                    }
+                    moved => { if self.pressed { cambiar-enderezar(Math.clamp(self.mouse-x / self.width, 0, 1)); } }
+                }
+            }
+            Text { text: Math.round(enderezar * 100) + " %"; font-size: Tema.texto-normal; color: Tema.tenue; vertical-alignment: center; width: 40px; }
+            Rectangle {
+                width: restablecer-texto.preferred-width + 20px;
+                height: 24px;
+                y: 5px;
+                border-radius: Tema.r-chico;
+                background: zona-restablecer.has-hover ? Tema.superficie-elevada : Tema.hondo;
+                border-width: 1px;
+                border-color: Tema.separador;
+                restablecer-texto := Text { text: "Restablecer"; font-size: Tema.texto-normal; color: Tema.texto; horizontal-alignment: center; vertical-alignment: center; }
+                zona-restablecer := TouchArea { mouse-cursor: pointer; clicked => { restablecer(); } }
+            }
+            Text { text: estado; font-size: Tema.texto-chico; color: Tema.tenue; vertical-alignment: center; overflow: elide; }
+        }
+        Rectangle { y: parent.height - 1px; height: 1px; background: Tema.separador; }
+    }
+
+    // Nombres de las notas a la izquierda (siguen el desplazamiento vertical).
+    if activo: Rectangle {
+        x: 0;
+        y: 34px;
+        width: ancho-teclas;
+        height: parent.height - 34px;
+        clip: true;
+        Rectangle {
+            y: rejilla.content-y;
+            height: filas * alto;
+            for k in filas: Rectangle {
+                property <int> tecla: tecla-alta - k;
+                property <int> clase: Math.mod(tecla, 12);
+                y: k * alto;
+                height: alto;
+                background: clase == 1 || clase == 3 || clase == 6 || clase == 8 || clase == 10 ? #1a1c20 : #d9dde4;
+                border-width: 1px;
+                border-color: #00000040;
+                if clase == 0 || clase == 5 || clase == 7 || clase == 9 || clase == 2 || clase == 4 || clase == 11: Text {
+                    x: 4px;
+                    text: ["Do", "", "Re", "", "Mi", "Fa", "", "Sol", "", "La", "", "Si"][clase] + (Math.floor(tecla / 12) - 1);
+                    font-size: 9px;
+                    font-weight: clase == 0 ? 800 : 500;
+                    color: #303540;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+
+    rejilla := Flickable {
+        // Sin arrastrar para desplazar: el arrastre es de los bloques (la rueda desplaza).
+        interactive: false;
+        x: ancho-teclas;
+        y: 34px;
+        width: parent.width - ancho-teclas;
+        height: parent.height - 34px;
+        visible: activo;
+        content-width: ancho-contenido;
+        content-height: filas * alto;
+        // Al abrir, el centro de las notas en el medio de la vista.
+        init => { self.content-y = - Math.max(0px, (filas * alto - self.height) / 2); }
+        for k in filas: Rectangle {
+            property <int> clase: Math.mod(tecla-alta - k, 12);
+            y: k * alto;
+            height: alto;
+            width: ancho-contenido;
+            background: clase == 1 || clase == 3 || clase == 6 || clase == 8 || clase == 10 ? #00000030 : #ffffff04;
+            Rectangle { y: parent.height - 1px; height: 1px; background: clase == 0 ? #ffffff22 : #ffffff08; }
+        }
+        // Un segundo cada línea.
+        for s in Math.ceil(ancho-contenido / 1px / px-seg): Rectangle {
+            x: s * px-seg * 1px;
+            width: 1px;
+            height: filas * alto;
+            background: #ffffff10;
+        }
+        TouchArea {
+            width: ancho-contenido;
+            height: filas * alto;
+            clicked => { elegir(-1, 0); }
+            scroll-event(e) => {
+                if e.modifiers.control || e.modifiers.shift {
+                    zoom(e.delta-y > 0 ? px-seg * 1.25 : px-seg / 1.25);
+                    return accept;
+                }
+                return reject;
+            }
+        }
+        // Curva original (gris) y corregida (azul), en píxeles del contenido.
+        Path {
+            x: 0;
+            y: 0;
+            width: ancho-contenido;
+            height: filas * alto;
+            viewbox-width: self.width / 1px;
+            viewbox-height: self.height / 1px;
+            stroke: #ffffff55;
+            stroke-width: 1.2px;
+            commands: curva-original;
+        }
+        for n[i] in notas: Bloque {
+            nota: n;
+            px-seg: px-seg;
+            alto: alto;
+            tecla-alta: tecla-alta;
+            elegir(m) => { root.elegir(i, m); }
+            mover(t) => { root.mover(i, t); }
+            soltar => { root.soltar(); }
+            al-semitono => { root.al-semitono(i); }
+        }
+        Path {
+            x: 0;
+            y: 0;
+            width: ancho-contenido;
+            height: filas * alto;
+            viewbox-width: self.width / 1px;
+            viewbox-height: self.height / 1px;
+            stroke: #8fb0ff;
+            stroke-width: 1.6px;
+            commands: curva-nueva;
+        }
+    }
+}

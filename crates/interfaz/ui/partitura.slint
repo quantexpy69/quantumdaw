@@ -1,0 +1,124 @@
+// Partitura de la región MIDI elegida: pentagrama doble (sol y fa) con las notas, sus sostenidos,
+// plicas, líneas adicionales y barras de compás. Doble clic sobre el pentagrama escribe una nota
+// (del largo de la rejilla) en esa altura y tiempo; clic en una nota la elige; doble clic, la borra.
+// Las claves usan la fuente musical Bravura (SIL Open Font License).
+import "../../../assets/fuentes/Bravura.otf";
+import { Tema } from "tema.slint";
+import { Simbolo, Linea } from "tipos.slint";
+
+export global Pentagrama {
+    // Deben coincidir con `midi.rs`.
+    out property <length> linea: 9px;
+    out property <length> sol-arriba: 46px;
+    out property <length> fa-arriba: 46px + 11 * 9px;
+    out property <length> margen: 86px;
+}
+
+export component Partitura inherits Rectangle {
+    in property <[Simbolo]> simbolos;
+    in property <[Linea]> lineas;
+    in property <float> ancho;
+    in property <bool> activo;
+    in property <string> nombre;
+    callback escribir(float, float);
+    callback elegir(int, int);
+    callback borrar(int);
+    background: transparent;
+
+    if !activo: Text {
+        text: "Elige una región MIDI para ver su partitura (o crea una con doble clic en una pista de instrumento)";
+        font-size: Tema.texto-titulo;
+        color: Tema.tenue;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        wrap: word-wrap;
+    }
+
+    if activo: Flickable {
+        // Sin arrastrar para desplazar: la rueda desplaza.
+        interactive: false;
+        content-width: Math.max(self.width, ancho * 1px);
+        content-height: Math.max(self.height, Pentagrama.fa-arriba + 6 * Pentagrama.linea);
+        // Papel: un tono claro, como una hoja (arriba a la izquierda, no centrado).
+        Rectangle {
+            x: 0;
+            y: 0;
+            width: Math.max(parent.width, ancho * 1px);
+            height: Pentagrama.fa-arriba + 7 * Pentagrama.linea;
+            background: #eceae4;
+            border-radius: Tema.r-medio;
+            // Líneas de los dos pentagramas.
+            for k in 5: Rectangle { y: Pentagrama.sol-arriba + k * Pentagrama.linea; height: 1px; background: #3a3a3a; }
+            for k in 5: Rectangle { y: Pentagrama.fa-arriba + k * Pentagrama.linea; height: 1px; background: #3a3a3a; }
+            // Llave y línea que unen los pentagramas.
+            Rectangle { x: 14px; y: Pentagrama.sol-arriba; width: 2px; height: Pentagrama.fa-arriba + 4 * Pentagrama.linea - Pentagrama.sol-arriba; background: #3a3a3a; }
+            // Claves (Bravura: sol U+E050, fa U+E062).
+            Text {
+                x: 22px;
+                y: Pentagrama.sol-arriba + 3 * Pentagrama.linea - 4 * Pentagrama.linea * 1.5;
+                text: "\u{E050}";
+                font-family: "Bravura";
+                font-size: 4 * Pentagrama.linea;
+                color: #1e1e1e;
+            }
+            Text {
+                x: 22px;
+                y: Pentagrama.fa-arriba + Pentagrama.linea - 4 * Pentagrama.linea * 1.5;
+                text: "\u{E062}";
+                font-family: "Bravura";
+                font-size: 4 * Pentagrama.linea;
+                color: #1e1e1e;
+            }
+            // Plicas, líneas adicionales y barras.
+            for l in lineas: Rectangle {
+                x: l.x * 1px;
+                y: l.y * 1px;
+                width: l.ancho * 1px;
+                height: l.alto * 1px;
+                background: #2a2a2a;
+            }
+            // Escribir: doble clic en el pentagrama.
+            TouchArea {
+                double-clicked => { escribir(self.mouse-x / 1px, self.mouse-y / 1px); }
+                clicked => { elegir(-1, 0); }
+            }
+            for s in simbolos: Rectangle {
+                x: s.x * 1px;
+                y: s.y * 1px - 4.5px;
+                width: s.tipo == 2 ? 10px : 11px;
+                height: 9px;
+                // Cabeza negra o blanca (con borde).
+                if s.tipo == 0 || s.tipo == 1: Rectangle {
+                    border-radius: 4.5px;
+                    background: s.tipo == 0 ? (s.elegida ? Tema.acento : #1e1e1e) : transparent;
+                    border-width: s.tipo == 1 ? 2px : 0px;
+                    border-color: s.elegida ? Tema.acento : #1e1e1e;
+                }
+                if s.tipo == 2: Text {
+                    y: -6px;
+                    text: "♯";
+                    font-size: 15px;
+                    color: s.elegida ? Tema.acento : #1e1e1e;
+                }
+                // Corchete: un trazo en diagonal desde la punta de la plica.
+                if s.tipo == 3 || s.tipo == 4: Path {
+                    width: 10px;
+                    height: 14px;
+                    y: s.tipo == 3 ? 4.5px : -4.5px;
+                    viewbox-width: 10;
+                    viewbox-height: 14;
+                    stroke: #1e1e1e;
+                    stroke-width: 2px;
+                    commands: s.tipo == 3 ? "M 0 0 Q 8 4 7 12" : "M 0 14 Q 8 10 7 2";
+                }
+                if s.tipo <= 1: TouchArea {
+                    mouse-cursor: pointer;
+                    pointer-event(e) => {
+                        if e.kind == PointerEventKind.down && e.button == PointerEventButton.left { elegir(s.indice, e.modifiers.shift ? 1 : 0); }
+                    }
+                    double-clicked => { borrar(s.indice); }
+                }
+            }
+        }
+    }
+}

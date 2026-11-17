@@ -1,0 +1,208 @@
+// Barra de menús de QUANTUM: Archivo, Editar, Ver, Transporte y Ayuda.
+import { Tema } from "tema.slint";
+
+// Una entrada de menú: texto, atajo, identificador de la acción, si va marcada (✓) y si lleva una
+// línea separadora antes.
+export struct ItemMenu {
+    texto: string,
+    atajo: string,
+    id: string,
+    marcado: bool,
+    separado: bool,
+    activo: bool,
+}
+
+component MenuDesplegable inherits Rectangle {
+    in property <string> titulo;
+    in property <[ItemMenu]> items;
+    callback elegir(string);
+    width: etiqueta.preferred-width + 20px;
+    height: 26px;
+    border-radius: Tema.r-chico;
+    background: zona.has-hover ? Tema.elevado : transparent;
+    etiqueta := Text {
+        text: titulo;
+        font-size: Tema.texto-normal;
+        color: Tema.texto;
+    }
+    zona := TouchArea {
+        clicked => { lista.show(); }
+    }
+    lista := PopupWindow {
+        x: 0;
+        y: root.height + 2px;
+        width: 260px;
+        Rectangle {
+            background: Tema.emergente;
+            border-radius: Tema.r-medio;
+            border-width: 1px;
+            border-color: Tema.borde;
+            drop-shadow-blur: 16px;
+            drop-shadow-offset-y: 6px;
+            drop-shadow-color: #000000a0;
+            VerticalLayout {
+                padding: 5px;
+                spacing: 0px;
+                for it in items: VerticalLayout {
+                    if it.separado: Rectangle {
+                        height: 9px;
+                        Rectangle { height: 1px; background: Tema.borde-suave; }
+                    }
+                    Rectangle {
+                        height: 28px;
+                        border-radius: Tema.r-chico;
+                        background: zona-item.has-hover && it.activo ? Tema.superficie-acento : transparent;
+                        HorizontalLayout {
+                            padding-left: 8px;
+                            padding-right: 10px;
+                            spacing: 8px;
+                            Text {
+                                width: 14px;
+                                text: it.marcado ? "✓" : "";
+                                font-size: Tema.texto-normal;
+                                color: zona-item.has-hover ? white : Tema.acento.brighter(0.3);
+                                vertical-alignment: center;
+                            }
+                            Text {
+                                text: it.texto;
+                                font-size: Tema.texto-normal;
+                                color: !it.activo ? Tema.apagado : (zona-item.has-hover ? white : Tema.texto);
+                                vertical-alignment: center;
+                                horizontal-stretch: 1;
+                            }
+                            Text {
+                                text: it.atajo;
+                                font-size: Tema.texto-chico;
+                                color: zona-item.has-hover && it.activo ? #ffffffcc : Tema.apagado;
+                                vertical-alignment: center;
+                            }
+                        }
+                        zona-item := TouchArea {
+                            enabled: it.activo;
+                            clicked => { elegir(it.id); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component BarraMenu inherits Rectangle {
+    // Estado que muestran las marcas de Ver y Transporte.
+    in property <bool> ver-inspector;
+    in property <bool> ver-panel;
+    in property <bool> ver-biblioteca;
+    in property <bool> ver-marca;
+    in property <int> vista;
+    in property <bool> loop;
+    in property <bool> metronomo;
+    in property <bool> sonando;
+    in property <bool> hay-region;
+    in property <bool> hay-pista;
+    in property <bool> hay-region-copiada;
+    in property <bool> hay-cadena-copiada;
+    in property <bool> puede-deshacer;
+    in property <bool> puede-rehacer;
+    in property <bool> grabando;
+    callback accion(string);
+    height: 30px;
+
+    HorizontalLayout {
+        padding-left: 10px;
+        spacing: 2px;
+        alignment: start;
+        MenuDesplegable {
+            y: 2px;
+            titulo: "Archivo";
+            items: [
+                { texto: "Nueva canción", atajo: "Ctrl+N", id: "nueva", activo: true },
+                { texto: "Abrir canción…", atajo: "Ctrl+O", id: "abrir", activo: true },
+                { texto: "Importar proyecto anterior…", atajo: "", id: "importar-anterior", activo: true },
+                { texto: "Importar todos los de una carpeta…", atajo: "", id: "importar-carpeta", activo: true },
+                { texto: "Guardar", atajo: "Ctrl+S", id: "guardar", separado: true, activo: true },
+                { texto: "Guardar como…", atajo: "Ctrl+Mayús+S", id: "guardar-como", activo: true },
+                { texto: "Importar audio…", atajo: "Ctrl+I", id: "importar", separado: true, activo: true },
+                { texto: "Importar MIDI…", atajo: "Ctrl+Mayús+I", id: "importar-midi", activo: true },
+                { texto: "Exportar MIDI…", atajo: "", id: "exportar-midi", activo: true },
+                { texto: "Exportar mezcla…", atajo: "Ctrl+Mayús+E", id: "exportar", activo: true },
+                { texto: "Exportar para Reaper (.rpp)", atajo: "", id: "exportar-reaper", activo: true },
+                { texto: "Exportar para Ardour (sesión)", atajo: "", id: "exportar-ardour", separado: true, activo: true },
+                { texto: "Pantalla de bienvenida", atajo: "Ctrl+Mayús+H", id: "bienvenida", separado: true, activo: true },
+                { texto: "Salir", atajo: "Ctrl+Q", id: "salir", separado: true, activo: true },
+            ];
+            elegir(id) => { accion(id); }
+        }
+        MenuDesplegable {
+            y: 2px;
+            titulo: "Editar";
+            items: [
+                { texto: "Deshacer", atajo: "Ctrl+Z", id: "deshacer", activo: puede-deshacer },
+                { texto: "Rehacer", atajo: "Ctrl+Mayús+Z", id: "rehacer", activo: puede-rehacer },
+                { texto: "Cortar región", atajo: "Ctrl+X", id: "cortar", separado: true, activo: hay-region },
+                { texto: "Copiar región", atajo: "Ctrl+C", id: "copiar", activo: hay-region },
+                { texto: "Pegar región en el cursor", atajo: "Ctrl+V", id: "pegar", activo: hay-region-copiada && hay-pista },
+                { texto: "Dividir región en el cursor", atajo: "Ctrl+E", id: "dividir", separado: true, activo: hay-region },
+                { texto: "Duplicar región", atajo: "Ctrl+D", id: "duplicar", activo: hay-region },
+                { texto: "Eliminar región", atajo: "Supr", id: "borrar-region", activo: hay-region },
+                { texto: "Copiar cadena de efectos", atajo: "", id: "copiar-cadena", separado: true, activo: true },
+                { texto: "Pegar cadena de efectos", atajo: "", id: "pegar-cadena", activo: hay-cadena-copiada },
+                { texto: "Eliminar pista", atajo: "", id: "borrar-pista", separado: true, activo: hay-pista },
+            ];
+            elegir(id) => { accion(id); }
+        }
+        MenuDesplegable {
+            y: 2px;
+            titulo: "Pista";
+            items: [
+                { texto: "Nueva pista de audio", atajo: "Ctrl+T", id: "nueva-audio", activo: true },
+                { texto: "Nueva pista de instrumento", atajo: "Ctrl+Mayús+T", id: "nueva-instrumento", activo: true },
+                { texto: "Nueva pista de video…", atajo: "", id: "nueva-video", activo: true },
+                { texto: "Nueva región MIDI en el cursor", atajo: "", id: "region-midi", activo: hay-pista },
+                { texto: "Elegir todas las pistas", atajo: "Ctrl+A", id: "elegir-todas", separado: true, activo: true },
+                { texto: "Agrandar pistas elegidas", atajo: "Ctrl+rueda", id: "agrandar", activo: hay-pista },
+                { texto: "Achicar pistas elegidas", atajo: "Ctrl+rueda", id: "achicar", activo: hay-pista },
+                { texto: "Eliminar pista", atajo: "", id: "borrar-pista", separado: true, activo: hay-pista },
+            ];
+            elegir(id) => { accion(id); }
+        }
+        MenuDesplegable {
+            y: 2px;
+            titulo: "Ver";
+            items: [
+                { texto: "Arreglo", atajo: "", id: "vista-arreglo", marcado: vista == 0, activo: true },
+                { texto: "Mixer a pantalla completa", atajo: "", id: "vista-mixer", marcado: vista == 1, activo: true },
+                { texto: "Inspector", atajo: "I", id: "ver-inspector", marcado: ver-inspector, separado: true, activo: true },
+                { texto: "Panel inferior", atajo: "D / X", id: "ver-panel", marcado: ver-panel, activo: true },
+                { texto: "Biblioteca", atajo: "B", id: "ver-biblioteca", marcado: ver-biblioteca, activo: true },
+                { texto: "Logo de fondo", atajo: "", id: "ver-marca", marcado: ver-marca, activo: true },
+                { texto: "Acercar", atajo: "Ctrl++", id: "zoom-mas", separado: true, activo: true },
+                { texto: "Alejar", atajo: "Ctrl+−", id: "zoom-menos", activo: true },
+            ];
+            elegir(id) => { accion(id); }
+        }
+        MenuDesplegable {
+            y: 2px;
+            titulo: "Transporte";
+            items: [
+                { texto: sonando ? "Pausa" : "Reproducir", atajo: "Espacio", id: "reproducir", activo: true },
+                { texto: "Detener", atajo: "", id: "detener", activo: true },
+                { texto: grabando ? "Terminar de grabar" : "Grabar", atajo: "Ctrl+R", id: "grabar", activo: true },
+                { texto: "Ir al inicio", atajo: "Inicio", id: "inicio", separado: true, activo: true },
+                { texto: "Ir al final", atajo: "Fin", id: "final", activo: true },
+                { texto: "Loop", atajo: "L", id: "loop", marcado: loop, separado: true, activo: true },
+                { texto: "Metrónomo", atajo: "K", id: "metronomo", marcado: metronomo, activo: true },
+            ];
+            elegir(id) => { accion(id); }
+        }
+        MenuDesplegable {
+            y: 2px;
+            titulo: "Ayuda";
+            items: [
+                { texto: "Atajos de teclado", atajo: "F1", id: "atajos", activo: true },
+                { texto: "Acerca de QUANTUM", atajo: "", id: "acerca", separado: true, activo: true },
+            ];
+            elegir(id) => { accion(id); }
+        }
+    }
+}

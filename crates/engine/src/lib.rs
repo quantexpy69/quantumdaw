@@ -6,6 +6,7 @@ pub mod loudness;
 pub mod lv2;
 pub mod pro;
 mod dsp;
+pub mod afinacion;
 pub mod antipop;
 pub mod dereverb;
 pub mod eq_pro;
@@ -19,6 +20,7 @@ mod sampler;
 mod synth;
 pub mod keys;
 mod dspreset;
+pub mod vst2;
 pub mod vst3;
 mod tempo;
 
@@ -485,6 +487,9 @@ pub struct Engine {
     pub sistema: &'static str,
     /// Frames del último bloque que pidió la salida (el sistema puede forzar bloques más grandes).
     pub bloque: AtomicU32,
+    /// Carga del procesamiento (0 a 1): tiempo que tardó el último bloque sobre el tiempo que dura,
+    /// suavizado. Por encima de 1 el audio se corta.
+    pub carga: AtomicF32,
     pub in_channels: usize,
     pub input_error: Option<String>,
     /// Grabación: el hilo de audio copia la entrada a `rec_rx` (y el MIDI a `midi_rec_rx`) desde `rec_start`.
@@ -759,6 +764,7 @@ impl Engine {
             sample_rate: config.sample_rate,
             sistema,
             bloque: AtomicU32::new(0),
+            carga: AtomicF32::new(0.0),
             in_channels: in_ch,
             input_error,
             recording: false.into(),
@@ -1089,6 +1095,7 @@ fn callback(e: Arc<Engine>, ch: usize, mut r: Rings) -> impl FnMut(&mut [f32], &
     let mut midi = [[0u8; 3]; 128];
     let (mut was_recording, mut primed) = (false, false);
     move |data, info: &cpal::OutputCallbackInfo| {
+        let inicio = std::time::Instant::now();
         // Desde este bloque hasta que suena en la salida.
         let t = info.timestamp();
         e.latencia_salida.store((t.playback.duration_since(t.callback).as_secs_f64() * e.sample_rate as f64) as u64, Relaxed);
@@ -1176,6 +1183,13 @@ fn callback(e: Arc<Engine>, ch: usize, mut r: Rings) -> impl FnMut(&mut [f32], &
                 f.iter_mut().enumerate().for_each(|(i, v)| *v = s.get(i).copied().unwrap_or(0.0));
             }
             done += n;
+        }
+        // Carga: tiempo de proceso sobre la duración del bloque; sube rápido y baja despacio.
+        let dura = frames as f32 / e.sample_rate.max(1) as f32;
+        if dura > 0.0 {
+            let ahora = inicio.elapsed().as_secs_f32() / dura;
+            let antes = e.carga.get();
+            e.carga.set(if ahora > antes { ahora } else { antes + (ahora - antes) * 0.05 });
         }
     }
 }
