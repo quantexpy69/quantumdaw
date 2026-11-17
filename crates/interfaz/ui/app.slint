@@ -178,6 +178,15 @@ export component Ventana inherits Window {
     // La pista elegida suena con un instrumento de plugin que tiene ventana.
     in property <bool> hay-instrumento-plugin;
     callback buscar-efecto(string);
+    // Entrada de la pista elegida: opciones (según la interfaz y los teclados conectados), la actual,
+    // el título y un resumen de lo que hay conectado.
+    in property <[string]> opciones-entrada;
+    in property <int> entrada-actual: -1;
+    in property <string> titulo-entrada;
+    in property <string> info-entradas;
+    callback fijar-entrada(int);
+    callback mostrar-menu-entrada();
+    mostrar-menu-entrada => { menu-entrada.show(); }
     // Panel lateral de efectos: el elegido y su vista previa.
     in property <int> efecto-elegido: -1;
     in property <Dispositivo> vista-efecto;
@@ -381,6 +390,46 @@ export component Ventana inherits Window {
         source: Iconos.marca;
         colorize: white;
         opacity: 0.025;
+    }
+
+    menu-entrada := PopupWindow {
+        x: (root.width - 300px) / 2;
+        y: 120px;
+        width: 300px;
+        close-policy: close-on-click-outside;
+        Rectangle {
+            background: Tema.emergente;
+            border-radius: Tema.r-grande;
+            border-width: 1px;
+            border-color: Tema.borde;
+            drop-shadow-blur: 18px;
+            drop-shadow-offset-y: 6px;
+            drop-shadow-color: #000000a0;
+            VerticalLayout {
+                padding: 10px;
+                spacing: 4px;
+                Text { text: titulo-entrada; font-size: Tema.texto-titulo; font-weight: 700; color: Tema.texto; overflow: elide; }
+                Text { text: info-entradas; font-size: Tema.texto-chico; color: Tema.tenue; wrap: word-wrap; }
+                Rectangle { height: 4px; }
+                for o[k] in opciones-entrada: Rectangle {
+                    height: 28px;
+                    border-radius: Tema.r-chico;
+                    background: zona-op.has-hover ? Tema.superficie-acento : (k == entrada-actual ? Tema.seleccion : transparent);
+                    border-width: k == entrada-actual ? 1px : 0px;
+                    border-color: Tema.seleccion-borde;
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 10px;
+                        Text { text: o; font-size: Tema.texto-normal; color: zona-op.has-hover ? white : Tema.texto; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                        if k == entrada-actual: Text { text: "✓"; font-size: Tema.texto-normal; color: Tema.acento; vertical-alignment: center; }
+                    }
+                    zona-op := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { fijar-entrada(k); menu-entrada.close(); teclas.focus(); }
+                    }
+                }
+            }
+        }
     }
 
     selector := SelectorEfectos {

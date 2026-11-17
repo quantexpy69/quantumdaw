@@ -254,12 +254,11 @@ impl Estado {
                 let kind = match t.tipo {
                     TipoPista::Instrumento => TrackKind::Midi,
                     TipoPista::Video => TrackKind::Video,
-                    TipoPista::Audio => t
-                        .original
-                        .as_ref()
-                        .map(|o| o.kind)
-                        .filter(|k| *k == TrackKind::AudioMono)
-                        .unwrap_or(TrackKind::AudioStereo),
+                    // Mono o estéreo según su entrada.
+                    TipoPista::Audio => match t.entrada {
+                        crate::entradas::EntradaAudio::Mono(_) => TrackKind::AudioMono,
+                        _ => TrackKind::AudioStereo,
+                    },
                 };
                 let mut ts = t
                     .original
@@ -271,6 +270,10 @@ impl Estado {
                 ts.mute = t.params.mute.load(Relaxed);
                 ts.solo = t.params.solo.load(Relaxed);
                 ts.monitor = t.params.monitor.load(Relaxed);
+                if t.tipo == TipoPista::Audio {
+                    ts.input = t.entrada.a_proyecto().0;
+                }
+                ts.teclado = t.teclado.clone().unwrap_or_default();
                 ts.height = t.alto;
                 ts.vol_auto = t.vol_auto.iter().map(|&(f, v)| (s(f), v)).collect();
                 ts.pan_auto = t.pan_auto.iter().map(|&(f, v)| (s(f), v)).collect();
@@ -459,6 +462,9 @@ impl Estado {
             pista.params.mute.store(ts.mute, Relaxed);
             pista.params.solo.store(ts.solo, Relaxed);
             pista.params.monitor.store(ts.monitor, Relaxed);
+            // Entrada de la interfaz (mono o par estéreo) y teclado MIDI de la pista.
+            pista.entrada = crate::entradas::EntradaAudio::de_proyecto(ts.input, ts.kind != TrackKind::AudioMono);
+            pista.teclado = (!ts.teclado.is_empty()).then(|| ts.teclado.clone());
             pista.alto = if ts.height > 0.0 {
                 ts.height.clamp(crate::ALTO_MIN, crate::ALTO_MAX)
             } else {

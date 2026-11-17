@@ -3127,6 +3127,7 @@ dependencies = [
  "chrono",
  "engine",
  "image",
+ "midir",
  "project",
  "rfd",
  "serde",

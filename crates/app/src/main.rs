@@ -2056,6 +2056,7 @@ impl App {
                 sampler: if congelada { None } else { t.sampler.clone() },
                 plugin: if congelada { None } else { t.plugin.clone() },
                 input: (audio_in && l < ich).then_some((l, r)),
+                midi_puerto: None,
                 vol_auto: t.vol_auto.clone(),
                 gain_auto: t.gain_auto.iter().map(|&(f, v)| (f, ganancia_db(v))).collect(),
                 pan_auto: t.pan_auto.clone(),

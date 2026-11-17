@@ -85,7 +85,7 @@ impl Estado {
             );
         }
         self.vaciar_colas();
-        (self.rec_audio, self.rec_midi) = (vec![], vec![]);
+        (self.rec_audio, self.rec_midi, self.rec_midi_origen) = (vec![], vec![], vec![]);
         (self.rec_picos, self.rec_contados, self.rec_vista) = (vec![], 0, vec![]);
         self.motor.looping.store(false, Relaxed);
         self.motor.recording.store(true, Relaxed);
@@ -150,9 +150,10 @@ impl Estado {
                 self.rec_audio.push(s);
             }
         }
-        if let Ok(mut rx) = self.motor.midi_rec_rx.lock() {
+        if let (Ok(mut rx), Ok(mut origen)) = (self.motor.midi_rec_rx.lock(), self.motor.midi_rec_origen_rx.lock()) {
             while let Ok(e) = rx.pop() {
                 self.rec_midi.push(e);
+                self.rec_midi_origen.push(origen.pop().unwrap_or(255));
             }
         }
     }
@@ -204,17 +205,23 @@ impl Estado {
         let ich = self.motor.in_channels.max(1);
         let mut audio = std::mem::take(&mut self.rec_audio);
         let mut midi = std::mem::take(&mut self.rec_midi);
+        let origen = std::mem::take(&mut self.rec_midi_origen);
         // Lo grabado llega tarde (lo que tarda el sonido en salir y volver): se corre hacia atrás.
         let sobra = lat.saturating_sub(inicio) as usize;
         audio.drain(..(sobra * ich).min(audio.len()));
         midi.iter_mut()
             .for_each(|m| m.0 = m.0.saturating_sub(lat_midi));
         let ini_a = inicio.saturating_sub(lat);
-        let notas = notas_de(
-            &midi,
-            inicio.saturating_sub(lat_midi),
-            fin.saturating_sub(lat_midi),
-        );
+        // Las notas de cada pista: solo las de su teclado (las de QUANTUM, de todas).
+        let notas_para = |puerto: Option<u8>| {
+            let suyos: Vec<(u64, MidiEvent)> = midi
+                .iter()
+                .zip(origen.iter().chain(std::iter::repeat(&255)))
+                .filter(|(_, o)| **o == 255 || puerto.is_none_or(|p| p == **o))
+                .map(|(e, _)| *e)
+                .collect();
+            notas_de(&suyos, inicio.saturating_sub(lat_midi), fin.saturating_sub(lat_midi))
+        };
         let sr = self.motor.sample_rate;
         let marca = chrono::Local::now().format("%H%M%S").to_string();
         let (mut tomas, mut avisos) = (0, Vec::new());
@@ -224,6 +231,7 @@ impl Estado {
             }
             match self.pistas[i].tipo {
                 TipoPista::Instrumento => {
+                    let notas = notas_para(self.puerto_de(&self.pistas[i].teclado));
                     if notas.is_empty() {
                         continue;
                     }
@@ -259,8 +267,11 @@ impl Estado {
                 }
                 TipoPista::Audio => {
                     let g = self.pistas[i].params.in_gain.get();
-                    // Entradas 1 y 2 (o la única, en los dos lados).
-                    let (l, r) = if ich >= 2 { (0, 1) } else { (0, 0) };
+                    // Los canales de la entrada de la pista (1+2, 3, …).
+                    let Some((l, r)) = self.pistas[i].entrada.canales(ich) else {
+                        avisos.push(format!("«{}» no tiene entrada elegida", self.pistas[i].nombre));
+                        continue;
+                    };
                     let frames: Vec<[f32; 2]> = audio
                         .chunks_exact(ich)
                         .map(|c| [c[l] * g, c[r] * g])

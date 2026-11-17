@@ -193,8 +193,11 @@ pub struct TrackState {
     pub solo: bool,
     pub clips: Vec<ClipState>,
     pub fx: Vec<FxState>,
-    /// Primer canal de la interfaz usado como entrada.
+    /// Primer canal de la interfaz usado como entrada (`u16::MAX`: ninguna).
     pub input: u16,
+    /// Teclado MIDI que toca la pista de instrumento (nombre del puerto); vacío: todos.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub teclado: String,
     pub in_gain_db: f32,
     pub monitor: bool,
     /// Automatización en (segundos, valor): volumen como posición de fader 0..1, panorama -1..1.

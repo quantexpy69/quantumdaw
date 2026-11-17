@@ -12,6 +12,7 @@ mod clasicos;
 mod demo;
 mod dialogo;
 mod efectos;
+mod entradas;
 mod grabacion;
 mod historial;
 mod informe;
@@ -144,6 +145,10 @@ struct Pista {
     pan_auto: Vec<(u64, f32)>,
     auto_visible: bool,
     auto_param: u8,
+    /// Entrada de la interfaz que graba y escucha (pistas de audio) y teclado MIDI que la toca
+    /// (pistas de instrumento; `None`: todos).
+    entrada: entradas::EntradaAudio,
+    teclado: Option<String>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -179,11 +184,13 @@ impl Pista {
             pan_auto: vec![],
             auto_visible: false,
             auto_param: 0,
+            entrada: entradas::EntradaAudio::Estereo(0),
+            teclado: None,
         }
     }
 }
 
-fn nodo(p: &Pista, entrada: Option<(usize, usize)>) -> Node {
+fn nodo(p: &Pista, canales_entrada: usize, puerto: Option<u8>) -> Node {
     Node {
         params: p.params.clone(),
         clips: p.clips.clone(),
@@ -202,10 +209,11 @@ fn nodo(p: &Pista, entrada: Option<(usize, usize)>) -> Node {
         plugin: p.plugin.clone(),
         // Las pistas de audio escuchan la entrada de la interfaz (monitoreo y grabación).
         input: if p.tipo == TipoPista::Audio {
-            entrada
+            p.entrada.canales(canales_entrada)
         } else {
             None
         },
+        midi_puerto: if p.tipo == TipoPista::Instrumento { puerto } else { None },
         vol_auto: p.vol_auto.clone(),
         pan_auto: p.pan_auto.clone(),
         gain_auto: vec![],
@@ -331,6 +339,12 @@ struct Estado {
     /// Vista de la toma mientras se graba: picos (mín, máx) cada 256 cuadros, cuántos cuadros ya
     /// se contaron y la región provisoria de cada pista armada (pista, fila en su modelo).
     rec_picos: Vec<(f32, f32)>,
+    /// De qué teclado vino cada evento de `rec_midi` (255: de QUANTUM).
+    rec_midi_origen: Vec<u8>,
+    /// Teclados MIDI conectados (sus puertos, en el orden que usa el motor) y cuándo se revisó.
+    midi_conexiones: engine::MidiConnections,
+    midi_teclados: Vec<String>,
+    midi_revisado: Instant,
     rec_contados: usize,
     rec_vista: Vec<(usize, usize)>,
     /// Cambios en vivo (arrastres): el grafo de audio y las ondas tocadas se rehacen una vez por
@@ -544,6 +558,8 @@ impl Estado {
                 .map(|f| SharedString::from(f.nombre()))
                 .collect::<Vec<_>>(),
         ));
+        c.entrada = self.etiqueta_entrada(k).into();
+        c.entrada_corta = self.etiqueta_entrada(k).replace("Entradas ", "Ent ").replace("Entrada ", "Ent ").replace("Sin entrada", "Sin ent.").replace("Todos los teclados", "Todos").into();
         c.tipo = match p.tipo {
             TipoPista::Audio => 0,
             TipoPista::Instrumento => 1,
@@ -940,18 +956,14 @@ impl Estado {
     }
 
     fn reconstruir_grafo(&self) {
-        let entrada = match self.motor.in_channels {
-            0 => None,
-            1 => Some((0, 0)),
-            _ => Some((0, 1)),
-        };
+        let ich = self.motor.in_channels;
         for p in &self.pistas {
             p.params
                 .auto_read
                 .store(!p.vol_auto.is_empty() || !p.pan_auto.is_empty(), Relaxed);
         }
         self.motor.graph.store(Arc::new(
-            self.pistas.iter().map(|p| nodo(p, entrada)).collect(),
+            self.pistas.iter().map(|p| nodo(p, ich, self.puerto_de(&p.teclado))).collect(),
         ));
         self.motor.master_fx.store(Arc::new(self.master_fx.clone()));
     }
@@ -1574,6 +1586,10 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
         rec_audio: vec![],
         rec_midi: vec![],
         rec_picos: vec![],
+        rec_midi_origen: vec![],
+        midi_conexiones: vec![],
+        midi_teclados: vec![],
+        midi_revisado: Instant::now(),
         rec_contados: 0,
         rec_vista: vec![],
         grafo_pendiente: false,
@@ -1581,7 +1597,9 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
         roll_modelo: Rc::new(VecModel::default()),
     }));
     // Teclados y controladores MIDI: tocan las pistas de instrumento armadas o en monitoreo.
-    let _midi = engine::connect_midi("", motor.midi_tx.clone());
+    // Teclados MIDI: cada uno con su número, para que cada pista elija cuál escucha.
+    estado.borrow_mut().conectar_teclados();
+    let _midi = ();
     {
         let mut e = estado.borrow_mut();
         ventana.set_canales(ModelRc::from(e.canales.clone()));
@@ -2041,6 +2059,16 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
                 },
                 false,
             )
+        });
+    }
+    {
+        let (estado, debil) = (estado.clone(), ventana.as_weak());
+        ventana.on_fijar_entrada(move |k| {
+            let mut e = estado.borrow_mut();
+            let Ok(i) = usize::try_from(e.elegido) else { return };
+            if let (Some(t), Some(w)) = (e.fijar_entrada(i, k.max(0) as usize), debil.upgrade()) {
+                w.set_estado(t.into());
+            }
         });
     }
     {
@@ -3084,6 +3112,32 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
                     w.set_hay_region(true);
                     w.set_total(e.total());
                     w.set_estado(format!("Región pegada en «{}»", e.pistas[p].nombre).into());
+                }
+                "elegir-entrada" => {
+                    // Menú de la entrada de la pista elegida (desde su cabecera o su tira del mixer).
+                    let Ok(i) = usize::try_from(e.elegido) else { return };
+                    let Some(p) = e.pistas.get(i) else { return };
+                    let opciones = e.opciones_entrada(i);
+                    if opciones.is_empty() {
+                        return;
+                    }
+                    let actual = match p.tipo {
+                        TipoPista::Audio => entradas::EntradaAudio::opciones(e.motor.in_channels).iter().position(|x| *x == p.entrada),
+                        _ => Some(p.teclado.as_ref().and_then(|t| e.midi_teclados.iter().position(|n| n == t)).map_or(0, |k| k + 1)),
+                    };
+                    let ich = e.motor.in_channels;
+                    let n = e.midi_teclados.len();
+                    let info = match p.tipo {
+                        TipoPista::Audio if ich == 0 => "La interfaz de audio no tiene entradas: elige una en la pantalla de bienvenida → Audio y motor".to_string(),
+                        TipoPista::Audio => format!("Tu interfaz de audio tiene {ich} {}. Lo que entra por aquí se graba y se escucha con I.", if ich == 1 { "entrada" } else { "entradas" }),
+                        _ if n == 0 => "No hay teclados MIDI conectados: enchufa uno por USB y aparece solo.".to_string(),
+                        _ => format!("{n} {} conectado{} por USB o MIDI.", if n == 1 { "teclado o controlador" } else { "teclados o controladores" }, if n == 1 { "" } else { "s" }),
+                    };
+                    w.set_titulo_entrada(format!("Entrada de «{}»", p.nombre).into());
+                    w.set_info_entradas(info.into());
+                    w.set_entrada_actual(actual.map_or(-1, |k| k as i32));
+                    w.set_opciones_entrada(ModelRc::new(VecModel::from(opciones.into_iter().map(SharedString::from).collect::<Vec<_>>())));
+                    w.invoke_mostrar_menu_entrada();
                 }
                 "afinar" => {
                     let r = e.abrir_afinacion();
@@ -4134,6 +4188,10 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
             let formato = if bloque > 0 { format!("{:.1} kHz · {bloque} muestras ({:.1} ms) · {}", sr as f32 / 1000.0, bloque as f32 / sr as f32 * 1000.0, motor.sistema) } else { format!("{:.1} kHz · {}", sr as f32 / 1000.0, motor.sistema) };
             w.set_formato(formato.clone().into());
             w.set_info_motor(format!("{formato} · entrada: {} canales", motor.in_channels).into());
+            // Teclados MIDI enchufados o desenchufados mientras QUANTUM está abierto.
+            if let Some(aviso) = e.revisar_teclados() {
+                w.set_estado(aviso.into());
+            }
             // Plugins: cuando termina la búsqueda se suman al selector; sus ventanas se atienden.
             let paso_plugins = plugins::paso();
             if w.get_buscando_plugins() != paso_plugins {
@@ -4417,6 +4475,50 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
             Ok(v @ ("exportar-reaper" | "exportar-ardour")) => {
                 ejecutar(v);
                 println!("{}", ventana.get_estado());
+            }
+            Ok("teclados") => {
+                // Dos teclados virtuales (como si se enchufaran por USB): se detectan solos; la pista
+                // de instrumento 1 escucha solo el A y la 2 solo el B; se graba un do tocado en el A.
+                use midir::os::unix::VirtualOutput;
+                let mut e = estado.borrow_mut();
+                println!("entradas de audio de la interfaz: {} · teclados al empezar: {:?}", e.motor.in_channels, e.midi_teclados.iter().map(|n| entradas::nombre_corto(n)).collect::<Vec<_>>());
+                let crear = |n: &str| midir::MidiOutput::new("prueba").ok().and_then(|o| o.create_virtual(n).ok());
+                let (mut a, b) = (crear("Teclado A"), crear("Teclado B"));
+                e.midi_revisado = Instant::now() - Duration::from_secs(5);
+                println!("al enchufar: {:?}", e.revisar_teclados());
+                let nombre = |e: &Estado, x: &str| e.midi_teclados.iter().find(|n| n.contains(x)).cloned();
+                e.agregar_vacia(TipoPista::Instrumento);
+                e.agregar_vacia(TipoPista::Instrumento);
+                let n = e.pistas.len();
+                (e.pistas[n - 2].teclado, e.pistas[n - 1].teclado) = (nombre(&e, "Teclado A"), nombre(&e, "Teclado B"));
+                e.pistas[n - 2].params.arm.store(true, Relaxed);
+                e.pistas[n - 1].params.arm.store(true, Relaxed);
+                e.reconstruir_grafo();
+                e.refrescar_canales();
+                println!("etiquetas: «{}» · «{}» · audio: «{}»", e.etiqueta_entrada(n - 2), e.etiqueta_entrada(n - 1), e.etiqueta_entrada(0));
+                let _ = e.empezar_grabacion();
+                std::thread::sleep(Duration::from_millis(300));
+                if let Some(a) = a.as_mut() {
+                    let _ = a.send(&[0x90, 60, 100]);
+                    std::thread::sleep(Duration::from_millis(300));
+                    let _ = a.send(&[0x80, 60, 0]);
+                }
+                std::thread::sleep(Duration::from_millis(300));
+                e.vaciar_colas();
+                e.terminar_grabacion();
+                let cuenta = |p: &Pista| p.clips.iter().filter_map(|c| c.notes()).map(|v| v.len()).sum::<usize>();
+                println!("grabado: pista del A {} notas · pista del B {} notas (esperado 1 y 0)", cuenta(&e.pistas[n - 2]), cuenta(&e.pistas[n - 1]));
+                drop((a, b));
+                std::thread::sleep(Duration::from_millis(200));
+                e.midi_revisado = Instant::now() - Duration::from_secs(5);
+                println!("al desenchufar: {:?} · la pista del A dice «{}»", e.revisar_teclados(), e.etiqueta_entrada(n - 2));
+            }
+            Ok("entrada") => {
+                // El menú de la entrada de la primera pista, con el mixer abajo.
+                ventana.set_pestana_panel(1);
+                estado.borrow_mut().elegido = 0;
+                ventana.set_elegido(0);
+                ejecutar("elegir-entrada");
             }
             Ok("demo-mixer") => {
                 // Como al abrir la demo desde la bienvenida, con el mixer abajo.

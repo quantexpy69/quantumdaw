@@ -16,6 +16,10 @@ export struct Canal {
     monitor: bool,
     // Suena aunque no esté en mute: falso si otra pista está en solo y esta no.
     audible: bool,
+    // Entrada que graba y escucha («Entradas 1+2») o teclado MIDI que la toca.
+    entrada: string,
+    // La misma, corta (para las tiras del mixer).
+    entrada-corta: string,
     // Nombres de sus efectos, en orden (para las ranuras del mixer).
     efectos: [string],
     // Tipo de pista: 0 audio, 1 instrumento, 2 video.

@@ -130,9 +130,39 @@ component Cabecera inherits Rectangle {
             BotonEstado { texto: "A"; activo: auto-visible; color-activo: #b07cff; color-activo-2: #9563f0; clic => { auto-alternar(); } }
             BotonEstado { texto: "●"; activo: canal.grabar; color-activo: Tema.grabar; color-activo-2: Tema.grabar-2; clic => { boton("grabar"); } }
         }
-        // Volumen (posición del fader) con el nivel encima, y el valor en dB.
+        // Entrada (de la interfaz o el teclado MIDI), volumen con el nivel encima y el valor en dB.
         HorizontalLayout {
             spacing: 8px;
+            if canal.entrada != "": Rectangle {
+                width: 96px;
+                height: 18px;
+                y: -5px;
+                border-radius: Tema.r-chico;
+                background: zona-entrada.has-hover ? Tema.superficie-elevada : Tema.hondo;
+                border-width: 1px;
+                border-color: zona-entrada.has-hover ? Tema.seleccion-borde : Tema.separador;
+                HorizontalLayout {
+                    padding-left: 5px;
+                    padding-right: 5px;
+                    spacing: 4px;
+                    // Flecha de entrada.
+                    Path {
+                        width: 9px;
+                        height: 9px;
+                        y: 4px;
+                        viewbox-width: 9;
+                        viewbox-height: 9;
+                        stroke: Tema.tenue;
+                        stroke-width: 1.3px;
+                        commands: "M 0.5 4.5 L 6.5 4.5 M 4 2 L 6.5 4.5 L 4 7 M 8.5 0.5 L 8.5 8.5";
+                    }
+                    Text { text: canal.entrada; font-size: 9.5px; font-weight: 600; color: Tema.texto; vertical-alignment: center; overflow: elide; }
+                }
+                zona-entrada := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { accion("elegir-entrada"); }
+                }
+            }
             Rectangle {
                 horizontal-stretch: 1;
                 height: 8px;

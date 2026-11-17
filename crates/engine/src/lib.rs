@@ -24,7 +24,7 @@ pub mod vst2;
 pub mod vst3;
 mod tempo;
 
-pub use devices::{DeviceInfo, MidiConnections, al_llegar_control, audio_devices, bloque_forzado, connect_midi, controles, llegadas_desde, midi_ports, registrar_llegada, tomar_controles};
+pub use devices::{DeviceInfo, MidiConnections, al_llegar_control, audio_devices, bloque_forzado, conectar_midi_puertos, connect_midi, controles, llegadas_desde, midi_ports, registrar_llegada, tomar_controles};
 pub use dsp::{detect_bpm, find_onsets, find_peaks, find_silences, peak, pitch_shift, stretch};
 pub use fx::{BANDAS, Fx, FxKind, PUNTOS, Vivo, biquad, curves_banda, curves_response, db, eq_response, frecuencia_banda};
 pub use io::{decode, resample};
@@ -361,6 +361,8 @@ pub struct Node {
     pub plugin: Option<Arc<Fx>>,
     /// Canales de la interfaz (izquierdo, derecho) que alimentan la pista.
     pub input: Option<(usize, usize)>,
+    /// Teclado MIDI que toca la pista (su número en `Engine::midi_ext_tx`); `None`: todos.
+    pub midi_puerto: Option<u8>,
     /// Automatización en (frame, valor): volumen como posición de fader 0..1, panorama -1..1.
     pub vol_auto: Vec<(u64, f32)>,
     pub pan_auto: Vec<(u64, f32)>,
@@ -458,6 +460,9 @@ pub const PIPEWIRE_NATIVO: bool = cfg!(all(target_os = "linux", feature = "pipew
 pub struct Live<'a> {
     pub audio: &'a [f32],
     pub midi: &'a [MidiEvent],
+    /// Dispositivo de donde vino cada evento de `midi` (ver `Engine::midi_ext_tx`); 255 = de QUANTUM
+    /// (llega a todas las pistas). Vacío: todos de QUANTUM.
+    pub origen: &'a [u8],
 }
 
 pub struct Engine {
@@ -508,6 +513,10 @@ pub struct Engine {
     pub midi_rec_rx: Mutex<rtrb::Consumer<(u64, MidiEvent)>>,
     /// MIDI en vivo (teclados USB y teclado del piano roll) hacia el hilo de audio.
     pub midi_tx: Arc<Mutex<rtrb::Producer<MidiEvent>>>,
+    /// MIDI de los teclados externos con el número de su dispositivo (cada pista elige cuál escucha).
+    pub midi_ext_tx: Arc<Mutex<rtrb::Producer<(MidiEvent, u8)>>>,
+    /// De qué dispositivo vino cada evento de `midi_rec_rx` (en el mismo orden).
+    pub midi_rec_origen_rx: Mutex<rtrb::Consumer<u8>>,
     /// Salida del master (mono) para el analizador, activa solo si `scope_on`.
     pub scope_on: AtomicBool,
     pub scope_rx: Mutex<rtrb::Consumer<f32>>,
@@ -728,6 +737,8 @@ impl Engine {
         let (rec_tx, rec_rx) = rtrb::RingBuffer::new((sr * in_ch * 4).max(1));
         let (midi_rec_tx, midi_rec_rx) = rtrb::RingBuffer::new(4096);
         let (midi_tx, midi_rx) = rtrb::RingBuffer::new(1024);
+        let (midi_ext_tx, midi_ext_rx) = rtrb::RingBuffer::new(1024);
+        let (midi_rec_origen_tx, midi_rec_origen_rx) = rtrb::RingBuffer::new(4096);
         let (scope_tx, scope_rx) = rtrb::RingBuffer::new(sr);
         let mut input_error = None;
         let lat_entrada = Arc::new(AtomicU64::new(0));
@@ -777,6 +788,8 @@ impl Engine {
             rec_rx: Mutex::new(rec_rx),
             midi_rec_rx: Mutex::new(midi_rec_rx),
             midi_tx: Arc::new(Mutex::new(midi_tx)),
+            midi_ext_tx: Arc::new(Mutex::new(midi_ext_tx)),
+            midi_rec_origen_rx: Mutex::new(midi_rec_origen_rx),
             scope_on: false.into(),
             scope_rx: Mutex::new(scope_rx),
             tempo: ArcSwap::from_pointee(vec![(0, 120.0)]),
@@ -794,7 +807,7 @@ impl Engine {
             secuencia_pos: 0.into(),
         });
         let out_dev = device(&host, false, &cfg.output).unwrap_or(out_dev);
-        let cb = callback(engine.clone(), config.channels as usize, Rings { in_rx, rec_tx, midi_rx, midi_rec_tx, scope_tx });
+        let cb = callback(engine.clone(), config.channels as usize, Rings { in_rx, rec_tx, midi_rx, midi_ext_rx, midi_rec_tx, midi_rec_origen_tx, scope_tx });
         match out_dev.build_output_stream(config, cb, |err| avisar(format!("error de audio: {err}")), None) {
             Ok(s) => {
                 s.play()?;
@@ -860,7 +873,13 @@ impl Engine {
                     node.clips.iter().for_each(|c| c.events(pos, end, &mut ev));
                 }
                 if listening {
-                    live.midi.iter().for_each(|&e| ev.push(0, e));
+                    // Solo lo del teclado que eligió la pista (lo de QUANTUM llega siempre).
+                    for (k, &e) in live.midi.iter().enumerate() {
+                        let o = live.origen.get(k).copied().unwrap_or(255);
+                        if o == 255 || node.midi_puerto.is_none_or(|p| p == o) {
+                            ev.push(0, e);
+                        }
+                    }
                     secuencia.as_slice().iter().for_each(|&(at, e)| ev.push(at, e));
                 }
                 ev.sort();
@@ -1070,7 +1089,7 @@ impl Engine {
             if self.cancelar.load(Relaxed) {
                 break;
             }
-            self.render(&mut buf, pos, true, true, Live { audio: &[], midi: &[] }, only);
+            self.render(&mut buf, pos, true, true, Live { audio: &[], midi: &[], origen: &[] }, only);
             out.extend(buf.iter().take((to - pos) as usize).flatten());
             self.progreso.store(((pos - from) as f64 / largo * 1000.0) as u32, Relaxed);
         }
@@ -1084,7 +1103,9 @@ struct Rings {
     in_rx: rtrb::Consumer<f32>,
     rec_tx: rtrb::Producer<f32>,
     midi_rx: rtrb::Consumer<MidiEvent>,
+    midi_ext_rx: rtrb::Consumer<(MidiEvent, u8)>,
     midi_rec_tx: rtrb::Producer<(u64, MidiEvent)>,
+    midi_rec_origen_tx: rtrb::Producer<u8>,
     scope_tx: rtrb::Producer<f32>,
 }
 
@@ -1093,6 +1114,7 @@ fn callback(e: Arc<Engine>, ch: usize, mut r: Rings) -> impl FnMut(&mut [f32], &
     let ich = e.in_channels;
     let mut input = vec![0f32; BLOCK * ich];
     let mut midi = [[0u8; 3]; 128];
+    let mut origen = [255u8; 128];
     let (mut was_recording, mut primed) = (false, false);
     move |data, info: &cpal::OutputCallbackInfo| {
         let inicio = std::time::Instant::now();
@@ -1141,7 +1163,12 @@ fn callback(e: Arc<Engine>, ch: usize, mut r: Rings) -> impl FnMut(&mut [f32], &
             while nm < midi.len()
                 && let Ok(ev) = r.midi_rx.pop()
             {
-                (midi[nm], nm) = (ev, nm + 1);
+                (midi[nm], origen[nm], nm) = (ev, 255, nm + 1);
+            }
+            while nm < midi.len()
+                && let Ok((ev, o)) = r.midi_ext_rx.pop()
+            {
+                (midi[nm], origen[nm], nm) = (ev, o, nm + 1);
             }
             let recording = e.recording.load(Relaxed);
             if recording {
@@ -1152,21 +1179,25 @@ fn callback(e: Arc<Engine>, ch: usize, mut r: Rings) -> impl FnMut(&mut [f32], &
                     e.rec_latencia_midi.store(salida, Relaxed);
                 }
                 inp.iter().for_each(|&s| _ = r.rec_tx.push(s));
-                midi[..nm].iter().for_each(|&ev| _ = r.midi_rec_tx.push((pos, ev)));
+                for k in 0..nm {
+                    if r.midi_rec_tx.push((pos, midi[k])).is_ok() {
+                        _ = r.midi_rec_origen_tx.push(origen[k]);
+                    }
+                }
             }
             was_recording = recording;
             if let Ok(mut c) = e.captura.try_lock() {
                 c.escribir(inp, &midi[..nm], pos, playing, n);
             }
-            e.render(&mut buf[..n], pos, playing, false, Live { audio: inp, midi: &midi[..nm] }, None);
+            e.render(&mut buf[..n], pos, playing, false, Live { audio: inp, midi: &midi[..nm], origen: &origen[..nm] }, None);
             // Lo que se toca en el propio plugin (el teclado de la ventana de Kontakt, por ejemplo) sale
             // por su salida MIDI: en una pista armada se graba como lo que llega del teclado externo.
             for node in e.graph.load().iter() {
                 if let Some(v) = node.plugin.as_ref().and_then(|p| p.vst3.as_ref()) {
                     let grabar = recording && node.params.arm.load(Relaxed);
                     v.tomar_salida_midi(|ev| {
-                        if grabar {
-                            _ = r.midi_rec_tx.push((pos, ev));
+                        if grabar && r.midi_rec_tx.push((pos, ev)).is_ok() {
+                            _ = r.midi_rec_origen_tx.push(255);
                         }
                     });
                 }

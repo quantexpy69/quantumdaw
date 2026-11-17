@@ -180,6 +180,42 @@ fn control(e: MidiEvent) -> bool {
     tomado(e[1])
 }
 
+/// Conecta todos los teclados y controladores MIDI (sin «Midi Through») y reenvía lo que tocan al
+/// motor con el número de cada uno (su lugar en la lista devuelta), para que cada pista escuche el
+/// suyo. Los controles asignados en la app (MIDI Learn) se quedan en ella, como en `connect_midi`.
+pub fn conectar_midi_puertos(tx: Arc<Mutex<rtrb::Producer<(MidiEvent, u8)>>>) -> (MidiConnections, Vec<String>) {
+    let Ok(probe) = midir::MidiInput::new("Quantum DAW") else {
+        return (vec![], vec![]);
+    };
+    let mut nombres = Vec::new();
+    let mut conexiones = Vec::new();
+    for port in probe.ports() {
+        let Ok(nombre) = probe.port_name(&port) else { continue };
+        if nombre.contains("Midi Through") || nombres.len() >= 254 {
+            continue;
+        }
+        let k = nombres.len() as u8;
+        let tx = tx.clone();
+        let reenviar = move |_: u64, msg: &[u8], _: &mut ()| {
+            if msg.len() == 3 && matches!(msg[0] & 0xF0, 0x80 | 0x90 | 0xB0 | 0xE0) {
+                let e = [msg[0], msg[1], msg[2]];
+                if e[0] & 0xF0 == 0xB0 && control(e) {
+                    return;
+                }
+                registrar_llegada(e);
+                if let Ok(mut tx) = tx.lock() {
+                    let _ = tx.push((e, k));
+                }
+            }
+        };
+        if let Some(c) = midir::MidiInput::new("Quantum DAW").ok().and_then(|m| m.connect(&port, "entrada", reenviar, ()).ok()) {
+            conexiones.push(c);
+            nombres.push(nombre);
+        }
+    }
+    (conexiones, nombres)
+}
+
 pub fn connect_midi(only: &str, tx: Arc<Mutex<rtrb::Producer<MidiEvent>>>) -> MidiConnections {
     let Ok(probe) = midir::MidiInput::new("Quantum DAW") else {
         return vec![];
