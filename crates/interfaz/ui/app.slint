@@ -251,6 +251,7 @@ export component Ventana inherits Window {
     callback ir-al-inicio();
     callback ir-al-final();
     callback alternar-loop();
+    callback cambiar-loop(float, float);
     callback alternar-metronomo();
     callback mover-cursor(float);
     callback abrir-carpeta(string);
@@ -735,6 +736,8 @@ export component Ventana inherits Window {
                                 loop: loop;
                                 loop-inicio: loop-inicio;
                                 loop-fin: loop-fin;
+                                cambiar-loop(a, b) => { cambiar-loop(a, b); }
+                                alternar-loop => { alternar-loop(); }
                                 sonando: sonando;
                                 herramienta: herramienta;
                                 ajuste: ajuste;

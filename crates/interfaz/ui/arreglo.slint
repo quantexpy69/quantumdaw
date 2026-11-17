@@ -522,6 +522,9 @@ export component VistaArreglo inherits Rectangle {
     callback elegir-pista(int, int);
     callback cambiar-alto(int, int);
     callback mover-cursor(float);
+    // Zona del loop elegida en la regla (segundos) y encender o apagar el loop.
+    callback cambiar-loop(float, float);
+    callback alternar-loop();
     callback tomar-foco();
     callback region-presionar(int, int);
     callback region-mover(int, int, float);
@@ -596,7 +599,9 @@ export component VistaArreglo inherits Rectangle {
         }
     }
 
-    // Regla: compases, loop y cursor. Clic o arrastre: mueve el cursor.
+    // Regla: compases, loop y cursor. Clic: mueve el cursor. Arrastrar: marca la zona del loop (a la
+    // rejilla; con Mayús, libre). En la barra del loop: los bordes la estiran, el medio la mueve y
+    // doble clic enciende o apaga el loop.
     Rectangle {
         x: Medidas.ancho-cabecera;
         y: 0;
@@ -604,17 +609,95 @@ export component VistaArreglo inherits Rectangle {
         height: Medidas.alto-regla;
         background: Tema.superficie-barra;
         clip: true;
+        property <float> t-al-tocar;
+        property <length> x-al-tocar;
+        property <bool> marcando;
+        property <bool> libre;
+        pure function a-tiempo(x: length) -> float {
+            return Math.max(0, (x - carriles.content-x) / 1px / zoom);
+        }
+        pure function ajustar-loop(t: float, sin-rejilla: bool) -> float {
+            return !sin-rejilla && ajuste && rejilla > 0 ? Math.max(0, Math.round(t / rejilla) * rejilla) : Math.max(0, t);
+        }
         Rectangle { y: parent.height - 1px; height: 1px; background: Tema.borde-suave; }
+        // Marcar arrastrando (debajo de la barra del loop, para que sus tiradores ganen).
+        TouchArea {
+            mouse-cursor: marcando ? MouseCursor.col-resize : MouseCursor.pointer;
+            pointer-event(e) => {
+                if e.button == PointerEventButton.left && e.kind == PointerEventKind.down {
+                    x-al-tocar = self.mouse-x;
+                    t-al-tocar = a-tiempo(self.mouse-x);
+                    marcando = false;
+                    libre = e.modifiers.shift;
+                }
+                if e.button == PointerEventButton.left && e.kind == PointerEventKind.up {
+                    if !marcando {
+                        mover-cursor(t-al-tocar);
+                    }
+                    marcando = false;
+                }
+            }
+            moved => {
+                if self.pressed {
+                    if !marcando && abs(self.mouse-x - x-al-tocar) > 4px {
+                        marcando = true;
+                    }
+                    if marcando {
+                        cambiar-loop(Math.min(ajustar-loop(t-al-tocar, libre), ajustar-loop(a-tiempo(self.mouse-x), libre)),
+                                     Math.max(ajustar-loop(t-al-tocar, libre), ajustar-loop(a-tiempo(self.mouse-x), libre)));
+                    }
+                }
+            }
+        }
         Rectangle {
             x: carriles.content-x;
             width: ancho-contenido;
-            if loop: Rectangle {
+            // Barra del loop (apagada se ve tenue, para volver a encenderlo con doble clic).
+            if loop-fin > loop-inicio: Rectangle {
+                property <length> abs-al-tocar;
+                property <float> ini-al-tocar;
+                property <float> fin-al-tocar;
+                property <int> modo;
+                pure function corrido(x: length) -> float {
+                    return (x - abs-al-tocar) / 1px / zoom;
+                }
                 x: loop-inicio * zoom * 1px;
-                width: (loop-fin - loop-inicio) * zoom * 1px;
-                y: 2px;
-                height: 4px;
-                border-radius: 2px;
-                background: Tema.acento.with-alpha(0.55);
+                width: Math.max(6px, (loop-fin - loop-inicio) * zoom * 1px);
+                y: 1px;
+                height: 11px;
+                border-radius: 3px;
+                background: loop ? Tema.acento.with-alpha(zona-loop.has-hover || zona-loop.pressed ? 0.85 : 0.6) : Tema.borde.with-alpha(0.6);
+                // Asas de los bordes.
+                Rectangle { x: 0; width: 4px; border-radius: 2px; background: loop ? Tema.acento.brighter(0.3) : Tema.tenue; }
+                Rectangle { x: parent.width - 4px; width: 4px; border-radius: 2px; background: loop ? Tema.acento.brighter(0.3) : Tema.tenue; }
+                zona-loop := TouchArea {
+                    // Cerca de un borde: lo estira; en el medio: mueve toda la zona.
+                    mouse-cursor: self.pressed ? (modo == 0 ? MouseCursor.grabbing : MouseCursor.col-resize)
+                        : (self.mouse-x < 7px || self.mouse-x > self.width - 7px ? MouseCursor.col-resize : MouseCursor.grab);
+                    pointer-event(e) => {
+                        if e.button == PointerEventButton.left && e.kind == PointerEventKind.down {
+                            abs-al-tocar = self.absolute-position.x + self.mouse-x;
+                            ini-al-tocar = loop-inicio;
+                            fin-al-tocar = loop-fin;
+                            libre = e.modifiers.shift;
+                            modo = self.mouse-x < 7px ? 1 : (self.mouse-x > self.width - 7px ? 2 : 0);
+                        }
+                    }
+                    moved => {
+                        if self.pressed {
+                            // En coordenadas de la ventana: la barra se mueve mientras se arrastra.
+                            if modo == 0 {
+                                cambiar-loop(ajustar-loop(ini-al-tocar + corrido(self.absolute-position.x + self.mouse-x), libre),
+                                             ajustar-loop(ini-al-tocar + corrido(self.absolute-position.x + self.mouse-x), libre) + fin-al-tocar - ini-al-tocar);
+                            } else if modo == 1 {
+                                cambiar-loop(Math.min(ajustar-loop(ini-al-tocar + corrido(self.absolute-position.x + self.mouse-x), libre), fin-al-tocar - 0.05), fin-al-tocar);
+                            } else {
+                                cambiar-loop(ini-al-tocar, Math.max(ajustar-loop(fin-al-tocar + corrido(self.absolute-position.x + self.mouse-x), libre), ini-al-tocar + 0.05));
+                            }
+                        }
+                    }
+                    double-clicked => { alternar-loop(); }
+                }
             }
             for b in compases: Rectangle {
                 x: b * compas * zoom * 1px;
@@ -644,19 +727,6 @@ export component VistaArreglo inherits Rectangle {
                 viewbox-height: 12;
                 fill: sonando ? Tema.play : Tema.texto;
                 commands: "M 0 0 L 12 0 L 12 5 L 6 12 L 0 5 Z";
-            }
-        }
-        TouchArea {
-            mouse-cursor: pointer;
-            pointer-event(e) => {
-                if e.kind == PointerEventKind.down {
-                    mover-cursor(Math.max(0, (self.mouse-x - carriles.content-x) / 1px / zoom));
-                }
-            }
-            moved => {
-                if self.pressed {
-                    mover-cursor(Math.max(0, (self.mouse-x - carriles.content-x) / 1px / zoom));
-                }
             }
         }
     }

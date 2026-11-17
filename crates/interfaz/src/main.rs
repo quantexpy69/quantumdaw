@@ -2283,6 +2283,30 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
         });
     }
     {
+        // Zona del loop marcada en la regla: queda encendido.
+        let (motor, debil) = (motor.clone(), ventana.as_weak());
+        ventana.on_cambiar_loop(move |a, b| {
+            let (a, b) = (a.max(0.0), b.max(0.0));
+            if b - a < 0.01 {
+                return;
+            }
+            motor.loop_start.store((a * sr as f32) as u64, Relaxed);
+            motor.loop_end.store((b * sr as f32) as u64, Relaxed);
+            motor.looping.store(true, Relaxed);
+            if let Some(w) = debil.upgrade() {
+                w.set_loop(true);
+                w.set_loop_inicio(a);
+                w.set_loop_fin(b);
+                let compas = |t: f32| {
+                    let (n, u) = metrica();
+                    let tiempos = t * bpm() / 60.0 * u as f32 / 4.0;
+                    format!("{}.{}", (tiempos / n as f32) as u32 + 1, (tiempos as u32) % n + 1)
+                };
+                w.set_estado(format!("Loop de {} a {} ({:.2} s) · doble clic en la barra lo apaga", compas(a), compas(b), b - a).into());
+            }
+        });
+    }
+    {
         let (motor, debil) = (motor.clone(), ventana.as_weak());
         ventana.on_alternar_metronomo(move || {
             let on = !motor.metronome.load(Relaxed);
@@ -4508,6 +4532,20 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
             }
             v.dispatch_event(WindowEvent::PointerReleased { position: LogicalPosition::new(580.0, 328.0), button: PointerEventButton::Left });
             println!("panel inferior: +{:.0} px (esperado +100) · pasos {:?}", ventana.get_alto_mixer() - alto_antes, altos.iter().map(|a| a.round() as i32).collect::<Vec<_>>());
+            // 8) Regla (a 40 px/s desde x = 270): marcar el loop de 2 s a 6 s arrastrando, un clic
+            // que mueve el cursor sin tocar el loop, estirar el borde derecho a 8 s y mover la zona 1 s.
+            let lazo = || (motor.loop_start.load(Relaxed) as f32 / sr_f, motor.loop_end.load(Relaxed) as f32 / sr_f, motor.looping.load(Relaxed));
+            arrastre((350.0, 106.0), (510.0, 106.0));
+            let l1 = lazo();
+            arrastre((430.0, 106.0), (430.0, 106.0));
+            let (cur, l2) = (motor.pos.load(Relaxed) as f32 / sr_f, lazo());
+            arrastre((508.0, 92.0), (588.0, 92.0));
+            let l3 = lazo();
+            arrastre((470.0, 92.0), (510.0, 92.0));
+            let l4 = lazo();
+            println!("loop: marcar {:.2}–{:.2} s encendido {} (esperado 2–6, true)", l1.0, l1.1, l1.2);
+            println!("loop: clic → cursor {cur:.2} s, loop sigue {:.2}–{:.2} (esperado 4, 2–6)", l2.0, l2.1);
+            println!("loop: estirar borde → {:.2}–{:.2} (esperado 2–8) · mover → {:.2}–{:.2} (esperado 3–9)", l3.0, l3.1, l4.0, l4.1);
             // 7) Bordes de Bombo (empieza en 0, dura 16 s, a 40 px/s): el izquierdo 40 px a la
             // derecha (recorta 1 s), luego 20 px a la izquierda (recupera 0,5 s); el derecho 80 px
             // a la izquierda (recorta 2 s).
