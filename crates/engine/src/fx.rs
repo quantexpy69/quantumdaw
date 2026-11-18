@@ -33,6 +33,8 @@ pub enum FxKind {
     AntiPop,
     /// QUANTUM Voz al frente: quita el eco de la sala para que la voz suene cerca (ver `dereverb.rs`).
     VozAlFrente,
+    /// QUANTUM Voz Limpia: quita ruido, eco y reverberación del fondo (ver `voz_limpia.rs`).
+    VozLimpia,
     /// Nativos de movimiento, estéreo, color y utilidad (ver `fx_nuevos.rs`).
     Ancho,
     AutoPan,
@@ -66,7 +68,7 @@ const FFT_HOP: usize = 256;
 pub const BANDAS: usize = 96;
 
 impl FxKind {
-    pub const ALL: [Self; 31] = [
+    pub const ALL: [Self; 32] = [
         Self::EqPro,
         Self::Eq,
         Self::Curves,
@@ -76,6 +78,7 @@ impl FxKind {
         Self::DeEsser,
         Self::AntiPop,
         Self::VozAlFrente,
+        Self::VozLimpia,
         Self::Delay,
         Self::Reverb,
         Self::Chorus,
@@ -134,6 +137,7 @@ impl FxKind {
             Self::DeEsser => "De-esser",
             Self::AntiPop => "QUANTUM ANTIPOP",
             Self::VozAlFrente => "QUANTUM Voz al frente",
+            Self::VozLimpia => "QUANTUM Voz Limpia",
             Self::Ancho => "Ancho estéreo",
             Self::AutoPan => "Auto pan",
             Self::FiltroDj => "Filtro DJ",
@@ -163,6 +167,7 @@ impl FxKind {
     pub fn params(self) -> &'static [(&'static str, f32, f32, f32)] {
         match self {
             Self::EqPro => &crate::eq_pro::PARAMS,
+            Self::VozLimpia => &crate::voz_limpia::PARAMS,
             Self::Eq => &[
                 ("Graves dB", -15.0, 15.0, 0.0),
                 ("Medios dB", -15.0, 15.0, 0.0),
@@ -372,6 +377,7 @@ struct State {
     potencia: f32,
     fdn: Option<Box<crate::reverb_fdn::Fdn>>,
     eqpro: Option<Box<crate::eq_pro::EqPro>>,
+    voz_limpia: Option<Box<crate::voz_limpia::VozLimpia>>,
 }
 
 pub struct Fx {
@@ -481,12 +487,13 @@ impl Fx {
             FxKind::Chorus => st.line = vec![[0.0; 2]; sample_rate as usize / 20 + 2],
             FxKind::AntiPop => st.antipop = Some(Box::new(crate::antipop::AntiPop::new(sample_rate as f32))),
             FxKind::VozAlFrente => st.dereverb = Some(Box::new(crate::dereverb::DeReverb::new(sample_rate as f32))),
+            FxKind::VozLimpia => st.voz_limpia = Some(Box::new(crate::voz_limpia::VozLimpia::new(sample_rate as f32))),
             k if FxKind::NUEVOS.contains(&k) => st.nuevo = Some(Box::new(crate::fx_nuevos::Estado::new(k, sample_rate as f32))),
             k if k.pro().is_some() => st.pro = crate::pro::crear(k, sample_rate),
             _ => {}
         }
         let params = kind.params().iter().map(|p| AtomicF32::new(p.3)).collect();
-        let bandas = |v: f32| if matches!(kind, FxKind::Curves | FxKind::EqPro) { (0..BANDAS).map(|_| AtomicF32::new(v)).collect() } else { vec![] };
+        let bandas = |v: f32| if matches!(kind, FxKind::Curves | FxKind::EqPro | FxKind::VozLimpia) { (0..BANDAS).map(|_| AtomicF32::new(v)).collect() } else { vec![] };
         let (espectro, reduccion, promedio) = (bandas(-120.0), bandas(0.0), bandas(-120.0));
         let medidores = if kind.pro().is_some() { (0..crate::pro::MEDIDORES).map(|_| AtomicF32::new(-120.0)).collect() } else { vec![] };
         Self { kind, params, bypass: false.into(), readout: Default::default(), espectro, reduccion, promedio, sidechain: AtomicU64::new(0), clave: AtomicUsize::new(0), vu: Default::default(), medidores, lv2: None, vst3: None, vst2: None, defs_externos: None, vivo: Vivo::default(), state: Mutex::new(st) }
@@ -638,6 +645,11 @@ impl Fx {
         let st = &mut *st;
         if let Some(lv2) = st.lv2.as_mut() {
             lv2.procesar(buf, &self.params, &[]);
+            return;
+        }
+        if let Some(v) = st.voz_limpia.as_mut() {
+            let p: [f32; crate::voz_limpia::N_PARAMS] = std::array::from_fn(|i| self.params.get(i).map_or(crate::voz_limpia::PARAMS[i].3, |a| a.get()));
+            v.procesar(buf, &p, &self.promedio, &self.espectro, &self.reduccion);
             return;
         }
         if let Some(eq) = st.eqpro.as_mut() {

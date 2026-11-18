@@ -80,6 +80,7 @@ fn describe(k: FxKind) -> &'static str {
         FxKind::DeEsser => "Controla las eses de la voz",
         FxKind::AntiPop => "Quita los golpes de P y T sin saturar",
         FxKind::VozAlFrente => "Quita el eco de la sala: voz al frente",
+        FxKind::VozLimpia => "Quita ruido, eco y reverberación: solo la voz",
         FxKind::Ancho => "Imagen estéreo con graves en mono",
         FxKind::AutoPan => "Panorama que se mueve a tempo",
         FxKind::FiltroDj => "Una perilla: graves o agudos fuera",
@@ -1160,7 +1161,7 @@ pub fn icono_fx(p: &Painter, c: Pos2, k: FxKind, color: Color32) {
         }
         FxKind::DeEsser => _ = p.text(c, Align2::CENTER_CENTER, "S", FontId::proportional(16.0), color),
         FxKind::AntiPop => _ = p.text(c, Align2::CENTER_CENTER, "P", FontId::proportional(16.0), color),
-        FxKind::VozAlFrente => {
+        FxKind::VozAlFrente | FxKind::VozLimpia => {
             p.circle_filled(c + vec2(-4.0, 0.0), 3.5, color);
             for (k, a) in [(1.0, 0.7), (2.0, 0.4)] {
                 p.add(egui::Shape::line((0..=8).map(|j| j as f32 / 8.0 * 1.6 - 0.8).map(|ang| c + vec2(-4.0, 0.0) + vec2(ang.cos(), ang.sin()) * (4.0 + k * 3.5)).collect(), Stroke::new(1.3, color.gamma_multiply(a * 0.5))));

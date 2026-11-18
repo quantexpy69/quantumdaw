@@ -345,6 +345,18 @@ pub fn curva_destino(a: &Analisis, notas: &[NotaVoz]) -> Vec<Option<f32>> {
     destino
 }
 
+/// La curva de destino con el dibujo encima (solo donde hay voz).
+pub fn con_dibujo(mut destino: Vec<Option<f32>>, tono: &[Option<f32>], dibujo: &[Option<f32>]) -> Vec<Option<f32>> {
+    for (k, d) in dibujo.iter().enumerate() {
+        if let (Some(d), Some(Some(_))) = (d, tono.get(k))
+            && let Some(x) = destino.get_mut(k)
+        {
+            *x = Some(*d);
+        }
+    }
+    destino
+}
+
 /// Tramos del análisis que son sibilancias: sin tono, con muchos cruces por cero (ruido agudo,
 /// más de 3000 por segundo) y con algo de volumen.
 pub fn sibilantes(audio: &[[f32; 2]], sr: f32, a: &Analisis) -> Vec<bool> {
@@ -374,7 +386,13 @@ pub fn sibilantes(audio: &[[f32; 2]], sr: f32, a: &Analisis) -> Vec<bool> {
 /// Solo se vuelve a sintetizar lo que cambia de tono: el resto es el audio original tal cual (con
 /// un fundido de 10 ms entre uno y otro), así las partes sin tocar no ganan ningún ruido.
 pub fn aplicar(audio: &[[f32; 2]], sr: f32, a: &Analisis, notas: &[NotaVoz], ajustes: &Ajustes) -> Vec<[f32; 2]> {
-    let destino = curva_destino(a, notas);
+    aplicar_dibujo(audio, sr, a, notas, ajustes, &[])
+}
+
+/// Como [`aplicar`], con el tono dibujado a mano (`dibujo`, uno por tramo del análisis): donde hay
+/// un valor y hay voz, manda sobre las notas.
+pub fn aplicar_dibujo(audio: &[[f32; 2]], sr: f32, a: &Analisis, notas: &[NotaVoz], ajustes: &Ajustes, dibujo: &[Option<f32>]) -> Vec<[f32; 2]> {
+    let destino = con_dibujo(curva_destino(a, notas), &a.tono, dibujo);
     let n = audio.len();
     if n == 0 {
         return Vec::new();
@@ -510,6 +528,28 @@ fn psola(audio: &[[f32; 2]], sr: f32, razon_en: &dyn Fn(f32) -> Option<(f32, f32
         s[1] /= p;
     }
     salida
+}
+
+/// Escalas para la corrección automática: notas de la escala desde la tónica (0 = cromática).
+pub const ESCALAS: [(&str, &[u8]); 7] = [
+    ("Cromática", &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]),
+    ("Mayor", &[0, 2, 4, 5, 7, 9, 11]),
+    ("Menor", &[0, 2, 3, 5, 7, 8, 10]),
+    ("Menor armónica", &[0, 2, 3, 5, 7, 8, 11]),
+    ("Pentatónica mayor", &[0, 2, 4, 7, 9]),
+    ("Pentatónica menor", &[0, 3, 5, 7, 10]),
+    ("Blues", &[0, 3, 5, 6, 7, 10]),
+];
+
+/// La nota de la escala (tónica `tonica` 0 = do, escala `escala` de [`ESCALAS`]) más cercana a `m`.
+pub fn a_la_escala(m: f32, tonica: usize, escala: usize) -> f32 {
+    let notas = ESCALAS[escala.min(ESCALAS.len() - 1)].1;
+    let base = m.floor() as i32;
+    (base - 7..=base + 7)
+        .filter(|k| notas.contains(&((k - tonica as i32).rem_euclid(12) as u8)))
+        .map(|k| k as f32)
+        .min_by(|a, b| (a - m).abs().total_cmp(&(b - m).abs()))
+        .unwrap_or(m.round())
 }
 
 /// Corrige todas las notas al semitono más cercano (`fuerza` 0..1: cuánto se acercan).

@@ -46,7 +46,7 @@ pub fn kind_color(kind: Option<FxKind>) -> Color32 {
         Some(FxKind::Chorus) => Color32::from_rgb(0x4F, 0xC3, 0xF7),
         Some(FxKind::DeEsser) => Color32::from_rgb(0xF2, 0xC9, 0x4C),
         Some(FxKind::AntiPop) => Color32::from_rgb(0x5C, 0xE1, 0xE6),
-        Some(FxKind::VozAlFrente) => Color32::from_rgb(0xFF, 0x9E, 0x6B),
+        Some(FxKind::VozAlFrente | FxKind::VozLimpia) => Color32::from_rgb(0xFF, 0x9E, 0x6B),
         Some(FxKind::Ancho | FxKind::AutoPan) => Color32::from_rgb(0x6E, 0xA8, 0xFF),
         Some(FxKind::FiltroDj | FxKind::AutoFiltro) => Color32::from_rgb(0x3D, 0xD6, 0xA5),
         Some(FxKind::PuertaRitmica) => Color32::from_rgb(0xFF, 0x8A, 0x3D),
@@ -80,6 +80,7 @@ pub fn summary(k: FxKind) -> &'static str {
         FxKind::Gate => "Puerta de ruido: silencia el ruido de fondo entre frases o golpes, con retención y rango.",
         FxKind::Chorus => "Duplica la señal con pequeñas variaciones de tiempo para un sonido más ancho y envolvente.",
         FxKind::AntiPop => "Baja los golpes de aire de las P y B y el chasquido de las T y K, sutil y solo en el instante en que aparecen. La voz normal pasa intacta y un techo suave evita que el audio sature.",
+        FxKind::VozLimpia => "Deja solo la voz: quita el ruido de fondo con una red neuronal, el eco y la reverberación de la sala, con limpieza por bandas y el fondo que se quiera conservar.",
         FxKind::VozAlFrente => "Quita el eco de la sala para que la voz suene cerca y al frente: compara cómo se apaga cada banda con cómo se apagaría la sala y baja solo la cola; la voz directa y las notas sostenidas pasan intactas. Con presencia para adelantarla aún más.",
         FxKind::Ancho => "Abre o cierra la imagen estéreo (de mono a súper ancho) y deja los graves en el centro para que nada se pierda en mono. Muestra la correlación entre los canales.",
         FxKind::AutoPan => "Mueve el sonido de un altavoz al otro al ritmo de la canción: seno, triángulo o cuadrada, con profundidad y fase.",
@@ -552,6 +553,9 @@ fn display(ui: &mut egui::Ui, kind: Option<FxKind>, p: &[f32], readout: [f32; 2]
             } else {
                 label(r.center(), Align2::CENTER_CENTER, "Canta o toca una nota para ver la corrección".into(), 13.0, TEXT_DIM());
             }
+        }
+        Some(FxKind::VozLimpia) => {
+            label(r.center(), Align2::CENTER_CENTER, "Abre QUANTUM Voz Limpia en la interfaz nueva para ver su espectrograma".into(), 12.0, TEXT_DIM());
         }
         Some(FxKind::VozAlFrente) => {
             // Caída de la sala en dB a lo largo del tiempo (recta gris hasta -60 dB en el RT60) y lo que

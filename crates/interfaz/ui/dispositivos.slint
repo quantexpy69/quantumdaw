@@ -800,6 +800,169 @@ component EditorEq inherits Rectangle {
     }
 }
 
+// ── Editor de QUANTUM Voz Limpia ──
+// Espectrograma en vivo (la voz que queda, de oscuro a blanco; lo quitado, en naranja), la limpieza
+// general y de cada tipo, el fondo que se conserva, seis bandas y los medidores.
+
+// Banda vertical: arrastrar arriba o abajo fija cuánto se limpia; detrás, cuánto baja ahora.
+component BandaVoz inherits Rectangle {
+    in property <Parametro> parametro;
+    in property <string> nombre;
+    in property <float> reduccion;
+    in property <bool> apagado;
+    callback cambio(float);
+    callback reiniciar();
+    property <float> al-tocar;
+    width: 44px;
+    Rectangle {
+        x: (parent.width - 14px) / 2;
+        y: 4px;
+        width: 14px;
+        height: parent.height - 34px;
+        border-radius: 4px;
+        background: Tema.hondo;
+        clip: true;
+        // Cuánto baja ahora (naranja, desde arriba).
+        Rectangle {
+            y: 0;
+            height: parent.height * Math.clamp(reduccion / 24, 0, 1);
+            background: #ff8c3c66;
+        }
+        // Cuánto se limpia (la barra, desde abajo).
+        Rectangle {
+            y: parent.height * (1 - parametro.valor);
+            height: parent.height * parametro.valor;
+            background: apagado ? Tema.apagado : Tema.acento.with-alpha(0.75);
+        }
+        TouchArea {
+            mouse-cursor: ns-resize;
+            pointer-event(e) => { if e.kind == PointerEventKind.down { al-tocar = parametro.valor; } }
+            moved => { if self.pressed { cambio(Math.clamp(al-tocar + (self.pressed-y - self.mouse-y) / self.height, 0, 1)); } }
+            double-clicked => { reiniciar(); }
+        }
+    }
+    Text { y: parent.height - 28px; width: parent.width; text: Math.round(parametro.valor * 100) + "%"; font-size: 9px; font-weight: 700; color: Tema.texto; horizontal-alignment: center; }
+    Text { y: parent.height - 15px; width: parent.width; text: nombre; font-size: 9px; color: Tema.tenue; horizontal-alignment: center; overflow: elide; }
+}
+
+component EditorVoz inherits Rectangle {
+    in property <Dispositivo> dispositivo;
+    in property <bool> apagado;
+    callback parametro(int, float);
+    callback reiniciar(int);
+    HorizontalLayout {
+        spacing: 8px;
+        MedidorEq { nivel: dispositivo.nivel-entrada; etiqueta: "IN"; }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 4px;
+            HorizontalLayout {
+                height: 14px;
+                spacing: 10px;
+                Text { text: "Espectrograma"; font-size: 9.5px; font-weight: 700; color: Tema.tenue; vertical-alignment: center; }
+                Rectangle { width: 8px; height: 8px; y: 3px; border-radius: 2px; background: #c8dcff; }
+                Text { text: "voz"; font-size: 9.5px; color: Tema.tenue; vertical-alignment: center; }
+                Rectangle { width: 8px; height: 8px; y: 3px; border-radius: 2px; background: #ff8c3c; }
+                Text { text: "quitado (ruido, eco, sala)"; font-size: 9.5px; color: Tema.tenue; vertical-alignment: center; }
+                Rectangle { horizontal-stretch: 1; }
+            }
+            Rectangle {
+                vertical-stretch: 1;
+                border-radius: Tema.r-chico;
+                background: #0d0e11;
+                border-width: 1px;
+                border-color: Tema.separador;
+                clip: true;
+                Image {
+                    width: parent.width;
+                    height: parent.height;
+                    source: dispositivo.espectrograma;
+                    image-fit: fill;
+                    image-rendering: smooth;
+                }
+                // Frecuencias (escala logarítmica de 20 Hz a 20 kHz, de abajo arriba).
+                for f[k] in [100, 1000, 10000]: Rectangle {
+                    y: parent.height * (1 - Math.log(f / 20, 10) / 3);
+                    height: 1px;
+                    background: #ffffff18;
+                    Text { x: 4px; y: -11px; text: ["100 Hz", "1 kHz", "10 kHz"][k]; font-size: 8.5px; color: #ffffff80; }
+                }
+            }
+            // Bandas de limpieza.
+            HorizontalLayout {
+                height: 110px;
+                spacing: 2px;
+                alignment: center;
+                for n[k] in ["Graves", "Cuerpo", "Medios", "Presencia", "Brillo", "Aire"]: BandaVoz {
+                    parametro: dispositivo.parametros[5 + k];
+                    nombre: n;
+                    reduccion: k < dispositivo.voz-bandas.length ? dispositivo.voz-bandas[k] : 0;
+                    apagado: apagado;
+                    cambio(v) => { parametro(5 + k, v); }
+                    reiniciar => { reiniciar(5 + k); }
+                }
+            }
+        }
+        // Perillas: limpieza general, ruido, reverberación, sala, fondo y salida.
+        VerticalLayout {
+            spacing: 2px;
+            alignment: center;
+            Text { text: "LIMPIEZA"; font-size: 9px; font-weight: 800; letter-spacing: 1px; color: Tema.acento.brighter(0.3); horizontal-alignment: center; }
+            HorizontalLayout {
+                alignment: center;
+                PerillaParam {
+                    parametro: dispositivo.parametros[0];
+                    apagado: apagado;
+                    cambio(v) => { parametro(0, v); }
+                    reiniciar => { reiniciar(0); }
+                }
+            }
+            HorizontalLayout {
+                spacing: 2px;
+                for k in [1, 2]: PerillaParam {
+                    parametro: dispositivo.parametros[k];
+                    apagado: apagado;
+                    cambio(v) => { parametro(k, v); }
+                    reiniciar => { reiniciar(k); }
+                }
+            }
+            HorizontalLayout {
+                spacing: 2px;
+                for k in [3, 4]: PerillaParam {
+                    parametro: dispositivo.parametros[k];
+                    apagado: apagado;
+                    cambio(v) => { parametro(k, v); }
+                    reiniciar => { reiniciar(k); }
+                }
+            }
+            HorizontalLayout {
+                spacing: 2px;
+                PerillaParam {
+                    parametro: dispositivo.parametros[11];
+                    apagado: apagado;
+                    cambio(v) => { parametro(11, v); }
+                    reiniciar => { reiniciar(11); }
+                }
+                // Escuchar solo lo que se quita.
+                VerticalLayout {
+                    alignment: center;
+                    width: 60px;
+                    Rectangle {
+                        height: 34px;
+                        border-radius: Tema.r-chico;
+                        background: dispositivo.parametros[12].valor > 0.5 ? #ff8c3c : (zona-quitado.has-hover ? Tema.superficie-elevada : Tema.hondo);
+                        border-width: 1px;
+                        border-color: dispositivo.parametros[12].valor > 0.5 ? #ff8c3c : Tema.separador;
+                        Text { text: "Escuchar\nlo quitado"; font-size: 9px; font-weight: 700; color: dispositivo.parametros[12].valor > 0.5 ? white : Tema.texto; horizontal-alignment: center; vertical-alignment: center; }
+                        zona-quitado := TouchArea { mouse-cursor: pointer; clicked => { parametro(12, dispositivo.parametros[12].valor > 0.5 ? 0 : 1); } }
+                    }
+                }
+            }
+        }
+        MedidorEq { nivel: dispositivo.nivel-salida; etiqueta: "OUT"; }
+    }
+}
+
 export component Tarjeta inherits Rectangle {
     in property <Dispositivo> dispositivo;
     in property <int> numero;
@@ -815,9 +978,10 @@ export component Tarjeta inherits Rectangle {
     callback eq(int, string, float, float);
     in property <bool> compacta;
     property <bool> editor: dispositivo.editor-eq && !compacta;
+    property <bool> editor-voz: dispositivo.editor-voz && !compacta;
     property <int> columnas: dispositivo.grafica > 0 ? 4 : Math.max(2, Math.min(5, Math.ceil(dispositivo.parametros.length / 2)));
     property <bool> apagado: !dispositivo.activo;
-    width: editor ? 800px : Math.max(dispositivo.grafica > 0 ? 268px : 0px, columnas * 62px + 20px);
+    width: editor ? 800px : editor-voz ? 720px : Math.max(dispositivo.grafica > 0 ? 268px : 0px, columnas * 62px + 20px);
     border-radius: Tema.r-chico;
     background: apagado ? Tema.tira-callada : Tema.tira;
     border-width: 1px;
@@ -1001,6 +1165,13 @@ export component Tarjeta inherits Rectangle {
             parametro(k, v) => { root.parametro(k, v); }
             reiniciar(k) => { root.reiniciar(k); }
         }
+        if editor-voz: EditorVoz {
+            vertical-stretch: 1;
+            dispositivo: dispositivo;
+            apagado: apagado;
+            parametro(k, v) => { root.parametro(k, v); }
+            reiniciar(k) => { root.reiniciar(k); }
+        }
         if dispositivo.grafica > 0 && !editor: Grafica {
             tipo: dispositivo.grafica;
             trazo: dispositivo.trazo;
@@ -1012,7 +1183,7 @@ export component Tarjeta inherits Rectangle {
             apagado: apagado;
         }
         // Perillas en filas; si no entran, se desplazan.
-        if !dispositivo.editor-eq: Flickable {
+        if !dispositivo.editor-eq && !editor-voz: Flickable {
             // Sin arrastrar para desplazar: el arrastre es de los controles (la rueda desplaza).
             interactive: false;
             vertical-stretch: 1;

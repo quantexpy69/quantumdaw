@@ -9,6 +9,7 @@ mod dsp;
 pub mod afinacion;
 pub mod antipop;
 pub mod dereverb;
+pub mod voz_limpia;
 pub mod eq_pro;
 mod sobremuestreo;
 mod reverb_fdn;

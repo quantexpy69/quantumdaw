@@ -310,6 +310,7 @@ fn conservar_perillas(viejo: Dispositivo, nuevo: &mut Dispositivo) {
         nuevo.eq_bandas = viejo.eq_bandas;
     }
     (nuevo.eq_espectro, nuevo.eq_espectro_pre) = (viejo.eq_espectro, viejo.eq_espectro_pre);
+    (nuevo.espectrograma, nuevo.voz_bandas) = (viejo.espectrograma, viejo.voz_bandas);
     (nuevo.vivo_entrada, nuevo.vivo_salida, nuevo.vivo_reduccion) = (viejo.vivo_entrada, viejo.vivo_salida, viejo.vivo_reduccion);
     (nuevo.nivel_entrada, nuevo.nivel_salida) = (viejo.nivel_entrada, viejo.nivel_salida);
 }
@@ -2203,6 +2204,33 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
         });
         let h = hacer.clone();
         ventana.on_afinacion_escuchar(move |k| h(&|e| e.afinacion_escuchar(k), false));
+        let h = hacer.clone();
+        ventana.on_afinacion_cambiar_posicion(move |t| h(&|e| e.afinacion_posicion(t), false));
+        let h = hacer.clone();
+        ventana.on_afinacion_auto(move |que, v| h(&|e| e.afinacion_auto(&que, v), false));
+        // Lápiz: mientras se dibuja se ve la curva; al soltar se sintetiza y se escucha.
+        let h = hacer.clone();
+        ventana.on_afinacion_dibujar(move |t, n, primero| {
+            h(
+                &|e| {
+                    if primero {
+                        e.gesto();
+                    }
+                    e.afinacion_dibujar(t, n, primero)
+                },
+                false,
+            )
+        });
+        let h = hacer.clone();
+        ventana.on_afinacion_borrar_dibujo(move || {
+            h(
+                &|e| {
+                    e.paso();
+                    e.afinacion_borrar_dibujo()
+                },
+                true,
+            )
+        });
         let h = hacer.clone();
         ventana.on_afinacion_restablecer(move || {
             h(

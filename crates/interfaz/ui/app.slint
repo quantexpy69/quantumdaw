@@ -231,6 +231,15 @@ export component Ventana inherits Window {
     in property <float> afinacion-cursor: -1;
     callback afinacion-ajuste(string, float);
     callback afinacion-escuchar(int);
+    in property <float> afinacion-posicion;
+    in property <string> afinacion-tonica: "Do";
+    in property <string> afinacion-escala: "Cromática";
+    in property <float> afinacion-fuerza: 1;
+    in property <bool> afinacion-hay-dibujo;
+    callback afinacion-cambiar-posicion(float);
+    callback afinacion-auto(string, float);
+    callback afinacion-dibujar(float, float, bool);
+    callback afinacion-borrar-dibujo();
     in property <[color]> colores;
     in property <string> detalle;
     // Canción abierta (título para la ventana) y pantalla de bienvenida.
@@ -776,6 +785,8 @@ export component Ventana inherits Window {
                 if e.text == "-" { zoom = Math.max(4, zoom / 1.4); return accept; }
                 return reject;
             }
+            // En la pestaña Afinación, Espacio toca (o para) la frase sola desde su posición.
+            if e.text == " " && ver-mixer && pestana-panel == 4 && afinacion-activa && !grabando { afinacion-escuchar(-3); return accept; }
             if e.text == " " { if grabando { accion("grabar"); } else { reproducir(); } return accept; }
             if e.text == Key.Home { ir-al-inicio(); return accept; }
             if e.text == Key.End { ir-al-final(); return accept; }
@@ -1198,6 +1209,15 @@ export component Ventana inherits Window {
                                 cursor: afinacion-cursor;
                                 ajuste(q, v) => { afinacion-ajuste(q, v); }
                                 escuchar(k) => { afinacion-escuchar(k); }
+                                posicion: afinacion-posicion;
+                                tonica: afinacion-tonica;
+                                escala: afinacion-escala;
+                                fuerza: afinacion-fuerza;
+                                hay-dibujo: afinacion-hay-dibujo;
+                                cambiar-posicion(t) => { afinacion-cambiar-posicion(t); }
+                                auto(q, v) => { afinacion-auto(q, v); }
+                                dibujar(t, n, p) => { afinacion-dibujar(t, n, p); }
+                                borrar-dibujo => { afinacion-borrar-dibujo(); }
                             }
                             if pestana-panel == 3: Partitura {
                                 vertical-stretch: 1;

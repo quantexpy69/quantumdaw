@@ -54,6 +54,7 @@ component Bloque inherits Rectangle {
     in property <float> px-seg;
     in property <length> alto;
     in property <int> tecla-alta;
+    in property <bool> bloqueado;
     callback elegir(int);
     callback mover(float);
     callback soltar();
@@ -100,6 +101,7 @@ component Bloque inherits Rectangle {
         vertical-alignment: center;
     }
     zona := TouchArea {
+        enabled: !bloqueado;
         mouse-cursor: self.pressed ? MouseCursor.grabbing : MouseCursor.grab;
         pointer-event(e) => {
             if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
@@ -147,6 +149,21 @@ export component EditorAfinacion inherits Rectangle {
     callback ajuste(string, float);
     // Escuchar sola la nota `k` (-1: toda la región; -2: parar).
     callback escuchar(int);
+    // Posición desde donde se escucha (segundos de la región).
+    in property <float> posicion;
+    callback cambiar-posicion(float);
+    // Corrección automática: tónica, escala y fuerza.
+    in property <string> tonica: "Do";
+    in property <string> escala: "Cromática";
+    in property <float> fuerza: 1;
+    callback auto(string, float);
+    // Lápiz: dibujar el tono a mano (segundo, tono MIDI, empieza el trazo).
+    in-out property <bool> lapiz;
+    in property <bool> hay-dibujo;
+    callback dibujar(float, float, bool);
+    callback borrar-dibujo();
+    property <int> tonica-k;
+    property <int> escala-k;
     property <length> barra: 64px;
     callback elegir(int, int);
     callback mover(int, float);
@@ -189,8 +206,59 @@ export component EditorAfinacion inherits Rectangle {
                     height: 24px;
                     border-radius: Tema.r-chico;
                     background: zona-corregir.has-hover ? Tema.acento : Tema.superficie-acento;
-                    corregir-texto := Text { text: "Corregir al semitono"; font-size: Tema.texto-normal; font-weight: 600; color: white; horizontal-alignment: center; vertical-alignment: center; }
+                    corregir-texto := Text { text: "Corregir automático"; font-size: Tema.texto-normal; font-weight: 600; color: white; horizontal-alignment: center; vertical-alignment: center; }
                     zona-corregir := TouchArea { mouse-cursor: pointer; clicked => { corregir-todo(); } }
+                }
+                // Tónica y escala (clic: la siguiente) y la fuerza de la corrección.
+                Rectangle {
+                    width: tonica-texto.preferred-width + 18px;
+                    height: 24px;
+                    border-radius: Tema.r-chico;
+                    background: zona-tonica.has-hover ? Tema.superficie-elevada : Tema.hondo;
+                    border-width: 1px;
+                    border-color: Tema.separador;
+                    tonica-texto := Text { text: "Tónica: " + tonica; font-size: Tema.texto-normal; color: Tema.texto; horizontal-alignment: center; vertical-alignment: center; }
+                    zona-tonica := TouchArea { mouse-cursor: pointer; clicked => { tonica-k = Math.mod(tonica-k + 1, 12); auto("tonica", tonica-k); } }
+                }
+                Rectangle {
+                    width: escala-texto.preferred-width + 18px;
+                    height: 24px;
+                    border-radius: Tema.r-chico;
+                    background: zona-escala.has-hover ? Tema.superficie-elevada : Tema.hondo;
+                    border-width: 1px;
+                    border-color: Tema.separador;
+                    escala-texto := Text { text: escala; font-size: Tema.texto-normal; color: Tema.texto; horizontal-alignment: center; vertical-alignment: center; }
+                    zona-escala := TouchArea { mouse-cursor: pointer; clicked => { escala-k = Math.mod(escala-k + 1, 7); auto("escala", escala-k); } }
+                }
+                Deslizador {
+                    nombre: "Fuerza";
+                    width: 130px;
+                    valor: fuerza;
+                    defecto: 1;
+                    texto: Math.round(fuerza * 100) + " %";
+                    cambio(v) => { auto("fuerza", v); }
+                }
+                Rectangle { width: 1px; background: Tema.separador; }
+                // Lápiz: dibujar el tono a mano.
+                Rectangle {
+                    width: lapiz-texto.preferred-width + 20px;
+                    height: 24px;
+                    border-radius: Tema.r-chico;
+                    background: lapiz ? Tema.acento : (zona-lapiz.has-hover ? Tema.superficie-elevada : Tema.hondo);
+                    border-width: 1px;
+                    border-color: lapiz ? Tema.acento : Tema.separador;
+                    lapiz-texto := Text { text: "✎ Lápiz"; font-size: Tema.texto-normal; font-weight: 600; color: lapiz ? white : Tema.texto; horizontal-alignment: center; vertical-alignment: center; }
+                    zona-lapiz := TouchArea { mouse-cursor: pointer; clicked => { lapiz = !lapiz; } }
+                }
+                if hay-dibujo: Rectangle {
+                    width: borrar-texto.preferred-width + 20px;
+                    height: 24px;
+                    border-radius: Tema.r-chico;
+                    background: zona-borrar.has-hover ? Tema.superficie-elevada : Tema.hondo;
+                    border-width: 1px;
+                    border-color: Tema.separador;
+                    borrar-texto := Text { text: "Borrar dibujo"; font-size: Tema.texto-normal; color: Tema.texto; horizontal-alignment: center; vertical-alignment: center; }
+                    zona-borrar := TouchArea { mouse-cursor: pointer; clicked => { borrar-dibujo(); } }
                 }
                 Rectangle {
                     width: escuchar-texto.preferred-width + 20px;
@@ -199,8 +267,8 @@ export component EditorAfinacion inherits Rectangle {
                     background: zona-escuchar.has-hover ? Tema.play.with-alpha(0.5) : Tema.hondo;
                     border-width: 1px;
                     border-color: Tema.play.with-alpha(0.6);
-                    escuchar-texto := Text { text: cursor >= 0 ? "■  Parar" : "▶  Escuchar región"; font-size: Tema.texto-normal; font-weight: 600; color: Tema.texto; horizontal-alignment: center; vertical-alignment: center; }
-                    zona-escuchar := TouchArea { mouse-cursor: pointer; clicked => { escuchar(cursor >= 0 ? -2 : -1); } }
+                    escuchar-texto := Text { text: cursor >= 0 ? "■  Parar" : "▶  Escuchar (Espacio)"; font-size: Tema.texto-normal; font-weight: 600; color: Tema.texto; horizontal-alignment: center; vertical-alignment: center; }
+                    zona-escuchar := TouchArea { mouse-cursor: pointer; clicked => { escuchar(cursor >= 0 ? -2 : -3); } }
                 }
                 Rectangle {
                     width: restablecer-texto.preferred-width + 20px;
@@ -321,10 +389,37 @@ export component EditorAfinacion inherits Rectangle {
             height: filas * alto;
             background: #ffffff10;
         }
+        // Fondo: clic elige desde dónde se escucha (y deja de elegir notas); doble clic toca desde
+        // ahí. Con el lápiz, arrastrar dibuja el tono.
         TouchArea {
             width: ancho-contenido;
             height: filas * alto;
-            clicked => { elegir(-1, 0); }
+            mouse-cursor: lapiz ? MouseCursor.crosshair : MouseCursor.default;
+            pointer-event(e) => {
+                if lapiz && e.button == PointerEventButton.left && e.kind == PointerEventKind.down {
+                    dibujar(self.mouse-x / 1px / px-seg, tecla-alta + 0.5 - self.mouse-y / alto, true);
+                }
+                if lapiz && e.button == PointerEventButton.left && e.kind == PointerEventKind.up {
+                    soltar();
+                }
+            }
+            moved => {
+                if lapiz && self.pressed {
+                    dibujar(self.mouse-x / 1px / px-seg, tecla-alta + 0.5 - self.mouse-y / alto, false);
+                }
+            }
+            clicked => {
+                if !lapiz {
+                    elegir(-1, 0);
+                    cambiar-posicion(self.mouse-x / 1px / px-seg);
+                }
+            }
+            double-clicked => {
+                if !lapiz {
+                    cambiar-posicion(self.mouse-x / 1px / px-seg);
+                    escuchar(-3);
+                }
+            }
             scroll-event(e) => {
                 if e.modifiers.control || e.modifiers.shift {
                     zoom(e.delta-y > 0 ? px-seg * 1.25 : px-seg / 1.25);
@@ -361,6 +456,7 @@ export component EditorAfinacion inherits Rectangle {
             px-seg: px-seg;
             alto: alto;
             tecla-alta: tecla-alta;
+            bloqueado: lapiz;
             elegir(m) => { root.elegir(i, m); }
             mover(t) => { root.mover(i, t); }
             // Al soltar (después de moverla o con un clic) se escucha sola esa nota.
@@ -377,6 +473,23 @@ export component EditorAfinacion inherits Rectangle {
             stroke: #8fb0ff;
             stroke-width: 1.6px;
             commands: curva-nueva;
+        }
+        // Posición desde donde se escucha.
+        Rectangle {
+            x: posicion * px-seg * 1px;
+            width: 1px;
+            height: filas * alto;
+            background: #ffffff70;
+        }
+        Path {
+            x: posicion * px-seg * 1px - 5px;
+            y: 0;
+            width: 10px;
+            height: 8px;
+            viewbox-width: 10;
+            viewbox-height: 8;
+            fill: #ffffffb0;
+            commands: "M 0 0 L 10 0 L 5 8 Z";
         }
         // Cursor: lo que se escucha desde el editor o la canción sonando.
         if cursor >= 0: Rectangle {

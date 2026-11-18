@@ -38,6 +38,14 @@ fn lista(k: FxKind) -> &'static [Preset] {
             ("Teléfono", &[("B1 activa", 1.0), ("B1 tipo", 3.0), ("B1 Hz", 400.0), ("B1 pendiente", 2.0), ("B8 activa", 1.0), ("B8 tipo", 4.0), ("B8 Hz", 3500.0), ("B8 pendiente", 2.0), ("B5 activa", 1.0), ("B5 Hz", 1500.0), ("B5 dB", 6.0)]),
             ("Lados abiertos (M/S)", &[("B7 activa", 1.0), ("B7 Hz", 8000.0), ("B7 dB", 3.0), ("B7 canal", 2.0), ("B1 activa", 1.0), ("B1 tipo", 3.0), ("B1 Hz", 150.0), ("B1 canal", 2.0)]),
         ],
+        VozLimpia => &[
+            ("Suave (natural)", &[("Limpieza", 0.55), ("Ruido", 0.8), ("Reverberación", 0.4), ("Fondo dB", -30.0)]),
+            ("Podcast", &[("Limpieza", 0.9), ("Ruido", 1.0), ("Reverberación", 0.8), ("Sala s", 0.6), ("Fondo dB", -60.0)]),
+            ("Solo ruido", &[("Limpieza", 0.85), ("Ruido", 1.0), ("Reverberación", 0.0), ("Fondo dB", -50.0)]),
+            ("Solo sala y eco", &[("Limpieza", 0.85), ("Ruido", 0.0), ("Reverberación", 1.0), ("Sala s", 1.2)]),
+            ("Sala grande", &[("Limpieza", 1.0), ("Ruido", 0.9), ("Reverberación", 1.0), ("Sala s", 2.5), ("Fondo dB", -60.0)]),
+            ("Exterior con viento", &[("Limpieza", 1.0), ("Ruido", 1.0), ("Reverberación", 0.2), ("Graves", 1.0), ("Cuerpo", 0.8), ("Aire", 0.6)]),
+        ],
         Compressor => &[
             ("Voz suave", &[("Umbral dB", -20.0), ("Ratio", 3.0), ("Ataque ms", 10.0), ("Release ms", 120.0), ("Ganancia dB", 4.0), ("Rodilla dB", 6.0)]),
             ("Voz al frente", &[("Umbral dB", -26.0), ("Ratio", 6.0), ("Ataque ms", 3.0), ("Release ms", 80.0), ("Ganancia dB", 8.0), ("Rodilla dB", 4.0)]),

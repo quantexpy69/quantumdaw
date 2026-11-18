@@ -145,6 +145,10 @@ export struct Dispositivo {
     eq-escala: float,
     eq-solo: int,
     eq-compensacion: string,
+    // QUANTUM Voz Limpia: su espectrograma en vivo (voz y lo quitado) y cuánto baja cada banda (dB).
+    editor-voz: bool,
+    espectrograma: image,
+    voz-bandas: [float],
 }
 
 // Un efecto que se puede agregar, con su categoría.

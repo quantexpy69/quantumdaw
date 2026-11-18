@@ -25,7 +25,7 @@ fn categoria(k: FxKind) -> &'static str {
         Drive | LoFi | TapePro => "Color",
         Phaser | Flanger | AutoPan | AutoFiltro | PuertaRitmica | FiltroDj | Desplazador
         | TapeStop => "Modulación",
-        Tune | VozAlFrente | Afinador | VocalPro => "Voz",
+        Tune | VozAlFrente | VozLimpia | Afinador | VocalPro => "Voz",
         _ => "Utilidad",
     }
 }
@@ -48,6 +48,7 @@ pub fn descripcion(k: FxKind) -> &'static str {
         Chorus => "Duplica la señal con pequeñas variaciones de tono: más ancho y brillo.",
         DeEsser => "Suaviza las eses y los sonidos sibilantes de la voz.",
         AntiPop => "Detecta y quita los golpes de aire (p, b) de las grabaciones de voz.",
+        VozLimpia => "Deja solo la voz: quita el ruido de fondo (red neuronal), el eco y la reverberación de la sala. Limpieza general y por bandas, cuánto fondo conservar y escuchar lo quitado, con espectrograma en vivo.",
         VozAlFrente => "Cadena lista para la voz: limpia, comprime y la pone delante de la mezcla.",
         Ancho => "Abre o cierra la imagen estéreo; también pasa a mono.",
         AutoPan => "Mueve el sonido de un lado a otro al ritmo de la canción.",
@@ -296,7 +297,8 @@ pub fn vista(fx: &Fx, sr: f32) -> Dispositivo {
         formato: crate::plugins::formato(fx).into(),
         ventana: crate::plugins::tiene_ventana(fx),
         presets: ModelRc::new(VecModel::from(crate::presets::nombres(fx).into_iter().map(SharedString::from).collect::<Vec<_>>())),
-        vivo: fx.kind != FxKind::EqPro,
+        vivo: !matches!(fx.kind, FxKind::EqPro | FxKind::VozLimpia),
+        editor_voz: fx.kind == FxKind::VozLimpia,
         ..eq_vista(fx, sr)
     }
 }
@@ -510,6 +512,9 @@ pub fn eq_cambiar(fx: &Fx, b: i32, campo: &str, a: f32, c: f32) -> Option<i32> {
 /// trazo en 160 × 40) y los niveles actuales. Devuelve si cambió algo.
 pub fn vivo(fx: &Fx, d: &mut Dispositivo) -> bool {
     let v = &fx.vivo;
+    if fx.kind == FxKind::VozLimpia {
+        return voz_vivo(fx, d);
+    }
     if fx.kind == FxKind::EqPro {
         // Analizador del EQ (después y, si se pidió, antes) y los medidores de entrada y salida.
         let nivel = |x: f32| ((20.0 * x.max(1e-6).log10() + 60.0) / 60.0).clamp(0.0, 1.0);
@@ -620,4 +625,73 @@ mod pruebas {
         assert!(!filtrado.is_empty());
         assert!(filtrado.iter().all(|t| { let e = &todo[t.indice as usize]; e.nombre().to_lowercase().contains("reverb") || e.detalle().to_lowercase().contains("reverb") }));
     }
+}
+
+// ── QUANTUM Voz Limpia ──
+
+/// Columnas del espectrograma (unos 8 s a 30 cuadros por segundo).
+const COLUMNAS: usize = 240;
+
+thread_local! {
+    /// Historia del espectrograma de cada Voz Limpia (por la dirección del efecto): por columna, el
+    /// nivel de entrada y lo quitado de cada banda.
+    static HISTORIA: std::cell::RefCell<std::collections::HashMap<usize, std::collections::VecDeque<Vec<(f32, f32)>>>> = Default::default();
+}
+
+/// Espectrograma, medidores y reducción por banda de la tarjeta de Voz Limpia.
+fn voz_vivo(fx: &Fx, d: &mut Dispositivo) -> bool {
+    let nivel = |x: f32| ((20.0 * x.max(1e-6).log10() + 60.0) / 60.0).clamp(0.0, 1.0);
+    // Nivel de cada banda en dBFS aproximados (la FFT de 1024 con ventana suma unos 50 dB).
+    let columna: Vec<(f32, f32)> = fx.promedio.iter().zip(&fx.reduccion).map(|(e, q)| (e.get() - 50.0, q.get())).collect();
+    if columna.is_empty() {
+        return false;
+    }
+    let bandas = columna.len();
+    let filas = HISTORIA.with(|h| {
+        let mut h = h.borrow_mut();
+        let cola = h.entry(fx as *const Fx as usize).or_default();
+        cola.push_back(columna.clone());
+        while cola.len() > COLUMNAS {
+            cola.pop_front();
+        }
+        cola.clone()
+    });
+    let mut img = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(COLUMNAS as u32, bandas as u32);
+    let ancho = COLUMNAS;
+    let vacias = COLUMNAS - filas.len();
+    for (x, col) in filas.iter().enumerate() {
+        for (b, &(db, quitado)) in col.iter().enumerate() {
+            let y = bandas - 1 - b;
+            let l = ((db + 90.0) / 90.0).clamp(0.0, 1.0);
+            let q = (quitado / 24.0).clamp(0.0, 1.0);
+            // Lo que queda (la voz): de oscuro a blanco azulado; lo quitado: naranja.
+            let voz = l * (1.0 - q);
+            let fuera = l * q;
+            let r = (13.0 + voz.powf(1.4) * 200.0 + fuera * 240.0).min(255.0) as u8;
+            let g = (14.0 + voz.powf(1.4) * 220.0 + fuera * 120.0).min(255.0) as u8;
+            let bl = (17.0 + voz.powf(1.2) * 238.0 + fuera * 40.0).min(255.0) as u8;
+            img.make_mut_slice()[y * ancho + vacias + x] = slint::Rgba8Pixel { r, g, b: bl, a: 255 };
+        }
+    }
+    for y in 0..bandas {
+        for x in 0..vacias {
+            img.make_mut_slice()[y * ancho + x] = slint::Rgba8Pixel { r: 13, g: 14, b: 17, a: 255 };
+        }
+    }
+    d.espectrograma = slint::Image::from_rgba8(img);
+    // Reducción promedio de cada una de las 6 bandas de limpieza.
+    let bordes = engine::voz_limpia::BORDES;
+    let mut suma = [0.0f32; 6];
+    let mut cuenta = [0u32; 6];
+    for (k, &(_, q)) in columna.iter().enumerate() {
+        let f = engine::frecuencia_banda(k);
+        let b = bordes.iter().filter(|&&x| f >= x).count();
+        suma[b] += q;
+        cuenta[b] += 1;
+    }
+    let reduccion: Vec<f32> = (0..6).map(|b| suma[b] / cuenta[b].max(1) as f32).collect();
+    d.voz_bandas = ModelRc::new(VecModel::from(reduccion));
+    let v = &fx.vivo;
+    (d.nivel_entrada, d.nivel_salida) = (nivel(v.nivel[0].get()), nivel(v.nivel[1].get()));
+    true
 }

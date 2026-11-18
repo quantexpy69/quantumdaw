@@ -44,6 +44,15 @@ pub struct Sesion {
     sibilantes: Vec<bool>,
     /// Lo que se está escuchando desde el editor: desde qué segundo de la región.
     escucha_desde: f32,
+    /// Desde dónde se escucha con Espacio o «Escuchar» (segundos de la región).
+    pub posicion: f32,
+    /// Tono dibujado a mano con el lápiz (uno por tramo del análisis) y el último punto dibujado.
+    dibujo: Vec<Option<f32>>,
+    ultimo_trazo: Option<(usize, f32)>,
+    /// Corrección automática: tónica (0 = do), escala (de `afinacion::ESCALAS`) y fuerza (0..1).
+    pub tonica: usize,
+    pub escala: usize,
+    pub fuerza: f32,
 }
 
 impl Sesion {
@@ -89,8 +98,9 @@ impl Estado {
         }
         let n = notas.len();
         let sibilantes = afinacion::sibilantes(&tramo, sr, &analisis);
+        let n_tramos = analisis.tono.len();
         let nombre = std::path::Path::new(&buf.file).file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| buf.file.clone());
-        self.afinacion = Some(Sesion { pista: i, inicio: c.start, original: tramo, nombre, actual: None, buf_original: buf, offset_original: c.offset, analisis, elegidas: vec![false; n], notas, px_seg: 120.0, enderezar: 0.0, vibrato: 1.0, transicion: 0.0, ganancia: 0.0, ajustes: Ajustes::default(), sibilantes, escucha_desde: 0.0 });
+        self.afinacion = Some(Sesion { pista: i, inicio: c.start, original: tramo, nombre, actual: None, buf_original: buf, offset_original: c.offset, analisis, elegidas: vec![false; n], notas, px_seg: 120.0, enderezar: 0.0, vibrato: 1.0, transicion: 0.0, ganancia: 0.0, ajustes: Ajustes::default(), sibilantes, escucha_desde: 0.0, posicion: 0.0, dibujo: vec![None; n_tramos], ultimo_trazo: None, tonica: 0, escala: 0, fuerza: 1.0 });
         Ok(format!("{n} notas encontradas en {:.1} s: arrástralas para corregirlas", t0.elapsed().as_secs_f32()))
     }
 
@@ -99,11 +109,11 @@ impl Estado {
         let sr = self.sr();
         let Some((i, j)) = self.region_afinada() else { return };
         let Some(s) = self.afinacion.as_mut() else { return };
-        let sin_cambios = s.notas.iter().all(|n| !n.corregida()) && s.ajustes.sibilancias.abs() < 0.01;
+        let sin_cambios = s.notas.iter().all(|n| !n.corregida()) && s.ajustes.sibilancias.abs() < 0.01 && s.dibujo.iter().all(|d| d.is_none());
         let nuevo = if sin_cambios {
             None
         } else {
-            let audio = afinacion::aplicar(&s.original, sr, &s.analisis, &s.notas, &s.ajustes);
+            let audio = afinacion::aplicar_dibujo(&s.original, sr, &s.analisis, &s.notas, &s.ajustes, &s.dibujo);
             Some(AudioBuf::new(format!("{} afinada", s.nombre), audio))
         };
         let c = &mut self.pistas[i].clips[j];
@@ -126,7 +136,7 @@ impl Estado {
             return;
         };
         let a = &s.analisis;
-        let destino = afinacion::curva_destino(a, &s.notas);
+        let destino = afinacion::con_dibujo(afinacion::curva_destino(a, &s.notas), &a.tono, &s.dibujo);
         let tonos: Vec<f32> = a.tono.iter().flatten().copied().collect();
         let (lo, hi) = tonos.iter().fold((f32::MAX, f32::MIN), |(l, h), t| (l.min(*t), h.max(*t)));
         let mover_max = s.notas.iter().map(|n| n.mover.abs()).fold(0.0f32, f32::max);
@@ -188,6 +198,11 @@ impl Estado {
         w.set_afinacion_transicion(s.transicion);
         w.set_afinacion_ganancia(s.ganancia);
         w.set_afinacion_sibilancias(s.ajustes.sibilancias);
+        w.set_afinacion_posicion(s.posicion);
+        w.set_afinacion_tonica(NOMBRES[s.tonica % 12].into());
+        w.set_afinacion_escala(afinacion::ESCALAS[s.escala.min(afinacion::ESCALAS.len() - 1)].0.into());
+        w.set_afinacion_fuerza(s.fuerza);
+        w.set_afinacion_hay_dibujo(s.dibujo.iter().any(|d| d.is_some()));
         w.set_afinacion_notas(ModelRc::new(VecModel::from(notas)));
         w.set_afinacion_curva_original(curva(&a.tono).into());
         w.set_afinacion_curva_nueva(curva(&destino).into());
@@ -254,13 +269,65 @@ impl Estado {
         }
     }
 
+    /// Corrección automática: cada nota (las elegidas o todas) hacia la nota más cercana de la
+    /// escala elegida, con la fuerza elegida (100 % = justo en la nota).
     pub fn afinacion_corregir_todo(&mut self) {
         if let Some(s) = self.afinacion.as_mut() {
             let d = s.destino();
             for k in d {
                 let n = &mut s.notas[k];
-                n.mover = (n.centro + n.mover).round() - n.centro;
+                let meta = afinacion::a_la_escala(n.centro, s.tonica, s.escala);
+                n.mover = (meta - n.centro) * s.fuerza;
             }
+        }
+    }
+
+    /// Ajustes de la corrección automática: «tonica» (0..11), «escala», «fuerza» (0..1).
+    pub fn afinacion_auto(&mut self, que: &str, v: f32) {
+        if let Some(s) = self.afinacion.as_mut() {
+            match que {
+                "tonica" => s.tonica = (v.max(0.0) as usize) % 12,
+                "escala" => s.escala = (v.max(0.0) as usize) % afinacion::ESCALAS.len(),
+                "fuerza" => s.fuerza = v.clamp(0.0, 1.0),
+                _ => {}
+            }
+        }
+    }
+
+    /// Lápiz: dibuja el tono `tono` (MIDI con decimales) en el segundo `t` de la región, unido al
+    /// punto anterior del mismo trazo.
+    pub fn afinacion_dibujar(&mut self, t: f32, tono: f32, primero: bool) {
+        let Some(s) = self.afinacion.as_mut() else { return };
+        let paso = s.analisis.paso_s;
+        let k = ((t - 0.032) / paso).round().max(0.0) as usize;
+        if k >= s.dibujo.len() {
+            return;
+        }
+        match s.ultimo_trazo.filter(|_| !primero) {
+            Some((k0, t0)) if k0 != k => {
+                let (a, b) = (k0.min(k), k0.max(k));
+                for i in a..=b {
+                    let x = (i as f32 - k0 as f32) / (k as f32 - k0 as f32);
+                    s.dibujo[i] = Some(t0 + (tono - t0) * x);
+                }
+            }
+            _ => s.dibujo[k] = Some(tono),
+        }
+        s.ultimo_trazo = Some((k, tono));
+    }
+
+    pub fn afinacion_borrar_dibujo(&mut self) {
+        if let Some(s) = self.afinacion.as_mut() {
+            s.dibujo.iter_mut().for_each(|d| *d = None);
+            s.ultimo_trazo = None;
+        }
+    }
+
+    /// Elige desde dónde se escucha (segundos de la región).
+    pub fn afinacion_posicion(&mut self, t: f32) {
+        let sr = self.sr();
+        if let Some(s) = self.afinacion.as_mut() {
+            s.posicion = t.clamp(0.0, s.original.len() as f32 / sr);
         }
     }
 
@@ -320,9 +387,16 @@ impl Estado {
             motor.preview.store(None);
             return;
         }
+        // Espacio: si suena algo del editor, para; si no, toca la frase desde la posición.
+        let sonando = motor.preview.load().as_ref().is_some_and(|p| (motor.preview_pos.load(std::sync::atomic::Ordering::Relaxed) as usize) < p.len());
+        if k == -3 && sonando {
+            motor.preview.store(None);
+            return;
+        }
         let audio: &[[f32; 2]] = s.actual.as_ref().map_or(&s.original[..], |b| &b.frames[..]);
         let (desde, hasta) = match usize::try_from(k).ok().and_then(|k| s.notas.get(k)) {
             Some(n) => ((n.inicio as f32 * s.analisis.paso_s + 0.032 - 0.04).max(0.0), n.fin as f32 * s.analisis.paso_s + 0.032 + 0.06),
+            None if k == -3 => (s.posicion, audio.len() as f32 / sr),
             None => (0.0, audio.len() as f32 / sr),
         };
         let (a, b) = (((desde * sr) as usize).min(audio.len()), ((hasta * sr) as usize).min(audio.len()));
