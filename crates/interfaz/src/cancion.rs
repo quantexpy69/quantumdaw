@@ -272,6 +272,10 @@ impl Estado {
                 ts.monitor = t.params.monitor.load(Relaxed);
                 if t.tipo == TipoPista::Audio {
                     ts.input = t.entrada.a_proyecto().0;
+                    ts.sends = t.envios.clone();
+                    ts.no_master = t.salida.is_some();
+                    ts.salida = t.salida;
+                    ts.bus = t.bus;
                 }
                 ts.teclado = t.teclado.clone().unwrap_or_default();
                 ts.height = t.alto;
@@ -468,6 +472,9 @@ impl Estado {
             // Entrada de la interfaz (mono o par estéreo) y teclado MIDI de la pista.
             pista.entrada = crate::entradas::EntradaAudio::de_proyecto(ts.input, ts.kind != TrackKind::AudioMono);
             pista.teclado = (!ts.teclado.is_empty()).then(|| ts.teclado.clone());
+            pista.envios = ts.sends.clone();
+            pista.salida = ts.salida;
+            pista.bus = ts.bus;
             pista.alto = if ts.height > 0.0 {
                 ts.height.clamp(crate::ALTO_MIN, crate::ALTO_MAX)
             } else {

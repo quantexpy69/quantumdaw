@@ -226,6 +226,12 @@ pub struct TrackState {
     /// Ruteo: envíos (índice de pista destino, ganancia) y si la salida NO va al master.
     pub sends: Vec<(usize, f32)>,
     pub no_master: bool,
+    /// Salida a un bus (índice de la pista bus) en vez del master.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub salida: Option<usize>,
+    /// Pista bus (recibe envíos de otras pistas; sin regiones ni entrada).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub bus: bool,
     /// Tomas (una lista de regiones por toma) y comp: (inicio, fin, toma) en segundos.
     pub takes: Vec<Vec<ClipState>>,
     /// Escenario de clips (Clip Stage): una región o nada por escena.

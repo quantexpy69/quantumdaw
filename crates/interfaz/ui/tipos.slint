@@ -1,6 +1,19 @@
 // Datos que la parte en Rust le pasa a la interfaz.
 
 // Un canal del mixer (pista o master).
+// Un envío de un canal: a qué pista va y cuánto (posición de fader 0..1 y en dB).
+export struct EnvioVista {
+    destino: string,
+    nivel: float,
+    db: string,
+}
+
+// Una pista bus (para elegirla como destino de un envío o de la salida).
+export struct BusVista {
+    nombre: string,
+    indice: int,
+}
+
 export struct Canal {
     nombre: string,
     color: color,
@@ -24,6 +37,10 @@ export struct Canal {
     efectos: [string],
     // Tipo de pista: 0 audio, 1 instrumento, 2 video.
     tipo: int,
+    // Ruteo: envíos (después del fader), adónde sale («Master» o un bus) y si es un bus.
+    envios: [EnvioVista],
+    salida: string,
+    es-bus: bool,
 }
 
 // Una región en el arreglo (en segundos) con su forma de onda.

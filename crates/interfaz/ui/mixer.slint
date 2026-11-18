@@ -1,6 +1,6 @@
 // Mixer de QUANTUM: tiras de canal con el master fijo a la derecha.
 import { Tema, Escala, ZonaSoltar } from "tema.slint";
-import { Canal, Medicion } from "tipos.slint";
+import { Canal, Medicion, BusVista } from "tipos.slint";
 import { BotonEstado, Perilla, Fader, Ranura, Lectura } from "controles.slint";
 
 // Gris de un canal en mute o que no suena por un solo: así se ve de lejos qué está callado.
@@ -15,6 +15,11 @@ component Tira inherits Rectangle {
     in property <bool> elegida;
     // Número de la pista (-3 el master) para soltar efectos o librerías arrastradas.
     in property <int> indice: -1;
+    // Buses (destinos de envíos y salida), envíos («agregar» al bus k, -1 uno nuevo; «nivel» del
+    // envío k; «quitar») y salida (bus, o -1 el master).
+    in property <[BusVista]> buses;
+    callback envio(string, int, float);
+    callback salida(int);
     callback fader(float);
     callback pan(float);
     callback boton(string);
@@ -54,6 +59,74 @@ component Tira inherits Rectangle {
             if !es-master: MenuItem { title: "Eliminar pista"; activated => { borrar(); } }
         }
     }
+    menu-envio := PopupWindow {
+        x: 4px;
+        y: 120px;
+        width: root.width + 60px;
+        close-policy: close-on-click-outside;
+        Rectangle {
+            background: Tema.emergente;
+            border-radius: Tema.r-medio;
+            border-width: 1px;
+            border-color: Tema.borde;
+            drop-shadow-blur: 14px;
+            drop-shadow-color: #000000a0;
+            VerticalLayout {
+                padding: 5px;
+                spacing: 1px;
+                Text { height: 20px; text: "Enviar a"; font-size: 9.5px; font-weight: 700; color: Tema.tenue; vertical-alignment: center; }
+                for b in buses: Rectangle {
+                    visible: b.indice != indice;
+                    height: b.indice != indice ? 24px : 0px;
+                    border-radius: Tema.r-chico;
+                    background: zona-b.has-hover ? Tema.superficie-acento : transparent;
+                    Text { x: 8px; text: b.nombre; font-size: Tema.texto-normal; color: Tema.texto; vertical-alignment: center; }
+                    zona-b := TouchArea { mouse-cursor: pointer; clicked => { envio("agregar", b.indice, 0); menu-envio.close(); } }
+                }
+                Rectangle {
+                    height: 24px;
+                    border-radius: Tema.r-chico;
+                    background: zona-nb.has-hover ? Tema.superficie-acento : transparent;
+                    Text { x: 8px; text: "+ Bus nuevo"; font-size: Tema.texto-normal; font-weight: 600; color: Tema.acento.brighter(0.3); vertical-alignment: center; }
+                    zona-nb := TouchArea { mouse-cursor: pointer; clicked => { envio("agregar", -1, 0); menu-envio.close(); } }
+                }
+            }
+        }
+    }
+    menu-salida := PopupWindow {
+        x: 4px;
+        y: root.height - 160px;
+        width: root.width + 60px;
+        close-policy: close-on-click-outside;
+        Rectangle {
+            background: Tema.emergente;
+            border-radius: Tema.r-medio;
+            border-width: 1px;
+            border-color: Tema.borde;
+            drop-shadow-blur: 14px;
+            drop-shadow-color: #000000a0;
+            VerticalLayout {
+                padding: 5px;
+                spacing: 1px;
+                Text { height: 20px; text: "Salida"; font-size: 9.5px; font-weight: 700; color: Tema.tenue; vertical-alignment: center; }
+                Rectangle {
+                    height: 24px;
+                    border-radius: Tema.r-chico;
+                    background: zona-m.has-hover ? Tema.superficie-acento : (canal.salida == "Master" ? Tema.seleccion : transparent);
+                    Text { x: 8px; text: "Master"; font-size: Tema.texto-normal; color: Tema.texto; vertical-alignment: center; }
+                    zona-m := TouchArea { mouse-cursor: pointer; clicked => { salida(-1); menu-salida.close(); } }
+                }
+                for b in buses: Rectangle {
+                    visible: b.indice != indice;
+                    height: b.indice != indice ? 24px : 0px;
+                    border-radius: Tema.r-chico;
+                    background: zona-s.has-hover ? Tema.superficie-acento : (canal.salida == b.nombre ? Tema.seleccion : transparent);
+                    Text { x: 8px; text: b.nombre; font-size: Tema.texto-normal; color: Tema.texto; vertical-alignment: center; }
+                    zona-s := TouchArea { mouse-cursor: pointer; clicked => { salida(b.indice); menu-salida.close(); } }
+                }
+            }
+        }
+    }
     // Filo de luz a la izquierda, como el borde de un módulo de consola.
     Rectangle {
         x: 1px;
@@ -70,13 +143,20 @@ component Tira inherits Rectangle {
         padding: 8px;
         padding-top: 10px;
         spacing: 6px;
-        // Barra del color de la pista.
+        // Barra del color de la pista (un bus lo dice).
         Rectangle {
             height: 3px;
             background: tono;
         }
+        // Un bus no tiene entrada: en su lugar, su marca (mismo alto, todo queda alineado).
+        if canal.es-bus: Rectangle {
+            height: 18px;
+            border-radius: Tema.r-chico;
+            background: tono.with-alpha(0.85);
+            Text { text: "BUS"; font-size: 9px; font-weight: 800; letter-spacing: 1px; color: #101114; horizontal-alignment: center; vertical-alignment: center; }
+        }
         // Entrada que graba y escucha (o el teclado MIDI); clic: elegirla.
-        if !es-master && canal.entrada != "": Rectangle {
+        if !es-master && !canal.es-bus && canal.entrada != "": Rectangle {
             height: 18px;
             border-radius: Tema.r-chico;
             background: zona-entrada.has-hover ? Tema.superficie-elevada : Tema.hondo;
@@ -115,7 +195,7 @@ component Tira inherits Rectangle {
                 Flickable {
                     // Sin arrastrar para desplazar: el arrastre es de los controles (la rueda desplaza).
                     interactive: false;
-                    height: 66px;
+                    height: 43px;
                     content-height: (canal.efectos.length + 1) * 23px;
                     VerticalLayout {
                         spacing: 3px;
@@ -128,6 +208,44 @@ component Tira inherits Rectangle {
                         Ranura {
                             texto: "+ Efecto";
                             clic => { elegir(); pedir-efecto(); }
+                        }
+                    }
+                }
+                // Envíos: alto fijo para que todas las tiras queden alineadas.
+                if !es-master: Flickable {
+                    interactive: false;
+                    height: 39px;
+                    content-height: (canal.envios.length + 1) * 21px;
+                    VerticalLayout {
+                        spacing: 3px;
+                        alignment: start;
+                        for env[k] in canal.envios: Rectangle {
+                            height: 18px;
+                            border-radius: Tema.r-chico;
+                            background: Tema.hondo;
+                            border-width: 1px;
+                            border-color: zona-env.has-hover ? Tema.seleccion-borde : Tema.separador;
+                            clip: true;
+                            property <float> al-tocar;
+                            Rectangle { x: 0; width: parent.width * env.nivel; background: tono.with-alpha(0.35); }
+                            Text { x: 5px; width: parent.width - 40px; text: env.destino; font-size: 9px; font-weight: 600; color: Tema.texto; vertical-alignment: center; overflow: elide; }
+                            Text { x: parent.width - 36px; width: 32px; text: env.db; font-size: 9px; color: Tema.tenue; vertical-alignment: center; horizontal-alignment: right; }
+                            zona-env := TouchArea {
+                                mouse-cursor: ew-resize;
+                                pointer-event(e) => { if e.kind == PointerEventKind.down { al-tocar = env.nivel; } }
+                                moved => { if self.pressed { envio("nivel", k, Math.clamp(al-tocar + (self.mouse-x - self.pressed-x) / self.width, 0, 1)); } }
+                                double-clicked => { envio("nivel", k, Escala.pos-de-db(0)); }
+                            }
+                            ContextMenuArea {
+                                Menu {
+                                    MenuItem { title: "Envío a 0 dB"; activated => { envio("nivel", k, Escala.pos-de-db(0)); } }
+                                    MenuItem { title: "Quitar el envío"; activated => { envio("quitar", k, 0); } }
+                                }
+                            }
+                        }
+                        Ranura {
+                            texto: "+ Envío";
+                            clic => { elegir(); menu-envio.show(); }
                         }
                     }
                 }
@@ -181,6 +299,16 @@ component Tira inherits Rectangle {
                 }
             }
         }
+        // Salida: al master o a un bus.
+        if !es-master: Rectangle {
+            height: 18px;
+            border-radius: Tema.r-chico;
+            background: zona-salida.has-hover ? Tema.superficie-elevada : Tema.hondo;
+            border-width: 1px;
+            border-color: canal.salida != "Master" ? Tema.acento : Tema.separador;
+            Text { x: 5px; width: parent.width - 10px; text: "→ " + canal.salida; font-size: 9.5px; font-weight: 600; color: Tema.texto; vertical-alignment: center; overflow: elide; }
+            zona-salida := TouchArea { mouse-cursor: pointer; clicked => { elegir(); menu-salida.show(); } }
+        }
         // Nombre en la cinta de rotulación: oscura, con el color de la pista a la izquierda.
         Rectangle {
             height: 24px;
@@ -224,6 +352,9 @@ export component VistaMixer inherits Rectangle {
     callback pedir-efecto(int);
     callback ver-efectos(int);
     callback accion-pista(int, string);
+    in property <[BusVista]> buses;
+    callback envio(int, string, int, float);
+    callback salida(int, int);
     background: Tema.superficie-fondo;
 
     HorizontalLayout {
@@ -244,6 +375,9 @@ export component VistaMixer inherits Rectangle {
                 for c[i] in canales: Tira {
                     canal: c;
                     indice: i;
+                    buses: buses;
+                    envio(q, k, v) => { root.envio(i, q, k, v); }
+                    salida(b) => { root.salida(i, b); }
                     medida: i < medidas.length ? medidas[i] : { pico-db: "-∞" };
                     elegida: i == elegido;
                     elegir => { elegido = i; tomar-foco(); }

@@ -140,6 +140,11 @@ fn compas_s() -> f32 {
 /// Una pista: sus parámetros (compartidos con el hilo de audio) y sus regiones.
 #[derive(Clone)]
 struct Pista {
+    /// Envíos (pista destino, ganancia lineal, después del fader), salida a un bus (o al master)
+    /// y si es una pista bus.
+    envios: Vec<(usize, f32)>,
+    salida: Option<usize>,
+    bus: bool,
     nombre: String,
     color: u32,
     params: Arc<Params>,
@@ -186,6 +191,9 @@ impl Pista {
     fn nueva(nombre: String, color: u32, tipo: TipoPista, clips: Vec<Clip>) -> Self {
         let synth = (tipo == TipoPista::Instrumento).then(|| Arc::new(Synth::default()));
         Self {
+            envios: vec![],
+            salida: None,
+            bus: false,
             nombre,
             color,
             params: Arc::new(Params::default()),
@@ -236,9 +244,10 @@ fn nodo(p: &Pista, canales_entrada: usize, puerto: Option<u8>) -> Node {
         vol_auto: p.vol_auto.clone(),
         pan_auto: p.pan_auto.clone(),
         gain_auto: vec![],
-        sends: vec![],
-        to_master: true,
-        bus: false,
+        // Envíos y, si sale a un bus, un envío más a 0 dB en lugar del master.
+        sends: p.envios.iter().copied().chain(p.salida.map(|b| (b, 1.0))).collect(),
+        to_master: p.salida.is_none(),
+        bus: p.bus,
         click: false,
         recv: Node::recv_buffer(),
         salida: Node::recv_buffer(),
@@ -655,6 +664,21 @@ impl Estado {
             TipoPista::Instrumento => 1,
             TipoPista::Video => 2,
         };
+        c.es_bus = p.bus;
+        c.salida = match p.salida.and_then(|b| self.pistas.get(b)) {
+            Some(b) => b.nombre.as_str().into(),
+            None => "Master".into(),
+        };
+        c.envios = ModelRc::new(VecModel::from(
+            p.envios
+                .iter()
+                .map(|&(d, g)| EnvioVista {
+                    destino: self.pistas.get(d).map_or("?".into(), |x| x.nombre.as_str().into()),
+                    nivel: fader_pos(g),
+                    db: texto_db(g),
+                })
+                .collect::<Vec<_>>(),
+        ));
         c
     }
 
@@ -1025,6 +1049,15 @@ impl Estado {
             return;
         }
         self.pistas.remove(i);
+        for p in &mut self.pistas {
+            p.envios.retain(|e| e.0 != i);
+            p.envios.iter_mut().for_each(|e| if e.0 > i { e.0 -= 1 });
+            p.salida = match p.salida {
+                Some(b) if b == i => None,
+                Some(b) if b > i => Some(b - 1),
+                otra => otra,
+            };
+        }
         self.regiones.remove(i);
         self.canales.remove(i);
         self.arreglo.remove(i);
@@ -1157,6 +1190,68 @@ impl Estado {
     }
 
     /// Agrega una pista vacía de audio o de instrumento.
+    /// Pista bus nueva (sin entrada); devuelve su índice.
+    fn nueva_bus(&mut self) -> usize {
+        let n = self.pistas.iter().filter(|p| p.bus).count() + 1;
+        self.agregar_vacia(TipoPista::Audio);
+        let i = self.pistas.len() - 1;
+        let p = &mut self.pistas[i];
+        p.bus = true;
+        p.nombre = format!("Bus {n}");
+        p.entrada = entradas::EntradaAudio::Ninguna;
+        let c = self.canal(i);
+        self.canales.set_row_data(i, c);
+        self.reconstruir_grafo();
+        i
+    }
+
+    /// Envíos desde el mixer: «agregar» al bus `k` (-1: uno nuevo), «nivel» del envío `k` (posición
+    /// de fader 0..1), «quitar» el envío `k`. Devuelve el aviso.
+    fn mixer_envio(&mut self, i: usize, que: &str, k: i32, v: f32) -> Option<String> {
+        if i >= self.pistas.len() {
+            return None;
+        }
+        let aviso = match que {
+            "agregar" => {
+                let b = if k < 0 { self.nueva_bus() } else { k as usize };
+                if b == i || b >= self.pistas.len() || self.pistas[i].envios.iter().any(|e| e.0 == b) {
+                    return None;
+                }
+                self.pistas[i].envios.push((b, 10f32.powf(-12.0 / 20.0)));
+                Some(format!("«{}» envía a «{}» (sube el envío para mandar más)", self.pistas[i].nombre, self.pistas[b].nombre))
+            }
+            "nivel" => {
+                let e = self.pistas[i].envios.get_mut(usize::try_from(k).ok()?)?;
+                e.1 = fader_gain(v.clamp(0.0, 1.0));
+                None
+            }
+            "quitar" => {
+                let k = usize::try_from(k).ok().filter(|&k| k < self.pistas[i].envios.len())?;
+                self.pistas[i].envios.remove(k);
+                Some("Envío quitado".into())
+            }
+            _ => return None,
+        };
+        self.reconstruir_grafo();
+        self.refrescar_canales();
+        aviso
+    }
+
+    /// Salida de la pista `i`: el master (`b` < 0) o el bus `b`.
+    fn mixer_salida(&mut self, i: usize, b: i32) -> Option<String> {
+        let b = usize::try_from(b).ok().filter(|&b| b != i && b < self.pistas.len());
+        // Un bus no puede salir a una pista que sale a él (se haría un lazo).
+        if let Some(b) = b
+            && self.pistas.get(b).is_some_and(|x| x.salida == Some(i))
+        {
+            return Some("No se puede: ese bus ya sale a esta pista".into());
+        }
+        self.pistas.get_mut(i)?.salida = b;
+        self.reconstruir_grafo();
+        self.refrescar_canales();
+        Some(format!("«{}» sale a {}", self.pistas[i].nombre, b.map_or("Master".to_string(), |b| format!("«{}»", self.pistas[b].nombre))))
+    }
+
     fn agregar_vacia(&mut self, tipo: TipoPista) {
         let n = self.pistas.iter().filter(|p| p.tipo == tipo).count() + 1;
         let nombre = match tipo {
@@ -2964,6 +3059,15 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
                     w.set_autoguardado(e.ajustes.autoguardado.unwrap_or(5) as i32);
                     w.invoke_mostrar_config_audio();
                 }
+                // Pista bus: recibe envíos de otras pistas (para una reverb o un grupo compartidos).
+                "nueva-bus" => {
+                    e.paso();
+                    let i = e.nueva_bus();
+                    e.elegido = i as i32;
+                    w.set_elegido(i as i32);
+                    e.refrescar_dispositivos();
+                    w.set_estado(format!("«{}» creado: en el mixer, «+ Envío» de cada pista le manda señal", e.pistas[i].nombre).into());
+                }
                 "alternar-multinucleo" => {
                     let v = !e.motor.multinucleo.load(Relaxed);
                     e.motor.multinucleo.store(v, Relaxed);
@@ -3824,6 +3928,30 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
             if let Some(w) = debil.upgrade() {
                 w.set_autoguardado(m);
                 w.set_estado(if m > 0 { format!("Guardado automático cada {m} minutos") } else { "Guardado automático apagado".to_string() }.into());
+            }
+        });
+    }
+    // ── Envíos y salida desde el mixer ──
+    {
+        let (estado, debil) = (estado.clone(), ventana.as_weak());
+        ventana.on_mixer_envio(move |i, que, k, v| {
+            let mut e = estado.borrow_mut();
+            if que == "nivel" { e.gesto() } else { e.paso() }
+            let Ok(i) = usize::try_from(i) else { return };
+            if let (Some(t), Some(w)) = (e.mixer_envio(i, &que, k, v), debil.upgrade()) {
+                w.set_estado(t.into());
+                w.set_total(e.total());
+            }
+        });
+    }
+    {
+        let (estado, debil) = (estado.clone(), ventana.as_weak());
+        ventana.on_mixer_salida(move |i, b| {
+            let mut e = estado.borrow_mut();
+            e.paso();
+            let Ok(i) = usize::try_from(i) else { return };
+            if let (Some(t), Some(w)) = (e.mixer_salida(i, b), debil.upgrade()) {
+                w.set_estado(t.into());
             }
         });
     }
@@ -4937,6 +5065,12 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
             }
             w.set_sonando(motor.playing.load(Relaxed));
             w.set_alto_total(e.alto_total);
+            // Buses (para los menús de envíos y salida del mixer).
+            let buses: Vec<BusVista> = e.pistas.iter().enumerate().filter(|(_, p)| p.bus).map(|(k, p)| BusVista { nombre: p.nombre.as_str().into(), indice: k as i32 }).collect();
+            let actuales = w.get_buses();
+            if actuales.row_count() != buses.len() || buses.iter().enumerate().any(|(k, b)| actuales.row_data(k).as_ref() != Some(b)) {
+                w.set_buses(ModelRc::new(VecModel::from(buses)));
+            }
             // Inspector: la región elegida y la pista.
             e.vista_inspector(&w);
             // Cursor del editor de afinación y del espectral.
@@ -5150,7 +5284,14 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
         match std::env::var("QUANTUM_CAPTURA_PANEL").as_deref() {
             Ok("mixer") => {
                 ventana.set_pestana_panel(1);
-                ventana.set_alto_mixer(470.0);
+                ventana.set_alto_mixer(500.0);
+                // Un bus con un envío y una salida, para ver el ruteo en las tiras.
+                let mut e = estado.borrow_mut();
+                let b = e.nueva_bus();
+                e.pistas[0].envios.push((b, 0.5));
+                e.pistas[1].salida = Some(b);
+                e.reconstruir_grafo();
+                e.refrescar_canales();
             }
             Ok("edicion") => {
                 // Las mismas funciones que usan los tiradores y la cuchilla.

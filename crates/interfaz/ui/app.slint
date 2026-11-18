@@ -2,7 +2,7 @@
 // panel inferior (dispositivos o mixer), biblioteca y barra de estado.
 import { AboutSlint } from "std-widgets.slint";
 import { Tema, Escala, Vidrio, Iconos, Arrastre } from "tema.slint";
-import { RegionInspector, ZonaEspectro, AcordeVista, TempoVista, NotaAfinacion, Canal, Medicion, PistaArreglo, Region, Entrada, Parametro, Dispositivo, TipoEfecto, Libreria, Ficha, DispositivoAudio, NotaRoll, Simbolo, Linea } from "tipos.slint";
+import { BusVista, RegionInspector, ZonaEspectro, AcordeVista, TempoVista, NotaAfinacion, Canal, Medicion, PistaArreglo, Region, Entrada, Parametro, Dispositivo, TipoEfecto, Libreria, Ficha, DispositivoAudio, NotaRoll, Simbolo, Linea } from "tipos.slint";
 import { BotonIcono, Pestana } from "controles.slint";
 import { VistaMixer } from "mixer.slint";
 import { VistaArreglo } from "arreglo.slint";
@@ -213,8 +213,8 @@ export component Ventana inherits Window {
     in-out property <length> alto-mixer: 300px;
     // El mixer necesita alto para sus faders: al abrirlo, el panel crece (si es más bajo).
     function agrandar-para-mixer() {
-        if alto-mixer < 470px {
-            alto-mixer = Math.min(470px, root.height * 0.62);
+        if alto-mixer < 500px {
+            alto-mixer = Math.min(500px, root.height * 0.64);
         }
     }
     // Herramientas del arreglo.
@@ -426,6 +426,10 @@ export component Ventana inherits Window {
     in property <float> pista-ganancia-entrada;
     callback region-accion(string, float);
     callback pista-accion(string, float);
+    // Ruteo: buses, envíos y salida desde el mixer.
+    in property <[BusVista]> buses;
+    callback mixer-envio(int, string, int, float);
+    callback mixer-salida(int, int);
     // Configuración de audio y rendimiento.
     in property <string> latencia;
     in property <int> nucleos: 1;
@@ -1539,6 +1543,9 @@ export component Ventana inherits Window {
                                 canales: canales;
                                 master: master;
                                 medidas: medidas;
+                                buses: buses;
+                                envio(i, q, k, v) => { mixer-envio(i, q, k, v); }
+                                salida(i, b) => { mixer-salida(i, b); }
                                 medida-master: medida-master;
                                 elegido <=> root.elegido;
                                 fader(i, v) => { fader(i, v); }
@@ -1558,6 +1565,9 @@ export component Ventana inherits Window {
                             canales: canales;
                             master: master;
                             medidas: medidas;
+                            buses: buses;
+                            envio(i, q, k, v) => { mixer-envio(i, q, k, v); }
+                            salida(i, b) => { mixer-salida(i, b); }
                             medida-master: medida-master;
                             elegido <=> root.elegido;
                             fader(i, v) => { fader(i, v); }
