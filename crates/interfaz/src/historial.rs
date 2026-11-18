@@ -10,7 +10,7 @@ const PASOS: usize = 100;
 
 /// Valores de un canal: volumen, panorama, mute, solo, monitoreo, armado y ganancia de entrada.
 #[derive(Clone, Copy)]
-struct Mezcla(f32, f32, bool, bool, bool, bool, f32);
+struct Mezcla(f32, f32, bool, bool, bool, bool, f32, bool, i64, i32, f32);
 
 impl Mezcla {
     fn de(p: &Params) -> Self {
@@ -22,6 +22,10 @@ impl Mezcla {
             p.monitor.load(Relaxed),
             p.arm.load(Relaxed),
             p.in_gain.get(),
+            p.invert.load(Relaxed),
+            p.retardo.load(Relaxed),
+            p.transponer.load(Relaxed),
+            p.velocidad.get(),
         )
     }
     fn aplicar(self, p: &Params) {
@@ -32,6 +36,10 @@ impl Mezcla {
         p.monitor.store(self.4, Relaxed);
         p.arm.store(self.5, Relaxed);
         p.in_gain.set(self.6);
+        p.invert.store(self.7, Relaxed);
+        p.retardo.store(self.8, Relaxed);
+        p.transponer.store(self.9, Relaxed);
+        p.velocidad.set(self.10);
     }
 }
 

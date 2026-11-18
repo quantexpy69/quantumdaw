@@ -42,7 +42,7 @@ use std::{
     f64::consts::TAU,
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed},
+        atomic::{AtomicBool, AtomicI32, AtomicI64, AtomicU32, AtomicU64, Ordering::Relaxed},
     },
 };
 
@@ -298,6 +298,11 @@ pub struct Params {
     pub invert: AtomicBool,
     /// La automatización mueve fader y panorama (falso en modo Off o mientras se escribe).
     pub auto_read: AtomicBool,
+    /// Retardo de la pista en frames (negativo: adelanto): mueve lo que suena de sus regiones.
+    pub retardo: AtomicI64,
+    /// Instrumento: semitonos que se suben o bajan las notas y cambio de velocidad (−100..+100 %).
+    pub transponer: AtomicI32,
+    pub velocidad: AtomicF32,
     /// Ganancias efectivas L/R y de monitoreo del bloque anterior (suavizado sin clics).
     cur: [AtomicF32; 3],
 }
@@ -315,6 +320,9 @@ impl Default for Params {
             in_gain: AtomicF32::new(1.0),
             invert: f(),
             auto_read: AtomicBool::new(true),
+            retardo: AtomicI64::new(0),
+            transponer: AtomicI32::new(0),
+            velocidad: AtomicF32::new(0.0),
             in_meter: Default::default(),
             meter: Default::default(),
             cur: Default::default(),
@@ -1122,14 +1130,17 @@ impl Engine {
             // Grabando encima de una pista de audio armada, lo que ya tenía no suena (como en todo DAW):
             // se oye solo la entrada nueva (con monitoreo) y el resto de las pistas.
             let grabando_encima = !cx.offline && node.input.is_some() && p.arm.load(Relaxed) && self.recording.load(Relaxed);
-            if cx.playing && !grabando_encima {
-                node.clips.iter().for_each(|c| c.read(cx.pos, tmp));
+            // Retardo de la pista: sus regiones suenan como si el cursor estuviera `retardo` antes.
+            let pos_clips = cx.pos as i64 - p.retardo.load(Relaxed);
+            if cx.playing && !grabando_encima && pos_clips >= 0 {
+                node.clips.iter().for_each(|c| c.read(pos_clips as u64, tmp));
             }
             let listening = p.monitor.load(Relaxed) || p.arm.load(Relaxed);
             if node.synth.is_some() || node.sampler.is_some() || node.plugin.is_some() {
                 let mut ev = Events::new();
-                if cx.playing {
-                    node.clips.iter().for_each(|c| c.events(cx.pos, cx.end, &mut ev));
+                if cx.playing && pos_clips >= 0 {
+                    let fin = (cx.end as i64 - p.retardo.load(Relaxed)).max(0) as u64;
+                    node.clips.iter().for_each(|c| c.events(pos_clips as u64, fin, &mut ev));
                 }
                 if listening {
                     // Solo lo del teclado que eligió la pista (lo de QUANTUM llega siempre).
@@ -1140,6 +1151,19 @@ impl Engine {
                         }
                     }
                     cx.secuencia.as_slice().iter().for_each(|&(at, e)| ev.push(at, e));
+                }
+                // Transponer y velocidad de la pista (a las notas de las regiones y a lo que se toca).
+                let (st, vel) = (p.transponer.load(Relaxed), p.velocidad.get());
+                if st != 0 || vel.abs() > 0.01 {
+                    for (_, e) in ev.items[..ev.len].iter_mut() {
+                        let tipo = e[0] & 0xF0;
+                        if tipo == 0x90 || tipo == 0x80 || tipo == 0xA0 {
+                            e[1] = (e[1] as i32 + st).clamp(0, 127) as u8;
+                        }
+                        if tipo == 0x90 && e[2] > 0 {
+                            e[2] = (e[2] as f32 * (1.0 + vel / 100.0)).round().clamp(1.0, 127.0) as u8;
+                        }
+                    }
                 }
                 ev.sort();
                 if let Some(plugin) = &node.plugin {
@@ -1180,9 +1204,9 @@ impl Engine {
                 p.in_meter.max(peak);
             }
             // Línea de ganancia de la pista: antes de los efectos, punto a punto (sin escalones).
-            if cx.playing && !node.gain_auto.is_empty() {
+            if cx.playing && !node.gain_auto.is_empty() && pos_clips >= 0 {
                 for (k, s) in tmp.iter_mut().enumerate() {
-                    let g = automation_at(&node.gain_auto, cx.pos + k as u64).map_or(1.0, |db| 10f32.powf(db / 20.0));
+                    let g = automation_at(&node.gain_auto, pos_clips as u64 + k as u64).map_or(1.0, |db| 10f32.powf(db / 20.0));
                     *s = [s[0] * g, s[1] * g];
                 }
             }

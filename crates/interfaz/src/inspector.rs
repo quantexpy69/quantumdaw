@@ -98,10 +98,22 @@ impl Estado {
         Some(if hechas == 1 { format!("Región {que_texto}") } else { format!("{hechas} regiones: {que_texto}") })
     }
 
-    /// Cambios desde el inspector a la pista elegida: «fase» (invertir), «ganancia-entrada» (dB).
+    /// Cambios desde el inspector a la pista elegida: «fase» (invertir), «ganancia-entrada» (dB),
+    /// «retardo» (ms), «transponer» (semitonos), «velocidad» (%) y «automatizacion» (alternar
+    /// entre leer y apagada).
     pub fn inspector_pista(&mut self, que: &str, v: f32) {
-        let Some(p) = usize::try_from(self.elegido).ok().and_then(|i| self.pistas.get(i)) else { return };
+        let sr = self.sr();
+        let Some(i) = usize::try_from(self.elegido).ok().filter(|&i| i < self.pistas.len()) else { return };
+        if que == "automatizacion" {
+            self.pistas[i].auto_apagada = !self.pistas[i].auto_apagada;
+            self.reconstruir_grafo();
+            return;
+        }
+        let p = &self.pistas[i];
         match que {
+            "retardo" => p.params.retardo.store((v.clamp(-200.0, 200.0) / 1000.0 * sr) as i64, Relaxed),
+            "transponer" => p.params.transponer.store((v as i32).clamp(-48, 48), Relaxed),
+            "velocidad" => p.params.velocidad.set(v.clamp(-100.0, 100.0)),
             "fase" => {
                 let x = !p.params.invert.load(Relaxed);
                 p.params.invert.store(x, Relaxed);
@@ -125,6 +137,25 @@ impl Estado {
             }
             if (w.get_pista_ganancia_entrada() - g).abs() > 0.01 {
                 w.set_pista_ganancia_entrada(g);
+            }
+            let retardo = p.params.retardo.load(Relaxed) as f32 / self.sr() * 1000.0;
+            if (w.get_pista_retardo() - retardo).abs() > 0.01 {
+                w.set_pista_retardo(retardo);
+            }
+            let st = p.params.transponer.load(Relaxed);
+            if w.get_pista_transponer() != st {
+                w.set_pista_transponer(st);
+            }
+            let vel = p.params.velocidad.get();
+            if (w.get_pista_velocidad() - vel).abs() > 0.01 {
+                w.set_pista_velocidad(vel);
+            }
+            if w.get_pista_auto_apagada() != p.auto_apagada {
+                w.set_pista_auto_apagada(p.auto_apagada);
+            }
+            let hay = !p.vol_auto.is_empty() || !p.pan_auto.is_empty();
+            if w.get_pista_hay_auto() != hay {
+                w.set_pista_hay_auto(hay);
             }
         }
     }

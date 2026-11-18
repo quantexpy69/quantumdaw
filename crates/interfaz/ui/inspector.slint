@@ -1,6 +1,6 @@
 // Inspector: lo que se puede ver y cambiar de la pista elegida (o del master).
 import { Tema, Escala, Vidrio } from "tema.slint";
-import { Canal, Dispositivo, RegionInspector } from "tipos.slint";
+import { Canal, Dispositivo, RegionInspector, BusVista } from "tipos.slint";
 import { BotonEstado, Perilla } from "controles.slint";
 
 // Fila «nombre: valor» del inspector.
@@ -139,7 +139,87 @@ export component Inspector inherits Vidrio {
     in property <float> ganancia-entrada;
     callback region-accion(string, float);
     callback pista-accion(string, float);
+    // Pista: retardo (ms), transponer (semitonos), velocidad (%) y automatización apagada.
+    in property <float> retardo;
+    in property <int> transponer;
+    in property <float> velocidad;
+    in property <bool> auto-apagada;
+    in property <bool> hay-automatizacion;
+    // Ruteo: los buses, y lo que se hace con envíos («agregar», «nivel», «quitar») y la salida.
+    in property <[BusVista]> buses;
+    callback envio(string, int, float);
+    callback salida(int);
     property <bool> apagada: !es-master && (canal.mute || !canal.audible);
+    property <bool> editando-nombre;
+
+    menu-salida := PopupWindow {
+        x: 12px;
+        y: 150px;
+        width: root.width - 24px;
+        close-policy: close-on-click-outside;
+        Rectangle {
+            background: Tema.emergente;
+            border-radius: Tema.r-medio;
+            border-width: 1px;
+            border-color: Tema.borde;
+            drop-shadow-blur: 14px;
+            drop-shadow-color: #000000a0;
+            VerticalLayout {
+                padding: 5px;
+                spacing: 1px;
+                Text { height: 20px; text: "Salida"; font-size: 9.5px; font-weight: 700; color: Tema.tenue; vertical-alignment: center; }
+                Rectangle {
+                    height: 24px;
+                    border-radius: Tema.r-chico;
+                    background: zona-m.has-hover ? Tema.superficie-acento : (canal.salida == "Master" ? Tema.seleccion : transparent);
+                    Text { x: 8px; text: "Master"; font-size: Tema.texto-normal; color: Tema.texto; vertical-alignment: center; }
+                    zona-m := TouchArea { mouse-cursor: pointer; clicked => { salida(-1); menu-salida.close(); } }
+                }
+                for b in buses: Rectangle {
+                    visible: b.indice != numero - 1;
+                    height: b.indice != numero - 1 ? 24px : 0px;
+                    border-radius: Tema.r-chico;
+                    background: zona-s.has-hover ? Tema.superficie-acento : (canal.salida == b.nombre ? Tema.seleccion : transparent);
+                    Text { x: 8px; text: b.nombre; font-size: Tema.texto-normal; color: Tema.texto; vertical-alignment: center; }
+                    zona-s := TouchArea { mouse-cursor: pointer; clicked => { salida(b.indice); menu-salida.close(); } }
+                }
+            }
+        }
+    }
+    menu-envio := PopupWindow {
+        x: 12px;
+        y: 150px;
+        width: root.width - 24px;
+        close-policy: close-on-click-outside;
+        Rectangle {
+            background: Tema.emergente;
+            border-radius: Tema.r-medio;
+            border-width: 1px;
+            border-color: Tema.borde;
+            drop-shadow-blur: 14px;
+            drop-shadow-color: #000000a0;
+            VerticalLayout {
+                padding: 5px;
+                spacing: 1px;
+                Text { height: 20px; text: "Enviar a"; font-size: 9.5px; font-weight: 700; color: Tema.tenue; vertical-alignment: center; }
+                for b in buses: Rectangle {
+                    visible: b.indice != numero - 1;
+                    height: b.indice != numero - 1 ? 24px : 0px;
+                    border-radius: Tema.r-chico;
+                    background: zona-b.has-hover ? Tema.superficie-acento : transparent;
+                    Text { x: 8px; text: b.nombre; font-size: Tema.texto-normal; color: Tema.texto; vertical-alignment: center; }
+                    zona-b := TouchArea { mouse-cursor: pointer; clicked => { envio("agregar", b.indice, 0); menu-envio.close(); } }
+                }
+                Rectangle {
+                    height: 24px;
+                    border-radius: Tema.r-chico;
+                    background: zona-nb.has-hover ? Tema.superficie-acento : transparent;
+                    Text { x: 8px; text: "+ Bus nuevo (reverb, delay…)"; font-size: Tema.texto-normal; font-weight: 600; color: Tema.acento.brighter(0.3); vertical-alignment: center; }
+                    zona-nb := TouchArea { mouse-cursor: pointer; clicked => { envio("agregar", -1, 0); menu-envio.close(); } }
+                }
+            }
+        }
+    }
 
     Flickable {
     // Sin arrastrar para desplazar: el arrastre es de los controles (la rueda desplaza).
@@ -157,12 +237,38 @@ export component Inspector inherits Vidrio {
             }
             VerticalLayout {
                 spacing: 2px;
-                Text {
+                // Nombre: doble clic para escribir otro (como en la cabecera).
+                if !editando-nombre: Text {
                     text: canal.nombre;
                     font-size: 15px;
                     font-weight: 700;
                     color: apagada ? Tema.tenue : Tema.texto;
                     overflow: elide;
+                    TouchArea { double-clicked => { if !es-master { editando-nombre = true; } } }
+                }
+                if editando-nombre: Rectangle {
+                    height: 22px;
+                    border-radius: 3px;
+                    background: Tema.hondo;
+                    border-width: 1px;
+                    border-color: Tema.seleccion-borde;
+                    TextInput {
+                        x: 5px;
+                        width: parent.width - 10px;
+                        text: canal.nombre;
+                        font-size: 14px;
+                        font-weight: 700;
+                        color: Tema.texto;
+                        vertical-alignment: center;
+                        single-line: true;
+                        init => { self.focus(); self.select-all(); }
+                        accepted => { accion("renombrar:" + self.text); editando-nombre = false; }
+                        key-pressed(ev) => {
+                            if ev.text == Key.Escape { editando-nombre = false; return accept; }
+                            return reject;
+                        }
+                        changed has-focus => { if !self.has-focus && editando-nombre { accion("renombrar:" + self.text); editando-nombre = false; } }
+                    }
                 }
                 Text {
                     text: es-master ? "Salida principal" : "Pista " + numero + " · " + detalle;
@@ -186,7 +292,76 @@ export component Inspector inherits Vidrio {
             Text { text: "Entrada"; width: 74px; font-size: Tema.texto-chico; color: Tema.tenue; vertical-alignment: center; }
             Accion { texto: canal.entrada-corta != "" ? canal.entrada-corta + "  ▾" : "Elegir  ▾"; clic => { accion("elegir-entrada"); } }
         }
-        if !es-master: Dato { nombre: "Salida"; valor: "Master"; }
+        if !es-master: HorizontalLayout {
+            spacing: 8px;
+            Text { text: "Salida"; width: 74px; font-size: Tema.texto-chico; color: Tema.tenue; vertical-alignment: center; }
+            Accion { texto: "→ " + canal.salida + "  ▾"; activo: canal.salida != "Master"; clic => { menu-salida.show(); } }
+        }
+
+        // ── Pista: retardo, instrumento y automatización ──
+        if !es-master: Seccion { titulo: "PISTA"; }
+        if !es-master: FilaDeslizador {
+            nombre: "Retardo";
+            valor: (Math.clamp(retardo, -200, 200) + 200) / 400;
+            por-defecto: 0.5;
+            texto: (retardo > 0 ? "+" : "") + Math.round(retardo * 10) / 10 + " ms";
+            cambio(v) => { pista-accion("retardo", Math.round((v * 400 - 200) * 2) / 2); }
+        }
+        if !es-master && canal.tipo == 1: HorizontalLayout {
+            spacing: 4px;
+            Text { text: "Transponer"; width: 74px; font-size: Tema.texto-chico; color: Tema.tenue; vertical-alignment: center; }
+            for t[k] in [-12, -1]: Accion { texto: t; clic => { pista-accion("transponer", transponer + t); } }
+            Rectangle {
+                width: 40px;
+                height: 24px;
+                border-radius: Tema.r-chico;
+                background: transponer != 0 ? Tema.superficie-acento : Tema.hondo;
+                Text { text: (transponer > 0 ? "+" : "") + transponer; font-size: Tema.texto-chico; font-weight: 700; color: Tema.texto; }
+                TouchArea { double-clicked => { pista-accion("transponer", 0); } }
+            }
+            for t[k] in [1, 12]: Accion { texto: "+" + t; clic => { pista-accion("transponer", transponer + t); } }
+        }
+        if !es-master && canal.tipo == 1: FilaDeslizador {
+            nombre: "Velocidad";
+            valor: (Math.clamp(velocidad, -100, 100) + 100) / 200;
+            por-defecto: 0.5;
+            texto: (velocidad > 0 ? "+" : "") + Math.round(velocidad) + " %";
+            cambio(v) => { pista-accion("velocidad", Math.round(v * 200 - 100)); }
+        }
+        if !es-master: HorizontalLayout {
+            spacing: 4px;
+            Text { text: "Automatiz."; width: 74px; font-size: Tema.texto-chico; color: Tema.tenue; vertical-alignment: center; }
+            Accion { texto: "Leer"; activo: !auto-apagada; tono: Tema.play; clic => { if auto-apagada { pista-accion("automatizacion", 0); } } }
+            Accion { texto: "Apagada"; activo: auto-apagada; tono: Tema.mute; clic => { if !auto-apagada { pista-accion("automatizacion", 0); } } }
+            Accion { texto: "Ver"; clic => { accion("ver-automatizacion"); } }
+        }
+        if !es-master && !hay-automatizacion: Text { text: "Sin puntos: tócala con «A» en la pista y dibuja en el carril."; font-size: 9.5px; color: Tema.apagado; wrap: word-wrap; }
+
+        // ── Envíos ──
+        if !es-master && !canal.es-bus: Seccion { titulo: "ENVÍOS"; }
+        if !es-master && !canal.es-bus: VerticalLayout {
+            spacing: 4px;
+            for e[k] in canal.envios: HorizontalLayout {
+                spacing: 6px;
+                Text { text: e.destino; width: 68px; font-size: Tema.texto-chico; color: Tema.texto; vertical-alignment: center; overflow: elide; }
+                Deslizador {
+                    horizontal-stretch: 1;
+                    valor: e.nivel;
+                    por-defecto: Escala.pos-de-db(0);
+                    cambio(v) => { envio("nivel", k, v); }
+                }
+                Text { text: e.db; width: 40px; font-size: Tema.texto-chico; color: Tema.texto; horizontal-alignment: right; vertical-alignment: center; }
+                Rectangle {
+                    width: 18px;
+                    height: 18px;
+                    border-radius: 9px;
+                    background: zona-q.has-hover ? Tema.grabar.with-alpha(0.5) : transparent;
+                    Text { text: "✕"; font-size: 9px; color: Tema.tenue; }
+                    zona-q := TouchArea { mouse-cursor: pointer; clicked => { envio("quitar", k, 0); } }
+                }
+            }
+            Accion { texto: "+ Envío a un bus"; clic => { menu-envio.show(); } }
+        }
 
         Seccion { titulo: "MEZCLA"; }
         HorizontalLayout {

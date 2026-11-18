@@ -180,6 +180,14 @@ pub enum TrackKind {
     Video,
 }
 
+fn es_cero(x: &f32) -> bool {
+    *x == 0.0
+}
+
+fn es_cero_i(x: &i32) -> bool {
+    *x == 0
+}
+
 #[derive(Serialize, Deserialize, Clone, Default)]
 #[serde(default)]
 pub struct TrackState {
@@ -232,6 +240,18 @@ pub struct TrackState {
     /// Pista bus (recibe envíos de otras pistas; sin regiones ni entrada).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub bus: bool,
+    /// Inspector: fase invertida, retardo (ms, negativo adelanta), transponer (semitonos) y
+    /// velocidad (−100..+100 %) del instrumento, y la automatización apagada.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fase_invertida: bool,
+    #[serde(default, skip_serializing_if = "es_cero")]
+    pub retardo_ms: f32,
+    #[serde(default, skip_serializing_if = "es_cero_i")]
+    pub transponer: i32,
+    #[serde(default, skip_serializing_if = "es_cero")]
+    pub velocidad: f32,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub auto_apagada: bool,
     /// Tomas (una lista de regiones por toma) y comp: (inicio, fin, toma) en segundos.
     pub takes: Vec<Vec<ClipState>>,
     /// Escenario de clips (Clip Stage): una región o nada por escena.

@@ -471,6 +471,12 @@ export component Ventana inherits Window {
     callback pista-accion(string, float);
     // Ruteo: buses, envíos y salida desde el mixer.
     in property <[BusVista]> buses;
+    // Inspector de la pista elegida: retardo (ms), transponer, velocidad (%), automatización apagada.
+    in property <float> pista-retardo;
+    in property <int> pista-transponer;
+    in property <float> pista-velocidad;
+    in property <bool> pista-auto-apagada;
+    in property <bool> pista-hay-auto;
     callback mixer-envio(int, string, int, float);
     callback mixer-salida(int, int);
     // Configuración de audio y rendimiento.
@@ -1570,6 +1576,14 @@ export component Ventana inherits Window {
                     ganancia-entrada: pista-ganancia-entrada;
                     region-accion(q, v) => { region-accion(q, v); }
                     pista-accion(q, v) => { pista-accion(q, v); }
+                    retardo: pista-retardo;
+                    transponer: pista-transponer;
+                    velocidad: pista-velocidad;
+                    auto-apagada: pista-auto-apagada;
+                    hay-automatizacion: pista-hay-auto;
+                    buses: buses;
+                    envio(q, k, v) => { mixer-envio(elegido, q, k, v); }
+                    salida(b) => { mixer-salida(elegido, b); }
                 }
                 VerticalLayout {
                     horizontal-stretch: 1;

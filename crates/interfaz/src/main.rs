@@ -172,6 +172,8 @@ struct Pista {
     pan_auto: Vec<(u64, f32)>,
     auto_visible: bool,
     auto_param: u8,
+    /// Automatización apagada (modo Off): los puntos quedan pero no mueven nada.
+    auto_apagada: bool,
     /// Entrada de la interfaz que graba y escucha (pistas de audio) y teclado MIDI que la toca
     /// (pistas de instrumento; `None`: todos).
     entrada: entradas::EntradaAudio,
@@ -213,6 +215,7 @@ impl Pista {
             vol_auto: vec![],
             pan_auto: vec![],
             auto_visible: false,
+            auto_apagada: false,
             auto_param: 0,
             entrada: entradas::EntradaAudio::Estereo(0),
             teclado: None,
@@ -1120,7 +1123,7 @@ impl Estado {
         for p in &self.pistas {
             p.params
                 .auto_read
-                .store(!p.vol_auto.is_empty() || !p.pan_auto.is_empty(), Relaxed);
+                .store(!p.auto_apagada && (!p.vol_auto.is_empty() || !p.pan_auto.is_empty()), Relaxed);
         }
         self.motor.graph.store(Arc::new(
             self.pistas.iter().map(|p| nodo(p, ich, self.puerto_de(&p.teclado))).collect(),
@@ -1220,6 +1223,9 @@ impl Estado {
         params.mute.store(p.params.mute.load(Relaxed), Relaxed);
         params.in_gain.set(p.params.in_gain.get());
         params.invert.store(p.params.invert.load(Relaxed), Relaxed);
+        params.retardo.store(p.params.retardo.load(Relaxed), Relaxed);
+        params.transponer.store(p.params.transponer.load(Relaxed), Relaxed);
+        params.velocidad.set(p.params.velocidad.get());
         n.params = Arc::new(params);
         n.fx = p.fx.iter().filter_map(|f| CopiaFx::de(f).crear(sr)).collect();
         n.synth = p.synth.as_ref().map(|s| Arc::new(s.copia()));
@@ -3291,6 +3297,13 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
                     w.set_pedir_valor(e.pistas[i].nombre.as_str().into());
                     w.set_pedir_ayuda("También: doble clic en el nombre de la pista (en la cabecera o en el mixer).".into());
                     w.invoke_mostrar_pedir();
+                }
+                "ver-automatizacion" => {
+                    let i = e.elegido;
+                    drop(e);
+                    if i >= 0 {
+                        w.invoke_auto_alternar(i);
+                    }
                 }
                 "config-metronomo" => {
                     e.vista_metronomo(&w);

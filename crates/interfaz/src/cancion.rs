@@ -270,6 +270,12 @@ impl Estado {
                 ts.mute = t.params.mute.load(Relaxed);
                 ts.solo = t.params.solo.load(Relaxed);
                 ts.monitor = t.params.monitor.load(Relaxed);
+                ts.in_gain_db = 20.0 * t.params.in_gain.get().max(1e-6).log10();
+                ts.fase_invertida = t.params.invert.load(Relaxed);
+                ts.retardo_ms = t.params.retardo.load(Relaxed) as f32 / self.motor.sample_rate as f32 * 1000.0;
+                ts.transponer = t.params.transponer.load(Relaxed);
+                ts.velocidad = t.params.velocidad.get();
+                ts.auto_apagada = t.auto_apagada;
                 if t.tipo == TipoPista::Audio {
                     ts.input = t.entrada.a_proyecto().0;
                     ts.sends = t.envios.clone();
@@ -470,6 +476,12 @@ impl Estado {
             pista.params.mute.store(ts.mute, Relaxed);
             pista.params.solo.store(ts.solo, Relaxed);
             pista.params.monitor.store(ts.monitor, Relaxed);
+            pista.params.in_gain.set(10f32.powf(ts.in_gain_db.clamp(-24.0, 24.0) / 20.0));
+            pista.params.invert.store(ts.fase_invertida, Relaxed);
+            pista.params.retardo.store((ts.retardo_ms / 1000.0 * self.motor.sample_rate as f32) as i64, Relaxed);
+            pista.params.transponer.store(ts.transponer.clamp(-48, 48), Relaxed);
+            pista.params.velocidad.set(ts.velocidad.clamp(-100.0, 100.0));
+            pista.auto_apagada = ts.auto_apagada;
             // Entrada de la interfaz (mono o par estéreo) y teclado MIDI de la pista.
             pista.entrada = crate::entradas::EntradaAudio::de_proyecto(ts.input, ts.kind != TrackKind::AudioMono);
             pista.teclado = (!ts.teclado.is_empty()).then(|| ts.teclado.clone());
