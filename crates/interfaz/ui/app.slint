@@ -213,6 +213,7 @@ export component Ventana inherits Window {
     in-out property <length> alto-mixer: 300px;
     // Herramientas del arreglo.
     in-out property <int> herramienta: 0;
+    in-out property <bool> seguir: true;
     in-out property <bool> ajuste: true;
     in-out property <int> rejilla: 2;
     in-out property <float> zoom: 40;
@@ -1075,6 +1076,8 @@ export component Ventana inherits Window {
             if e.text == "v" || e.text == "V" { herramienta = 0; return accept; }
             if e.text == "c" || e.text == "C" { herramienta = 1; return accept; }
             if e.text == "e" || e.text == "E" { herramienta = 2; return accept; }
+            if e.text == "u" || e.text == "U" { herramienta = 3; return accept; }
+            if e.text == "f" || e.text == "F" { seguir = !seguir; return accept; }
             if e.text == "n" || e.text == "N" { ajuste = !ajuste; return accept; }
             if e.text == "b" || e.text == "B" { ver-biblioteca = !ver-biblioteca; return accept; }
             if e.text == "i" || e.text == "I" { ver-inspector = !ver-inspector; return accept; }
@@ -1149,12 +1152,14 @@ export component Ventana inherits Window {
                     BotonIcono { icono: Iconos.final; ayuda: "Ir al final (Fin)"; clic => { ir-al-final(); teclas.focus(); } }
                     Rectangle { width: 9px; Rectangle { width: 1px; height: 20px; background: Tema.borde; } }
                     BotonIcono { icono: Iconos.loop; activo: loop; ayuda: "Loop (L)"; clic => { alternar-loop(); teclas.focus(); } }
+                    BotonIcono { icono: Iconos.seguir; activo: seguir; ayuda: "Seguir la reproducción (F)"; clic => { seguir = !seguir; teclas.focus(); } }
                 }
                 // Herramientas de edición, fijas en la barra.
                 Capsula {
                     BotonIcono { icono: Iconos.puntero; activo: herramienta == 0; ayuda: "Puntero (V)"; clic => { herramienta = 0; teclas.focus(); } }
                     BotonIcono { icono: Iconos.cuchilla; activo: herramienta == 1; ayuda: "Cuchilla (C)"; clic => { herramienta = 1; teclas.focus(); } }
                     BotonIcono { icono: Iconos.borrar; activo: herramienta == 2; ayuda: "Goma (E)"; clic => { herramienta = 2; teclas.focus(); } }
+                    BotonIcono { icono: Iconos.silenciar; activo: herramienta == 3; ayuda: "Silenciar regiones (U)"; clic => { herramienta = 3; teclas.focus(); } }
                     Rectangle { width: 9px; Rectangle { width: 1px; height: 20px; background: Tema.borde; } }
                     BotonIcono { icono: Iconos.iman; activo: ajuste; color-activo: Tema.solo; color-activo-2: Tema.solo-2; ayuda: "Ajustar a la rejilla (N)"; clic => { ajuste = !ajuste; teclas.focus(); } }
                     // Paso de la rejilla: clic para cambiarlo.
@@ -1336,6 +1341,8 @@ export component Ventana inherits Window {
                                 seleccionar-zona(a, b, c, d, s, f) => { seleccionar-zona(a, b, c, d, s, f); }
                                 fader(i, v) => { fader(i, v); }
                                 accion(id) => { accion(id); }
+                                region-accion(q, v) => { region-accion(q, v); }
+                                seguir: seguir;
                                 tiempos: tiempos-compas;
                                 region-mover(p, r, t) => { region-mover(p, r, t); }
                                 region-soltar(p, r) => { region-soltar(p, r); }

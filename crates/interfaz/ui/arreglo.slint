@@ -269,6 +269,7 @@ component VistaRegion inherits Rectangle {
     callback duplicar();
     callback afinar();
     callback espectro();
+    callback silenciar();
     callback dividir-cursor();
     callback copiar();
     callback abrir();
@@ -347,14 +348,22 @@ component VistaRegion inherits Rectangle {
         stroke-width: 1px;
         commands: "M 0 0 L " + self.width / 1px + " 0 L " + self.width / 1px + " " + self.height / 1px + " Z";
     }
-    // Título.
+    // Silenciada (ganancia en cero): velo gris y la palabra.
+    if region.ganancia < -100: Rectangle {
+        y: 17px;
+        height: parent.height - 17px;
+        background: #14161acc;
+        Text { text: "silenciada"; font-size: 10px; font-weight: 700; color: #ffffff70; horizontal-alignment: center; vertical-alignment: center; }
+    }
+    // Título: nombre, ganancia si no es 0 dB y el estirado mientras se arrastra.
     Rectangle {
         y: 0;
         height: 17px;
-        background: tono.with-alpha(0.75);
+        background: region.ganancia < -100 ? #3a3d44 : tono.with-alpha(0.82);
         Text {
             x: 8px;
-            text: region.nombre + (largo-estirado > 0 ? "  ·  " + Math.round(largo-estirado / region.largo * 100) + " %" : "");
+            text: region.nombre + (largo-estirado > 0 ? "  ·  " + Math.round(largo-estirado / region.largo * 100) + " %" : "")
+                + (region.ganancia > -100 && abs(region.ganancia) >= 0.1 ? "  ·  " + (region.ganancia > 0 ? "+" : "") + Math.round(region.ganancia * 10) / 10 + " dB" : "");
             font-size: Tema.texto-chico;
             font-weight: 700;
             color: white;
@@ -371,7 +380,7 @@ component VistaRegion inherits Rectangle {
     }
     zona := TouchArea {
         // Puntero: la flecha de siempre (al arrastrar, la de mover).
-        mouse-cursor: herramienta == 0 ? (arrastrando ? MouseCursor.move : MouseCursor.default) : (herramienta == 1 ? MouseCursor.text : MouseCursor.pointer);
+        mouse-cursor: herramienta == 0 ? (arrastrando ? MouseCursor.move : MouseCursor.default) : (herramienta == 1 ? MouseCursor.text : (herramienta == 3 ? MouseCursor.copy : MouseCursor.pointer));
         pointer-event(e) => {
             if e.button == PointerEventButton.left && e.kind == PointerEventKind.down {
                 al-tocar = region.inicio;
@@ -395,6 +404,8 @@ component VistaRegion inherits Rectangle {
                 cortar(region.inicio + self.mouse-x / 1px / zoom);
             } else if herramienta == 2 {
                 borrar();
+            } else if herramienta == 3 {
+                silenciar();
             }
         }
         scroll-event(e) => {
@@ -634,6 +645,17 @@ export component VistaArreglo inherits Rectangle {
     // Volumen de la pista desde su cabecera y acciones generales (agregar pistas, alto).
     callback fader(int, float);
     callback accion(string);
+    // Lo mismo que el inspector de región (silenciar, normalizar…), para las elegidas.
+    callback region-accion(string, float);
+    // Seguir la reproducción: la vista avanza con el cursor (por páginas).
+    in property <bool> seguir: true;
+    changed cursor => {
+        if seguir && sonando {
+            if cursor * zoom * 1px > carriles.width * 0.92 - carriles.content-x || cursor * zoom * 1px < - carriles.content-x {
+                carriles.content-x = Math.min(0px, Math.max(carriles.width - ancho-contenido, - (cursor * zoom * 1px - carriles.width * 0.08)));
+            }
+        }
+    }
     // Tiempos por compás (para las marcas de la regla).
     in property <int> tiempos: 4;
     // Región MIDI nueva en la pista `i` desde el tiempo `t` (segundos), y abrir una región en su editor.
@@ -1256,6 +1278,7 @@ export component VistaArreglo inherits Rectangle {
                 duplicar => { root.region-duplicar(i, j); }
                 afinar => { root.accion-pista(i, "afinar"); }
                 espectro => { root.accion-pista(i, "espectro"); }
+                silenciar => { root.region-presionar(i, j, 0); root.region-accion("silenciar", 0); }
                 dividir-cursor => { root.dividir-cursor(); }
                 copiar => { root.accion-pista(i, "copiar"); }
                 abrir => { root.region-abrir(i, j); }
@@ -1264,8 +1287,15 @@ export component VistaArreglo inherits Rectangle {
             // arrastrar lo mueve, doble clic lo borra.
             if p.auto-visible: Rectangle {
                 background: #0000004d;
-                Rectangle { y: 0; height: 14px; width: 120px; x: 4px;
-                    Text { x: 4px; text: p.auto-param == 0 ? "Automatización: volumen" : "Automatización: panorama"; font-size: 9.5px; font-weight: 700; color: #cdb4ff; }
+                // Qué se automatiza: abajo a la izquierda (arriba está el título de las regiones).
+                Rectangle {
+                    x: - carriles.content-x + 6px;
+                    y: parent.height - 18px;
+                    height: 14px;
+                    width: etiqueta-auto.preferred-width + 10px;
+                    border-radius: 3px;
+                    background: #2a1f45d0;
+                    etiqueta-auto := Text { text: p.auto-param == 0 ? "Automatización: volumen" : "Automatización: panorama"; font-size: 9.5px; font-weight: 700; color: #cdb4ff; horizontal-alignment: center; vertical-alignment: center; }
                 }
                 if p.auto-param == 1: Rectangle { y: parent.height / 2; height: 1px; background: #ffffff22; }
                 TouchArea {
