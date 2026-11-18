@@ -7,7 +7,7 @@ import { Iconos, ZonaSoltar } from "tema.slint";
 import { Callado } from "mixer.slint";
 
 export global Medidas {
-    out property <length> alto-pista: 76px;
+    out property <length> alto-pista: 92px;
     out property <length> ancho-cabecera: 262px;
     out property <length> alto-regla: 30px;
     // Pistas globales (acordes y tempo), debajo de la regla.
@@ -659,6 +659,8 @@ export component VistaArreglo inherits Rectangle {
     // «soltar», «borde-izq», «borde-der», «ir», «loop», «elegir», «mover», «antes», «despues»,
     // «duplicar», «borrar», «quitar».
     in property <[SeccionVista]> secciones;
+    // Dim Solo encendido (botón «Dim» arriba de las pistas).
+    in property <bool> dim-solo;
     callback seccion(string, int, float, string);
     in property <[string]> acordes-usados;
     callback acorde(string, int, float, string);
@@ -737,7 +739,9 @@ export component VistaArreglo inherits Rectangle {
         zoom = nuevo;
         carriles.content-x = Math.min(0px, en-vista - t * nuevo * 1px);
     }
-    property <length> ancho-contenido: Math.max(carriles.width, (total + compas * 4) * zoom * 1px);
+    // Hasta el final de la canción o hasta el cursor (mientras se graba, la toma todavía no cuenta en
+    // el largo y la vista tiene que poder seguirla).
+    property <length> ancho-contenido: Math.max(carriles.width, (Math.max(total, cursor) + compas * 4) * zoom * 1px);
     property <int> compases: Math.ceil((total + compas * 4) / compas);
     background: transparent;
 
@@ -771,6 +775,16 @@ export component VistaArreglo inherits Rectangle {
                 color: Tema.tenue;
                 vertical-alignment: center;
                 horizontal-stretch: 1;
+            }
+            // Dim Solo: con una pista en solo, las demás bajan en vez de callarse.
+            Rectangle {
+                width: 36px;
+                border-radius: Tema.r-chico;
+                background: dim-solo ? Tema.solo.with-alpha(0.8) : (zona-dim.has-hover ? Tema.superficie-elevada : Tema.hondo);
+                border-width: 1px;
+                border-color: dim-solo ? Tema.solo : Tema.separador;
+                Text { text: "Dim"; font-size: 10px; font-weight: 800; color: dim-solo ? white : Tema.tenue; horizontal-alignment: center; vertical-alignment: center; }
+                zona-dim := TouchArea { mouse-cursor: pointer; clicked => { accion("dim-solo"); } }
             }
             // Alto de las pistas elegidas (o de todas si no hay ninguna marcada).
             for b[k] in ["−", "+"]: Rectangle {
@@ -1264,7 +1278,7 @@ export component VistaArreglo inherits Rectangle {
             for c[i] in canales: Cabecera {
                 medida: i < medidas.length ? medidas[i] : { pico-db: "-∞" };
                 y: (i < pistas.length ? pistas[i].y : 0) * 1px;
-                height: (i < pistas.length ? pistas[i].alto : 76) * 1px;
+                height: (i < pistas.length ? pistas[i].alto : 92) * 1px;
                 width: parent.width;
                 canal: c;
                 numero: i + 1;

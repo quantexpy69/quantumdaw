@@ -14,6 +14,21 @@ export struct BusVista {
     indice: int,
 }
 
+export struct Parametro {
+    nombre: string,
+    valor: float,
+    texto: string,
+    // Centrado (dB con signo, panorama…): el arco sale del medio.
+    centrado: bool,
+}
+
+// Un efecto en la tira del mixer: nombre, encendido y sus parámetros (micro vista con barras).
+export struct InsertMixer {
+    nombre: string,
+    activo: bool,
+    params: [Parametro],
+}
+
 export struct Canal {
     nombre: string,
     color: color,
@@ -35,6 +50,8 @@ export struct Canal {
     entrada-corta: string,
     // Nombres de sus efectos, en orden (para las ranuras del mixer).
     efectos: [string],
+    // Sus efectos con los parámetros, para verlos y moverlos desde el mixer.
+    inserts: [InsertMixer],
     // Tipo de pista: 0 audio, 1 instrumento, 2 video.
     tipo: int,
     // Ruteo: envíos (después del fader), adónde sale («Master» o un bus) y si es un bus.
@@ -92,13 +109,6 @@ export struct Entrada {
 }
 
 // Un parámetro de un dispositivo: posición de la perilla (0..1) y su valor escrito.
-export struct Parametro {
-    nombre: string,
-    valor: float,
-    texto: string,
-    // Centrado (dB con signo, panorama…): el arco sale del medio.
-    centrado: bool,
-}
 
 // Una banda del editor de QUANTUM EQ: su lugar en la gráfica (0..1), su curva propia (en 1000 × 400),
 // sus valores y los textos que se muestran.

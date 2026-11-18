@@ -1,11 +1,79 @@
 // Mixer de QUANTUM: tiras de canal con el master fijo a la derecha.
 import { Tema, Escala, ZonaSoltar } from "tema.slint";
-import { Canal, Medicion, BusVista } from "tipos.slint";
+import { Canal, Medicion, BusVista, InsertMixer, Parametro } from "tipos.slint";
 import { BotonEstado, Perilla, Fader, Ranura, Lectura } from "controles.slint";
 
 // Gris de un canal en mute o que no suena por un solo: así se ve de lejos qué está callado.
 export global Callado {
     out property <color> tono: #5d6676;
+}
+
+// Un efecto en la tira, como las micro vistas de Studio Pro: ▸ lo abre y muestra sus parámetros
+// como barras que se arrastran (Ctrl: fino); el punto lo enciende o apaga; el nombre abre su panel.
+component MicroInsert inherits VerticalLayout {
+    in property <InsertMixer> ins;
+    in property <bool> abierto-global;
+    in property <color> tono;
+    property <bool> abierto: abierto-global;
+    changed abierto-global => { abierto = abierto-global; }
+    callback cambiar(int, float);
+    callback alternar();
+    callback abrir();
+    spacing: 2px;
+    Rectangle {
+        height: 19px;
+        border-radius: Tema.r-chico;
+        background: zona-nombre.has-hover ? Tema.superficie-elevada : (abierto ? #ffffff10 : Tema.hondo);
+        border-width: 1px;
+        border-color: ins.activo ? tono.with-alpha(0.55) : Tema.separador;
+        zona-nombre := TouchArea { x: 26px; width: parent.width - 26px; mouse-cursor: pointer; clicked => { abrir(); } }
+        HorizontalLayout {
+            padding-left: 2px;
+            padding-right: 4px;
+            spacing: 3px;
+            Rectangle {
+                width: 12px;
+                Text { text: abierto ? "▾" : "▸"; font-size: 9px; color: Tema.tenue; }
+                TouchArea { mouse-cursor: pointer; clicked => { abierto = !abierto; } }
+            }
+            Rectangle {
+                width: 9px;
+                Rectangle { width: 7px; height: 7px; border-radius: 3.5px; background: ins.activo ? Tema.play : Tema.apagado; }
+                TouchArea { mouse-cursor: pointer; clicked => { alternar(); } }
+            }
+            Text { text: ins.nombre; font-size: 9.5px; font-weight: 600; color: ins.activo ? Tema.texto : Tema.apagado; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+        }
+    }
+    if abierto: VerticalLayout {
+        spacing: 2px;
+        padding-left: 2px;
+        for p[k] in ins.params: Rectangle {
+            visible: k < 12;
+            height: k < 12 ? 15px : 0px;
+            border-radius: 2px;
+            background: #ffffff0c;
+            clip: true;
+            property <float> al-tocar;
+            property <bool> fino;
+            // La barra: desde el medio si el parámetro es centrado (dB con signo, panorama…).
+            Rectangle {
+                x: p.centrado ? parent.width * Math.min(0.5, p.valor) : 0;
+                width: p.centrado ? parent.width * abs(p.valor - 0.5) : parent.width * p.valor;
+                background: zona-barra.pressed ? tono : tono.with-alpha(0.55);
+                opacity: ins.activo ? 1 : 0.45;
+            }
+            if p.centrado: Rectangle { x: parent.width / 2; width: 1px; background: #ffffff40; }
+            Text { x: 3px; width: parent.width * 0.55; text: p.nombre; font-size: 8.5px; color: #ffffffd0; vertical-alignment: center; overflow: elide; }
+            Text { x: parent.width * 0.5; width: parent.width * 0.5 - 3px; text: p.texto; font-size: 8.5px; font-weight: 700; color: white; horizontal-alignment: right; vertical-alignment: center; overflow: elide; }
+            zona-barra := TouchArea {
+                mouse-cursor: ew-resize;
+                pointer-event(e) => { if e.kind == PointerEventKind.down { al-tocar = p.valor; fino = e.modifiers.control; } }
+                moved => { if self.pressed { cambiar(k, Math.clamp(al-tocar + (self.mouse-x - self.pressed-x) / self.width * (fino ? 0.2 : 1), 0, 1)); } }
+                scroll-event(e) => { cambiar(k, Math.clamp(p.valor + (e.delta-y > 0 ? 0.02 : -0.02), 0, 1)); return accept; }
+            }
+        }
+        if ins.params.length > 12: Text { text: "+" + (ins.params.length - 12) + " más (clic en el nombre)"; font-size: 8px; color: Tema.apagado; }
+    }
 }
 
 component Tira inherits Rectangle {
@@ -29,11 +97,15 @@ component Tira inherits Rectangle {
     callback ver-efectos();
     callback borrar();
     callback accion(string);
+    // Efectos abiertos en la tira (micro vistas) y lo que se les hace: («param», efecto, parámetro,
+    // valor) o («bypass», efecto, 0, 0).
+    in property <bool> micro;
+    callback insert(string, int, int, float);
     property <bool> editando;
     // Apagada: en mute, o callada por el solo de otra pista.
     property <bool> apagada: !es-master && (canal.mute || !canal.audible);
     property <color> tono: apagada ? Callado.tono : canal.color;
-    width: es-master ? 100px : 96px;
+    width: micro ? 150px : (es-master ? 100px : 96px);
     border-radius: Tema.r-chico;
     background: apagada ? Tema.tira-callada : (elegida ? Tema.tira-elegida : (fondo.has-hover ? Tema.tira-hover : Tema.tira));
     border-width: 1px;
@@ -197,15 +269,18 @@ component Tira inherits Rectangle {
                 Flickable {
                     // Sin arrastrar para desplazar: el arrastre es de los controles (la rueda desplaza).
                     interactive: false;
-                    height: 43px;
-                    content-height: (canal.efectos.length + 1) * 23px;
-                    VerticalLayout {
+                    height: micro ? 230px : 64px;
+                    content-height: lista-inserts.preferred-height;
+                    lista-inserts := VerticalLayout {
                         spacing: 3px;
                         alignment: start;
-                        for nombre in canal.efectos: Ranura {
-                            texto: nombre;
-                            lleno: true;
-                            clic => { elegir(); ver-efectos(); }
+                        for ins[f] in canal.inserts: MicroInsert {
+                            ins: ins;
+                            tono: es-master ? Tema.acento : tono;
+                            abierto-global: micro;
+                            cambiar(k, v) => { insert("param", f, k, v); }
+                            alternar => { insert("bypass", f, 0, 0); }
+                            abrir => { elegir(); ver-efectos(); }
                         }
                         Ranura {
                             texto: "+ Efecto";
@@ -380,16 +455,54 @@ export component VistaMixer inherits Rectangle {
     in property <[BusVista]> buses;
     callback envio(int, string, int, float);
     callback salida(int, int);
+    // Efectos abiertos en todas las tiras, Dim Solo y sus acciones; cambios a los efectos.
+    in-out property <bool> micro;
+    in property <bool> dim-solo;
+    in property <float> dim-db: -20;
+    callback accion-mixer(string);
+    callback insert(int, string, int, int, float);
     background: Tema.superficie-fondo;
 
+    VerticalLayout {
+    // Barra del mixer: ver los efectos abiertos y el Dim Solo.
     HorizontalLayout {
+        height: 30px;
+        padding-left: 14px;
+        padding-right: 14px;
+        padding-top: 6px;
+        spacing: 6px;
+        alignment: start;
+        for b[k] in [{ t: "Efectos abiertos", on: micro }, { t: "Dim Solo", on: dim-solo }]: Rectangle {
+            width: k == 0 ? 116px : 76px;
+            border-radius: Tema.r-chico;
+            background: b.on ? (k == 0 ? Tema.superficie-acento : Tema.solo.with-alpha(0.8)) : (zona-barra-mixer.has-hover ? Tema.superficie-elevada : Tema.hondo);
+            border-width: 1px;
+            border-color: b.on ? (k == 0 ? Tema.acento : Tema.solo) : Tema.separador;
+            Text { text: b.t; font-size: Tema.texto-chico; font-weight: 700; color: b.on ? white : Tema.texto; }
+            zona-barra-mixer := TouchArea { mouse-cursor: pointer; clicked => { if k == 0 { micro = !micro; } else { accion-mixer("dim-solo"); } } }
+        }
+        for d in [10, 20, 30]: Rectangle {
+            visible: dim-solo;
+            width: dim-solo ? 50px : 0px;
+            border-radius: Tema.r-chico;
+            property <bool> on: abs(-dim-db - d) < 5;
+            background: on ? Tema.solo.with-alpha(0.35) : (zona-dim.has-hover ? Tema.superficie-elevada : transparent);
+            border-width: 1px;
+            border-color: on ? Tema.solo : Tema.separador;
+            Text { text: "−" + d + " dB"; font-size: Tema.texto-chico; color: Tema.texto; }
+            zona-dim := TouchArea { mouse-cursor: pointer; clicked => { accion-mixer("dim-" + d); } }
+        }
+        Text { text: dim-solo ? "Con una pista en solo, las demás se oyen más bajo (las silenciadas siguen calladas)" : ""; font-size: Tema.texto-chico; color: Tema.apagado; vertical-alignment: center; }
+    }
+    HorizontalLayout {
+        vertical-stretch: 1;
         padding: 10px;
         spacing: 10px;
         desliza := Flickable {
             // Sin arrastrar para desplazar: el arrastre es de los controles (la rueda desplaza).
             interactive: false;
             horizontal-stretch: 1;
-            content-width: Math.max(self.width, canales.length * 98px + 12px);
+            content-width: Math.max(self.width, canales.length * (micro ? 152px : 98px) + 12px);
             // Las tiras ocupan el alto del panel; si es muy bajo, se desplazan en vertical.
             content-height: Math.max(self.height, 250px);
             HorizontalLayout {
@@ -414,6 +527,8 @@ export component VistaMixer inherits Rectangle {
                     ver-efectos => { root.ver-efectos(i); }
                     borrar => { root.accion-pista(i, "borrar-pista"); }
                     accion(id) => { root.accion-pista(i, id); }
+                    micro: micro;
+                    insert(q, f, k, v) => { root.insert(i, q, f, k, v); }
                 }
             }
         }
@@ -436,7 +551,10 @@ export component VistaMixer inherits Rectangle {
                 pedir-efecto => { root.pedir-efecto(-1); }
                 ver-efectos => { root.ver-efectos(-1); }
                 accion(id) => { root.accion-pista(-1, id); }
+                micro: micro;
+                insert(q, f, k, v) => { root.insert(-1, q, f, k, v); }
             }
         }
+    }
     }
 }

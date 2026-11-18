@@ -420,6 +420,9 @@ export component Ventana inherits Window {
     // Metrónomo de batería: tipo (0 clic, 1 batería), estilo (15 = propio), variación, nombres de
     // los estilos y el ritmo actual (6 instrumentos × pasos, por filas) para el editor.
     in property <bool> dim-solo;
+    // Mixer: efectos abiertos en las tiras y lo que se hace con ellos.
+    in-out property <bool> mixer-micro;
+    callback mixer-insert(int, string, int, int, float);
     in property <float> dim-db: -20;
     in property <int> met-modo;
     in property <int> met-estilo;
@@ -1773,6 +1776,7 @@ export component Ventana inherits Window {
                         vertical-stretch: 1;
                         HorizontalLayout {
                             VistaArreglo {
+                                dim-solo: dim-solo;
                                 horizontal-stretch: 1;
                                 canales: canales;
                                 medidas: medidas;
@@ -1999,6 +2003,11 @@ export component Ventana inherits Window {
                                 borrar(i) => { roll-borrar(i); }
                             }
                             if pestana-panel == 1: VistaMixer {
+                                micro <=> root.mixer-micro;
+                                dim-solo: dim-solo;
+                                dim-db: dim-db;
+                                accion-mixer(id) => { ejecutar(id); }
+                                insert(i, q, f, k, v) => { mixer-insert(i, q, f, k, v); }
                                 vertical-stretch: 1;
                                 canales: canales;
                                 master: master;
@@ -2022,6 +2031,11 @@ export component Ventana inherits Window {
                     if vista == 1: Vidrio {
                         vertical-stretch: 1;
                         VistaMixer {
+                                micro <=> root.mixer-micro;
+                                dim-solo: dim-solo;
+                                dim-db: dim-db;
+                                accion-mixer(id) => { ejecutar(id); }
+                                insert(i, q, f, k, v) => { mixer-insert(i, q, f, k, v); }
                             canales: canales;
                             master: master;
                             medidas: medidas;

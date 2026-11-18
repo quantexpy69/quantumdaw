@@ -269,6 +269,24 @@ fn grafica(fx: &Fx, sr: f32) -> (i32, SharedString) {
 }
 
 /// Vista de un efecto para su tarjeta.
+/// Los parámetros de un efecto como se muestran (valor 0..1 y su texto).
+pub fn parametros(fx: &Fx) -> Vec<Parametro> {
+    fx.defs()
+        .iter()
+        .zip(&fx.params)
+        .enumerate()
+        .map(|(k, (&(nombre, min, max, _), p))| {
+            let v = p.get();
+            Parametro {
+                nombre: nombre.into(),
+                valor: a_perilla(v, min, max),
+                texto: fx.vst2.as_ref().and_then(|i| i.texto_parametro(k)).map(SharedString::from).unwrap_or_else(|| texto(nombre, v, min, max)),
+                centrado: min < 0.0 && (min + max).abs() < 1e-3 * max.abs().max(1.0),
+            }
+        })
+        .collect()
+}
+
 pub fn vista(fx: &Fx, sr: f32) -> Dispositivo {
     let parametros: Vec<Parametro> = fx
         .defs()

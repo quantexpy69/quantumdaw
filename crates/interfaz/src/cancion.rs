@@ -491,7 +491,8 @@ impl Estado {
             pista.envios = ts.sends.clone();
             pista.salida = ts.salida;
             pista.bus = ts.bus;
-            pista.alto = if ts.height > 0.0 {
+            // 76 era el alto por defecto de antes: esas pistas pasan al de ahora.
+            pista.alto = if ts.height > 0.0 && (ts.height - 76.0).abs() > 0.5 {
                 ts.height.clamp(crate::ALTO_MIN, crate::ALTO_MAX)
             } else {
                 ALTO_PISTA

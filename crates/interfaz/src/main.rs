@@ -25,6 +25,7 @@ mod intercambio;
 mod librerias;
 mod midi;
 mod midi_archivo;
+mod mixer_fx;
 mod navegador;
 mod plugins;
 mod presets;
@@ -193,7 +194,7 @@ enum TipoPista {
 }
 
 /// Alto de una pista nueva y límites al cambiarlo con Ctrl+rueda.
-const ALTO_PISTA: f32 = 76.0;
+const ALTO_PISTA: f32 = 92.0;
 const ALTO_MIN: f32 = 40.0;
 const ALTO_MAX: f32 = 320.0;
 
@@ -688,6 +689,7 @@ impl Estado {
                 .map(|f| SharedString::from(f.nombre()))
                 .collect::<Vec<_>>(),
         ));
+        mixer_fx::poner_inserts(&mut c.inserts, &p.fx);
         c.entrada = self.etiqueta_entrada(k).into();
         c.entrada_corta = self.etiqueta_entrada(k).replace("Entradas ", "Ent ").replace("Entrada ", "Ent ").replace("Sin entrada", "Sin ent.").replace("Todos los teclados", "Todos").into();
         c.tipo = match p.tipo {
@@ -1714,6 +1716,7 @@ fn refrescar_efectos_canal(e: &Estado, w: &Ventana) {
                 .map(|f| SharedString::from(f.nombre()))
                 .collect::<Vec<_>>(),
         ));
+        mixer_fx::poner_inserts(&mut m.inserts, &e.master_fx);
         w.set_master(m);
     } else if let Ok(i) = usize::try_from(e.elegido)
         && i < e.pistas.len()
@@ -1764,6 +1767,12 @@ fn main() -> Result<(), slint::PlatformError> {
     {
         // SAFETY: es lo primero del programa, antes de abrir ningún hilo.
         unsafe { std::env::remove_var("WAYLAND_DISPLAY") };
+        // Por X11 el dibujo con OpenGL deja las letras feas (sobre todo con NVIDIA): se dibuja con el
+        // renderizador propio, igual que en Wayland. `SLINT_BACKEND` lo cambia si hace falta.
+        if std::env::var_os("SLINT_BACKEND").is_none() {
+            // SAFETY: igual que arriba, todavía no hay hilos.
+            unsafe { std::env::set_var("SLINT_BACKEND", "winit-software") };
+        }
     }
     // Si este proceso se abrió solo para probar un plugin VST2, lo prueba y termina aquí.
     engine::vst2::atender_escaneo();
@@ -4343,6 +4352,44 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
             }
         });
     }
+    // ── Efectos desde el mixer (micro vistas): mover un parámetro o encender y apagar ──
+    {
+        let (estado, debil) = (estado.clone(), ventana.as_weak());
+        ventana.on_mixer_insert(move |i, que, f, k, v| {
+            let Some(w) = debil.upgrade() else { return };
+            let mut e = estado.borrow_mut();
+            let lista = if i < 0 { e.master_fx.clone() } else { e.pistas.get(i as usize).map(|p| p.fx.clone()).unwrap_or_default() };
+            let Some(fx) = lista.get(f.max(0) as usize).cloned() else { return };
+            match que.as_str() {
+                "param" => {
+                    e.gesto();
+                    if let (Some(&(_, min, max, _)), Some(p)) = (fx.defs().get(k as usize), fx.params.get(k as usize)) {
+                        p.set(efectos::de_perilla(v, min, max));
+                    }
+                    e.presets_elegidos.remove(&(Arc::as_ptr(&fx) as usize));
+                }
+                "bypass" => {
+                    e.paso();
+                    let b = !fx.bypass.load(Relaxed);
+                    fx.bypass.store(b, Relaxed);
+                    w.set_estado(format!("{} {}", fx.nombre(), if b { "apagado" } else { "encendido" }).into());
+                }
+                _ => return,
+            }
+            // La tira (en el lugar) y, si es la pista elegida, su panel de efectos.
+            if i < 0 {
+                let mut m = w.get_master();
+                mixer_fx::poner_inserts(&mut m.inserts, &e.master_fx);
+                w.set_master(m);
+            } else {
+                let c = e.canal(i as usize);
+                e.canales.set_row_data(i as usize, c);
+            }
+            if e.elegido == i {
+                e.refrescar_dispositivo(f as usize);
+            }
+        });
+    }
     // ── Envíos y salida desde el mixer ──
     {
         let (estado, debil) = (estado.clone(), ventana.as_weak());
@@ -6244,6 +6291,22 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
                     v.dispatch_event(WindowEvent::PointerReleased { position: pos(526.0), button: PointerEventButton::Left });
                     println!("perilla (captura): panorama {:.2}", estado.borrow().pistas[0].params.pan.get());
                 }
+            }
+            Ok("mixer-micro") => {
+                ventana.set_pestana_panel(1);
+                ventana.set_alto_mixer(560.0);
+                ventana.set_mixer_micro(true);
+                let mut e = estado.borrow_mut();
+                let sr = e.motor.sample_rate;
+                for (i, kinds) in [(0, vec![FxKind::Compressor, FxKind::Eq]), (1, vec![FxKind::Reverb]), (3, vec![FxKind::Delay])] {
+                    if let Some(p) = e.pistas.get_mut(i) {
+                        p.fx.extend(kinds.into_iter().map(|k| Arc::new(Fx::new(k, sr))));
+                    }
+                }
+                e.ajustes.dim_solo = Some(true);
+                e.vista_metronomo(&ventana);
+                e.reconstruir_grafo();
+                e.refrescar_canales();
             }
             Ok("efectos") => {
                 let mut e = estado.borrow_mut();
