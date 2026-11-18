@@ -86,8 +86,11 @@ export global Escala {
 // destino cuando el puntero pasa por encima.
 export global Arrastre {
     in-out property <bool> activo;
-    // 1 efecto, 2 librería.
+    // 1 efecto, 2 librería, 3 archivo de audio (su ruta en `ruta`).
     in-out property <int> tipo;
+    in-out property <string> ruta;
+    // Tiempo (segundos, ajustado a la rejilla) bajo el puntero en los carriles; -1 fuera de ellos.
+    in-out property <float> tiempo: -1;
     in-out property <int> indice;
     in-out property <string> nombre;
     in-out property <length> x;

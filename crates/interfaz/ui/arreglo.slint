@@ -1,7 +1,7 @@
 // Vista de arreglo: regla con compases, cabeceras de pista, carriles con regiones y forma de onda,
 // y el cursor de reproducción.
-import { Tema, Escala } from "tema.slint";
-import { Canal, Medicion, PistaArreglo, Region, AcordeVista, TempoVista } from "tipos.slint";
+import { Tema, Escala, Arrastre } from "tema.slint";
+import { Canal, Medicion, PistaArreglo, Region, AcordeVista, TempoVista, SeccionVista } from "tipos.slint";
 import { BotonEstado, BotonIcono } from "controles.slint";
 import { Iconos, ZonaSoltar } from "tema.slint";
 import { Callado } from "mixer.slint";
@@ -13,7 +13,9 @@ export global Medidas {
     // Pistas globales (acordes y tempo), debajo de la regla.
     out property <length> alto-acordes: 24px;
     out property <length> alto-tempo: 22px;
-    out property <length> alto-globales: 46px;
+    // Pista de arreglo (secciones), debajo del tempo.
+    out property <length> alto-secciones: 24px;
+    out property <length> alto-globales: 70px;
 }
 
 // Cabecera de una pista: color, nombre, botones y un medidor horizontal con el volumen.
@@ -651,6 +653,11 @@ export component VistaArreglo inherits Rectangle {
     // Pista de acordes: (qué, acorde, tiempo, cifrado). Qué: «poner», «escribir», «editar»,
     // «quitar», «presionar», «mover», «estirar-izq», «estirar-der», «notas», «notas-todos».
     in property <[AcordeVista]> acordes;
+    // Pista de arreglo: (qué, sección, tiempo, nombre). Qué: «agregar», «renombrar», «presionar»,
+    // «soltar», «borde-izq», «borde-der», «ir», «loop», «elegir», «mover», «antes», «despues»,
+    // «duplicar», «borrar», «quitar».
+    in property <[SeccionVista]> secciones;
+    callback seccion(string, int, float, string);
     in property <[string]> acordes-usados;
     callback acorde(string, int, float, string);
     // Pista de tempo: (qué, compás, tiempo, BPM). Qué: «agregar», «editar», «cambiar», «quitar».
@@ -953,6 +960,9 @@ export component VistaArreglo inherits Rectangle {
         Text { x: 12px; y: 0; height: Medidas.alto-acordes; text: "Acordes"; font-size: Tema.texto-chico; font-weight: 700; color: Tema.tenue; vertical-alignment: center; }
         Rectangle { x: 0; y: Medidas.alto-acordes + 3px; width: 4px; height: Medidas.alto-tempo - 6px; background: Tema.play; }
         Text { x: 12px; y: Medidas.alto-acordes; height: Medidas.alto-tempo; text: "Tempo"; font-size: Tema.texto-chico; font-weight: 700; color: Tema.tenue; vertical-alignment: center; }
+        Rectangle { y: Medidas.alto-acordes + Medidas.alto-tempo - 1px; height: 1px; background: Tema.borde-suave; }
+        Rectangle { x: 0; y: Medidas.alto-acordes + Medidas.alto-tempo + 3px; width: 4px; height: Medidas.alto-secciones - 6px; background: #e0683c; }
+        Text { x: 12px; y: Medidas.alto-acordes + Medidas.alto-tempo; height: Medidas.alto-secciones; text: "Arreglo"; font-size: Tema.texto-chico; font-weight: 700; color: Tema.tenue; vertical-alignment: center; }
     }
     Rectangle {
         x: Medidas.ancho-cabecera;
@@ -962,6 +972,7 @@ export component VistaArreglo inherits Rectangle {
         background: Tema.superficie-fondo;
         clip: true;
         Rectangle { y: Medidas.alto-acordes - 1px; height: 1px; background: Tema.borde-suave; }
+        Rectangle { y: Medidas.alto-acordes + Medidas.alto-tempo - 1px; height: 1px; background: Tema.borde-suave; }
         Rectangle { y: parent.height - 1px; height: 1px; background: Tema.borde-suave; }
         Rectangle {
             x: carriles.content-x;
@@ -1041,6 +1052,102 @@ export component VistaArreglo inherits Rectangle {
                         MenuSeparator { }
                         MenuItem { title: "Pasar a notas en la pista elegida"; enabled: c.valido; activated => { acorde("notas", i, 0, ""); } }
                         MenuItem { title: "Quitar el acorde"; activated => { acorde("quitar", i, 0, ""); } }
+                    }
+                }
+            }
+            // ── Arreglo (secciones) ──
+            fondo-secciones := TouchArea {
+                y: Medidas.alto-acordes + Medidas.alto-tempo;
+                height: Medidas.alto-secciones;
+                double-clicked => { seccion("agregar", -1, a-tiempo(self.mouse-x), ""); }
+            }
+            ContextMenuArea {
+                y: Medidas.alto-acordes + Medidas.alto-tempo;
+                height: Medidas.alto-secciones;
+                Menu {
+                    for n in ["Intro", "Verso", "Pre-coro", "Coro", "Puente", "Solo", "Interludio", "Break", "Final"]: MenuItem {
+                        title: "Agregar «" + n + "» aquí";
+                        activated => { seccion("agregar", -1, a-tiempo(fondo-secciones.mouse-x), n); }
+                    }
+                    MenuSeparator { }
+                    MenuItem { title: "Agregar con otro nombre…"; activated => { seccion("agregar", -1, a-tiempo(fondo-secciones.mouse-x), ""); } }
+                }
+            }
+            for s[i] in secciones: Rectangle {
+                property <length> abs-al-tocar;
+                property <float> ini-al-tocar;
+                property <float> fin-al-tocar;
+                property <int> modo;
+                property <bool> movida;
+                property <float> corrido: (zona-seccion.absolute-position.x + zona-seccion.mouse-x - abs-al-tocar) / 1px / zoom;
+                x: s.inicio * zoom * 1px + 1px;
+                y: Medidas.alto-acordes + Medidas.alto-tempo + 2px;
+                width: Math.max(6px, (s.fin - s.inicio) * zoom * 1px - 2px);
+                height: Medidas.alto-secciones - 5px;
+                border-radius: 4px;
+                background: zona-seccion.has-hover ? s.color : s.color.darker(0.25);
+                border-width: 1px;
+                border-color: s.color.brighter(0.3);
+                // Mientras se arrastra para moverla: dónde quedaría.
+                if movida && zona-seccion.pressed: Rectangle {
+                    x: corrido * zoom * 1px;
+                    width: parent.width;
+                    border-radius: 4px;
+                    background: s.color.with-alpha(0.35);
+                    border-width: 2px;
+                    border-color: white;
+                }
+                Text { x: 7px; width: parent.width - 10px; text: s.nombre; font-size: 11px; font-weight: 800; color: white; vertical-alignment: center; overflow: elide; }
+                zona-seccion := TouchArea {
+                    mouse-cursor: self.pressed ? (modo == 0 ? MouseCursor.grabbing : MouseCursor.col-resize)
+                        : (self.mouse-x < 6px || self.mouse-x > self.width - 6px ? MouseCursor.col-resize : MouseCursor.grab);
+                    pointer-event(e) => {
+                        if e.button == PointerEventButton.left && e.kind == PointerEventKind.down {
+                            abs-al-tocar = self.absolute-position.x + self.mouse-x;
+                            ini-al-tocar = s.inicio;
+                            fin-al-tocar = s.fin;
+                            movida = false;
+                            modo = self.mouse-x < 6px ? 1 : (self.mouse-x > self.width - 6px ? 2 : 0);
+                            if modo != 0 { seccion("presionar", i, 0, ""); }
+                        }
+                        if e.button == PointerEventButton.left && e.kind == PointerEventKind.up {
+                            if modo == 0 && movida { seccion("mover", i, ini-al-tocar + corrido, ""); }
+                            else if modo == 0 { seccion("ir", i, 0, ""); }
+                            else { seccion("soltar", i, 0, ""); }
+                            movida = false;
+                        }
+                    }
+                    moved => {
+                        if self.pressed {
+                            if modo == 0 { if abs(corrido * zoom * 1px) > 6px { movida = true; } }
+                            else if modo == 1 { seccion("borde-izq", i, ini-al-tocar + corrido, ""); }
+                            else { seccion("borde-der", i, fin-al-tocar + corrido, ""); }
+                        }
+                    }
+                    double-clicked => { seccion("renombrar", i, 0, ""); }
+                }
+                ContextMenuArea {
+                    Menu {
+                        MenuItem { title: "Ir al inicio de «" + s.nombre + "»"; activated => { seccion("ir", i, 0, ""); } }
+                        MenuItem { title: "Repetir en loop"; activated => { seccion("loop", i, 0, ""); } }
+                        MenuItem { title: "Elegir sus regiones"; activated => { seccion("elegir", i, 0, ""); } }
+                        MenuSeparator { }
+                        MenuItem { title: "Duplicar (con su contenido)"; activated => { seccion("duplicar", i, 0, ""); } }
+                        MenuItem { title: "Mover antes de la anterior"; enabled: i > 0; activated => { seccion("antes", i, 0, ""); } }
+                        MenuItem { title: "Mover después de la siguiente"; enabled: i + 1 < secciones.length; activated => { seccion("despues", i, 0, ""); } }
+                        MenuSeparator { }
+                        Menu {
+                            title: "Cambiar el nombre";
+                            for n in ["Intro", "Verso", "Pre-coro", "Coro", "Puente", "Solo", "Interludio", "Break", "Final"]: MenuItem {
+                                title: n;
+                                activated => { seccion("renombrar", i, 0, n); }
+                            }
+                            MenuSeparator { }
+                            MenuItem { title: "Escribir…"; activated => { seccion("renombrar", i, 0, ""); } }
+                        }
+                        MenuSeparator { }
+                        MenuItem { title: "Borrar con su contenido (cierra el hueco)"; activated => { seccion("borrar", i, 0, ""); } }
+                        MenuItem { title: "Quitar solo la marca"; activated => { seccion("quitar", i, 0, ""); } }
                     }
                 }
             }
@@ -1174,6 +1281,12 @@ export component VistaArreglo inherits Rectangle {
         }
     }
 
+    // Arrastrando un archivo: el tiempo bajo el puntero en los carriles (para soltarlo ahí).
+    property <float> t-arrastre: Arrastre.activo && Arrastre.tipo == 3 && Arrastre.x >= carriles.absolute-position.x
+        ? Math.max(0, (Arrastre.x - carriles.absolute-position.x - carriles.content-x) / 1px / zoom) : -1;
+    changed t-arrastre => {
+        Arrastre.tiempo = t-arrastre < 0 ? -1 : (ajuste && rejilla > 0 ? Math.round(t-arrastre / rejilla) * rejilla : t-arrastre);
+    }
     // Carriles con las regiones.
     carriles := Flickable {
         // Sin arrastrar para desplazar: el arrastre es de los controles (la rueda desplaza).
@@ -1209,6 +1322,15 @@ export component VistaArreglo inherits Rectangle {
                 MenuSeparator { }
                 MenuItem { title: "Importar audio…"; activated => { root.accion-pista(-1, "importar"); } }
             }
+        }
+        // Dónde empezaría el archivo que se arrastra.
+        if Arrastre.activo && Arrastre.tipo == 3 && Arrastre.tiempo >= 0 && Arrastre.destino >= 0 && Arrastre.destino < pistas.length: Rectangle {
+            z: 50;
+            x: Arrastre.tiempo * zoom * 1px - 1px;
+            y: pistas[Arrastre.destino].y * 1px;
+            width: 2px;
+            height: pistas[Arrastre.destino].alto * 1px;
+            background: Tema.acento;
         }
         for p[i] in pistas: Rectangle {
             y: p.y * 1px;

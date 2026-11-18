@@ -24,9 +24,11 @@ mod intercambio;
 mod librerias;
 mod midi;
 mod midi_archivo;
+mod navegador;
 mod plugins;
 mod presets;
 mod proyecto;
+mod secciones;
 mod seleccion;
 
 use engine::{
@@ -354,6 +356,9 @@ enum Pedido {
     TempoCancion,
     /// El nombre de esa pista.
     NombrePista(usize),
+    /// Una sección nueva en ese tiempo, o el nombre de la sección.
+    SeccionNueva(f64),
+    Seccion(usize),
 }
 
 struct Estado {
@@ -433,6 +438,8 @@ struct Estado {
     tempos: Vec<(u32, f32)>,
     /// Pista de acordes.
     acordes: Vec<globales::Acorde>,
+    /// Pista de arreglo: secciones (Intro, Verso, Coro…).
+    secciones: Vec<secciones::Seccion>,
     /// Qué se está escribiendo en el cuadro de texto (un acorde o un tempo).
     pedido: Option<Pedido>,
     /// Cambios hechos (sube con cada paso para deshacer) y los que había al guardar o abrir: si
@@ -456,6 +463,9 @@ struct Estado {
     grafo_pendiente: bool,
     /// Archivos elegidos para importar, mientras se elige cómo repartirlos.
     importar_rutas: Vec<PathBuf>,
+    /// Escucha del navegador de archivos: lo que suena y el último archivo pedido.
+    previa: Option<navegador::Previa>,
+    previa_pedida: String,
     ondas_region: Vec<(usize, usize)>,
     /// Notas del piano roll (se actualizan en su lugar para no cortar el arrastre).
     roll_modelo: Rc<VecModel<NotaRoll>>,
@@ -1091,6 +1101,7 @@ impl Estado {
         self.alto_total = 0.0;
         self.archivos.clear();
         self.acordes.clear();
+        self.secciones.clear();
         self.tempos.clear();
         self.globales_version += 1;
         self.reconstruir_grafo();
@@ -1914,6 +1925,7 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
         eq_elegidas: Default::default(),
         tempos: Vec::new(),
         acordes: Vec::new(),
+        secciones: Vec::new(),
         pedido: None,
         globales_version: 1,
         cambios: 0,
@@ -1925,6 +1937,8 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
         rec_vista: vec![],
         grafo_pendiente: false,
         importar_rutas: Vec::new(),
+        previa: None,
+        previa_pedida: String::new(),
         ondas_region: vec![],
         roll_modelo: Rc::new(VecModel::default()),
     }));
@@ -1950,7 +1964,8 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
             COLORES.iter().map(|&c| color(c)).collect::<Vec<_>>(),
         )));
         e.abrir_carpeta(biblioteca::carpeta_inicial());
-        ventana.set_carpeta(e.carpeta.to_string_lossy().to_string().into());
+        e.vista_navegador(&ventana);
+        ventana.set_previa_auto(e.ajustes.previa_auto.unwrap_or(true));
 
         // Material inicial: una canción (carpeta o .qtm), archivos de audio, o nada (la bienvenida).
         let archivos: Vec<String> = std::env::args().skip(1).collect();
@@ -2864,7 +2879,7 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
             let mut e = estado.borrow_mut();
             e.abrir_carpeta(PathBuf::from(ruta.as_str()));
             if let Some(w) = debil.upgrade() {
-                w.set_carpeta(e.carpeta.to_string_lossy().to_string().into());
+                e.vista_navegador(&w);
             }
         });
     }
@@ -2875,9 +2890,106 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
             if let Some(padre) = e.carpeta.parent().map(Path::to_path_buf) {
                 e.abrir_carpeta(padre);
                 if let Some(w) = debil.upgrade() {
-                    w.set_carpeta(e.carpeta.to_string_lossy().to_string().into());
+                    e.vista_navegador(&w);
                 }
             }
+        });
+    }
+    let (enviar_importacion, recibir_importacion) = mpsc::channel::<Importacion>();
+    let (enviar_audio, recibir_audio) = mpsc::channel::<importar::AudioImportado>();
+    // Navegador: favoritas, búsqueda y escucha previa (se lee en otro hilo).
+    let (enviar_previa, recibir_previa) = mpsc::channel::<(String, Result<engine::AudioLeido, String>)>();
+    {
+        let (estado, debil) = (estado.clone(), ventana.as_weak());
+        ventana.on_alternar_favorita(move |ruta| {
+            let Some(w) = debil.upgrade() else { return };
+            let mut e = estado.borrow_mut();
+            let nombre = if ruta.is_empty() { e.carpeta.clone() } else { PathBuf::from(ruta.as_str()) };
+            let nombre = nombre.file_name().map_or(String::new(), |n| n.to_string_lossy().to_string());
+            let ahora = e.alternar_favorita(ruta.as_str());
+            e.vista_navegador(&w);
+            w.set_estado(if ahora { format!("«{nombre}» en tus favoritas") } else { format!("«{nombre}» ya no es favorita") }.into());
+        });
+    }
+    {
+        let estado = estado.clone();
+        ventana.on_buscar_archivos(move |texto| estado.borrow_mut().buscar_archivos(texto.as_str()));
+    }
+    {
+        let (estado, debil) = (estado.clone(), ventana.as_weak());
+        let enviar = enviar_previa.clone();
+        ventana.on_escuchar_archivo(move |ruta| {
+            let Some(w) = debil.upgrade() else { return };
+            let mut e = estado.borrow_mut();
+            // Vacío o el mismo que suena: parar.
+            let sonando = e.estado_previa().0;
+            if ruta.is_empty() || (sonando && e.previa.as_ref().is_some_and(|p| p.ruta == ruta.as_str())) {
+                e.parar_previa();
+                e.previa_pedida.clear();
+                return;
+            }
+            e.parar_previa();
+            let ruta = ruta.to_string();
+            let p = PathBuf::from(&ruta);
+            if p.extension().is_some_and(|x| x.eq_ignore_ascii_case("mid") || x.eq_ignore_ascii_case("midi")) {
+                return;
+            }
+            e.previa_pedida = ruta.clone();
+            w.set_previa_nombre(p.file_name().map_or(String::new(), |n| n.to_string_lossy().to_string()).into());
+            w.set_previa_info("leyendo…".into());
+            let enviar = enviar.clone();
+            std::thread::spawn(move || {
+                let r = engine::decode_info(&p, sr).map_err(|e| format!("{e:#}"));
+                let _ = enviar.send((ruta, r));
+            });
+        });
+    }
+    {
+        let estado = estado.clone();
+        ventana.on_previa_auto_cambio(move |v| {
+            let mut e = estado.borrow_mut();
+            e.ajustes.previa_auto = Some(v);
+            e.ajustes.guardar();
+        });
+    }
+    {
+        let estado = estado.clone();
+        ventana.on_previa_ir(move |x| {
+            let e = estado.borrow();
+            if let Some(p) = &e.previa {
+                e.motor.preview_pos.store((x.clamp(0.0, 1.0) * p.audio.len() as f32) as u64, Relaxed);
+                if !e.estado_previa().0 || e.motor.preview.load().is_none() {
+                    e.motor.preview.store(Some(p.audio.clone()));
+                }
+            }
+        });
+    }
+    {
+        // Un archivo arrastrado desde el navegador: a la pista donde se soltó (si es de audio), en
+        // el tiempo donde se soltó; si no, a una pista nueva.
+        let (estado, debil, motor) = (estado.clone(), ventana.as_weak(), motor.clone());
+        let (enviar, progreso) = (enviar_audio.clone(), enviar_importacion.clone());
+        ventana.on_soltar_archivo(move |ruta, destino, tiempo| {
+            let Some(w) = debil.upgrade() else { return };
+            let p = PathBuf::from(ruta.as_str());
+            if p.extension().is_some_and(|x| x.eq_ignore_ascii_case("mid") || x.eq_ignore_ascii_case("midi")) {
+                w.invoke_agregar(ruta);
+                return;
+            }
+            let e = estado.borrow();
+            let pista = usize::try_from(destino).ok().filter(|&i| e.pistas.get(i).is_some_and(|p| p.tipo == TipoPista::Audio));
+            if destino >= 0 && pista.is_none() {
+                w.set_estado("Esa pista no es de audio: el archivo va a una pista nueva".into());
+            }
+            let inicio = if tiempo >= 0.0 { (tiempo as f64 * sr as f64) as u64 } else if pista.is_some() { motor.pos.load(Relaxed) } else { 0 };
+            let modo = if pista.is_some() { importar::EN_LA_ELEGIDA } else { 0 };
+            w.set_estado(format!("Importando «{}»…", importar::nombre(&p)).into());
+            let (enviar, progreso) = (enviar.clone(), progreso.clone());
+            std::thread::spawn(move || {
+                let archivos = importar::decodificar(&[p], sr);
+                let _ = progreso.send(Importacion::Progreso("Colocando el audio…".into()));
+                let _ = enviar.send(importar::AudioImportado { modo, pista, inicio, archivos });
+            });
         });
     }
     // Los archivos se decodifican en otro hilo; el reloj de la interfaz los recibe y crea la pista.
@@ -2889,8 +3001,6 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
         mpsc::channel::<(Arc<Params>, String, Result<Arc<Sampler>, String>)>();
 
     // Importación de proyectos anteriores en otro hilo.
-    let (enviar_importacion, recibir_importacion) = mpsc::channel::<Importacion>();
-    let (enviar_audio, recibir_audio) = mpsc::channel::<importar::AudioImportado>();
 
     // Exportación de la mezcla en otro hilo: vuelve la ruta escrita o el error.
     let (enviar_exportacion, recibir_exportacion) = mpsc::channel::<Result<String, String>>();
@@ -4819,6 +4929,99 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
             e.globales_version += 1;
         });
     }
+    // ── Pista de arreglo: secciones ──
+    {
+        let (estado, debil, motor) = (estado.clone(), ventana.as_weak(), motor.clone());
+        ventana.on_seccion(move |que, i, t, nombre| {
+            let Some(w) = debil.upgrade() else { return };
+            let mut e = estado.borrow_mut();
+            let (t, i) = (t as f64, usize::try_from(i).ok().filter(|&i| i < e.secciones.len()));
+            let pedir = |e: &mut Estado, p: Pedido, titulo: &str, valor: &str| {
+                e.pedido = Some(p);
+                w.set_pedir_titulo(titulo.into());
+                w.set_pedir_valor(valor.into());
+                w.set_pedir_ayuda("Por ejemplo: Intro, Verso 1, Pre-coro, Coro, Puente, Solo, Final.".into());
+                w.invoke_mostrar_pedir();
+            };
+            match (que.as_str(), i) {
+                ("agregar", _) if !nombre.is_empty() => {
+                    e.paso();
+                    e.agregar_seccion(t, &nombre);
+                    w.set_estado(format!("Sección «{nombre}» agregada: arrastra sus bordes para el largo").into());
+                }
+                ("agregar", _) => pedir(&mut e, Pedido::SeccionNueva(t), "Sección nueva", ""),
+                ("renombrar", Some(i)) if !nombre.is_empty() => {
+                    e.paso();
+                    e.secciones[i].nombre = nombre.to_string();
+                }
+                ("renombrar", Some(i)) => {
+                    let actual = e.secciones[i].nombre.clone();
+                    pedir(&mut e, Pedido::Seccion(i), "Nombre de la sección", &actual);
+                }
+                ("presionar", Some(_)) => e.gesto(),
+                ("soltar", _) => e.cerrar_gesto(),
+                ("borde-izq", Some(i)) => e.borde_seccion(i, true, t),
+                ("borde-der", Some(i)) => e.borde_seccion(i, false, t),
+                ("ir", Some(i)) => {
+                    let s = e.secciones[i].clone();
+                    motor.pos.store((s.inicio * sr as f64) as u64, Relaxed);
+                    w.set_estado(format!("«{}»: compases {} a {}", s.nombre, e.compas_en(s.inicio).0 + 1, e.compas_en(s.fin).0).into());
+                    return;
+                }
+                ("loop", Some(i)) => {
+                    let s = e.secciones[i].clone();
+                    motor.loop_start.store((s.inicio * sr as f64) as u64, Relaxed);
+                    motor.loop_end.store((s.fin * sr as f64) as u64, Relaxed);
+                    motor.looping.store(true, Relaxed);
+                    motor.pos.store((s.inicio * sr as f64) as u64, Relaxed);
+                    w.set_estado(format!("Loop en «{}»", s.nombre).into());
+                }
+                ("elegir", Some(i)) => {
+                    let s = e.secciones[i].clone();
+                    let n = e.elegir_en_tramo(s.inicio, s.fin);
+                    w.set_estado(format!("{n} regiones de «{}» elegidas", s.nombre).into());
+                }
+                ("mover", Some(i)) => {
+                    e.paso();
+                    let nombre = e.secciones[i].nombre.clone();
+                    e.mover_seccion(i, t);
+                    w.set_total(e.total());
+                    w.set_estado(format!("«{nombre}» movida con todo su contenido").into());
+                }
+                ("antes", Some(i)) if i > 0 => {
+                    e.paso();
+                    let destino = e.secciones[i - 1].inicio;
+                    e.mover_seccion(i, destino);
+                }
+                ("despues", Some(i)) if i + 1 < e.secciones.len() => {
+                    e.paso();
+                    let destino = e.secciones[i + 1].fin;
+                    e.mover_seccion(i, destino);
+                }
+                ("duplicar", Some(i)) => {
+                    e.paso();
+                    let nombre = e.secciones[i].nombre.clone();
+                    e.duplicar_seccion(i);
+                    w.set_total(e.total());
+                    w.set_estado(format!("«{nombre}» duplicada: lo que seguía se corrió para hacerle lugar").into());
+                }
+                ("borrar", Some(i)) => {
+                    e.paso();
+                    let nombre = e.secciones[i].nombre.clone();
+                    e.borrar_seccion(i);
+                    w.set_total(e.total());
+                    w.set_estado(format!("«{nombre}» borrada con su contenido; lo de después se corrió").into());
+                }
+                ("quitar", Some(i)) => {
+                    e.paso();
+                    let s = e.secciones.remove(i);
+                    w.set_estado(format!("Marca «{}» quitada (el audio queda)", s.nombre).into());
+                }
+                _ => return,
+            }
+            e.globales_version += 1;
+        });
+    }
     {
         let (estado, debil) = (estado.clone(), ventana.as_weak());
         ventana.on_tempo_pista(move |que, k, t, b| {
@@ -4908,6 +5111,17 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
                         w.set_compas(compas_s());
                     }
                     w.set_estado(format!("Tempo {:.1} desde el compás {}", b.clamp(20.0, 300.0), c + 1).replace(".0 ", " ").into());
+                }
+                Pedido::SeccionNueva(t) => {
+                    e.paso();
+                    e.agregar_seccion(t, &texto);
+                    w.set_estado(format!("Sección «{texto}» agregada").into());
+                }
+                Pedido::Seccion(i) => {
+                    if i < e.secciones.len() {
+                        e.paso();
+                        e.secciones[i].nombre = texto;
+                    }
                 }
                 Pedido::NombrePista(i) => {
                     if i < e.pistas.len() && e.pistas[i].nombre != texto {
@@ -5321,6 +5535,18 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
                     Err(err) => w.set_estado(format!("No se pudo abrir «{nombre}»: {err}").into()),
                 }
             }
+            while let Ok((ruta, r)) = recibir_previa.try_recv() {
+                e.previa_lista(ruta, r, &w);
+            }
+            {
+                let (sonando, progreso) = e.estado_previa();
+                if w.get_previa_sonando() != sonando {
+                    w.set_previa_sonando(sonando);
+                }
+                if (w.get_previa_progreso() - progreso).abs() > 0.001 {
+                    w.set_previa_progreso(progreso);
+                }
+            }
             while let Ok(imp) = recibir_audio.try_recv() {
                 let aviso = e.colocar_importados(imp);
                 w.set_total(e.total());
@@ -5623,6 +5849,26 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
                 e.pistas[1].salida = Some(b);
                 e.reconstruir_grafo();
                 e.refrescar_canales();
+            }
+            Ok("secciones") => {
+                // Pista de arreglo: tres secciones, duplicar el verso y llevar la intro al final.
+                let mut e = estado.borrow_mut();
+                let t = |e: &Estado, k: u32| e.inicio_compas(k);
+                let (a, b, c) = (t(&e, 0), t(&e, 2), t(&e, 4));
+                e.agregar_seccion(a, "Intro");
+                e.agregar_seccion(b, "Verso");
+                e.agregar_seccion(c, "Coro");
+                let ocho = t(&e, 8);
+                e.borde_seccion(2, false, ocho);
+                let antes: Vec<_> = e.pistas[0].clips.iter().map(|c| (c.start, c.len)).collect();
+                e.duplicar_seccion(1);
+                let fin = e.secciones.last().map_or(0.0, |s| s.fin);
+                e.mover_seccion(0, fin);
+                let despues: Vec<_> = e.pistas[0].clips.iter().map(|c| (c.start, c.len)).collect();
+                eprintln!("secciones: {:?}", e.secciones.iter().map(|s| (s.nombre.clone(), s.inicio, s.fin)).collect::<Vec<_>>());
+                eprintln!("pista 1 antes: {antes:?}\npista 1 después: {despues:?}");
+                e.refrescar_globales(&ventana);
+                ventana.set_total(e.total());
             }
             Ok("edicion") => {
                 // Las mismas funciones que usan los tiradores y la cuchilla.

@@ -71,6 +71,7 @@ pub struct Foto {
     /// Pistas globales: acordes, cambios de tempo y tempo de la canción.
     acordes: Vec<crate::globales::Acorde>,
     tempos: Vec<(u32, f32)>,
+    secciones: Vec<crate::secciones::Seccion>,
     bpm: f32,
 }
 
@@ -107,6 +108,7 @@ impl Estado {
             elegido: self.elegido,
             acordes: self.acordes.clone(),
             tempos: self.tempos.clone(),
+            secciones: self.secciones.clone(),
             bpm: crate::bpm(),
         }
     }
@@ -122,7 +124,7 @@ impl Estado {
             })
             .collect();
         self.master_fx = volver_fx(&f.master);
-        (self.acordes, self.tempos) = (f.acordes, f.tempos);
+        (self.acordes, self.tempos, self.secciones) = (f.acordes, f.tempos, f.secciones);
         crate::fijar_bpm(f.bpm);
         self.motor.bpm.set(f.bpm);
         self.globales_version += 1;

@@ -266,6 +266,14 @@ export struct AcordeVista {
     valido: bool,
 }
 
+// Una sección de la pista de arreglo (Intro, Verso, Coro…): de `inicio` a `fin` segundos.
+export struct SeccionVista {
+    inicio: float,
+    fin: float,
+    nombre: string,
+    color: color,
+}
+
 // Un tramo de la pista de tempo: desde el compás `compas` (desde 0) hasta el siguiente cambio.
 export struct TempoVista {
     inicio: float,

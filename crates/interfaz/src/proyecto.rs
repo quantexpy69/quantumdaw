@@ -67,6 +67,10 @@ pub struct Ajustes {
     pub clic_acentuar: Option<bool>,
     pub clic_solo_grabando: Option<bool>,
     pub clic_cuenta: Option<u32>,
+    /// Carpetas favoritas del navegador de archivos.
+    pub favoritas: Vec<PathBuf>,
+    /// Escuchar el archivo al elegirlo en el navegador (sin ajuste = sí).
+    pub previa_auto: Option<bool>,
 }
 
 impl Ajustes {

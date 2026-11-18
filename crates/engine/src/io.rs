@@ -7,12 +7,26 @@ use symphonia::core::{codecs::audio::AudioDecoderOptions, formats::TrackType, io
 /// `rate`. Lo que no se puede leer directamente (video MPEG, wma, opus…) se intenta con `ffmpeg`,
 /// si está instalado en el sistema.
 pub fn decode(path: &Path, rate: u32) -> anyhow::Result<Vec<[f32; 2]>> {
+    decode_info(path, rate).map(|d| d.frames)
+}
+
+/// Lo leído de un archivo y cómo era el original.
+pub struct Decodificado {
+    /// Estéreo, ya en la frecuencia pedida.
+    pub frames: Vec<[f32; 2]>,
+    /// Frecuencia y canales del archivo (0 si no se sabe).
+    pub frecuencia: u32,
+    pub canales: usize,
+}
+
+/// Como [`decode`], y además la frecuencia y los canales que tenía el archivo.
+pub fn decode_info(path: &Path, rate: u32) -> anyhow::Result<Decodificado> {
     match decode_directo(path, rate) {
-        Ok(f) if !f.is_empty() => Ok(f),
+        Ok(d) if !d.frames.is_empty() => Ok(d),
         r => match decode_ffmpeg(path, rate) {
-            Some(f) => Ok(f),
+            Some(frames) => Ok(Decodificado { frames, frecuencia: 0, canales: 0 }),
             None => match r {
-                Ok(f) => Ok(f),
+                Ok(d) => Ok(d),
                 Err(e) => Err(anyhow::anyhow!("{e:#} (para este formato instala ffmpeg)")),
             },
         },
@@ -39,7 +53,7 @@ fn decode_ffmpeg(path: &Path, rate: u32) -> Option<Vec<[f32; 2]>> {
     )
 }
 
-fn decode_directo(path: &Path, rate: u32) -> anyhow::Result<Vec<[f32; 2]>> {
+fn decode_directo(path: &Path, rate: u32) -> anyhow::Result<Decodificado> {
     let mss = MediaSourceStream::new(Box::new(File::open(path)?), Default::default());
     let mut hint = symphonia::core::formats::probe::Hint::new();
     if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
@@ -50,7 +64,7 @@ fn decode_directo(path: &Path, rate: u32) -> anyhow::Result<Vec<[f32; 2]>> {
     let params = track.codec_params.as_ref().and_then(|p| p.audio()).ok_or_else(|| anyhow::anyhow!("códec no soportado"))?;
     let mut decoder = symphonia::default::get_codecs().make_audio_decoder(params, &AudioDecoderOptions::default())?;
     let (id, mut src_rate) = (track.id, params.sample_rate.unwrap_or(rate));
-    let (mut frames, mut tmp) = (Vec::new(), Vec::<f32>::new());
+    let (mut frames, mut tmp, mut canales) = (Vec::new(), Vec::<f32>::new(), 0);
     loop {
         let packet = match format.next_packet() {
             Ok(Some(p)) => p,
@@ -68,12 +82,13 @@ fn decode_directo(path: &Path, rate: u32) -> anyhow::Result<Vec<[f32; 2]>> {
             Err(e) => return Err(e.into()),
         };
         let ch = buf.spec().channels().count().max(1);
+        canales = ch;
         src_rate = buf.spec().rate();
         tmp.resize(buf.samples_interleaved(), 0.0);
         buf.copy_to_slice_interleaved(&mut tmp);
         frames.extend(tmp.chunks(ch).map(|c| [c[0], *c.get(1).unwrap_or(&c[0])]));
     }
-    Ok(resample(frames, src_rate, rate))
+    Ok(Decodificado { frames: resample(frames, src_rate, rate), frecuencia: src_rate, canales })
 }
 
 /// Remuestreo lineal de `from` a `to` Hz (suficiente para esta etapa del proyecto).

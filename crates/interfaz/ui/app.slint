@@ -2,7 +2,7 @@
 // panel inferior (dispositivos o mixer), biblioteca y barra de estado.
 import { AboutSlint } from "std-widgets.slint";
 import { Tema, Escala, Vidrio, Iconos, Arrastre } from "tema.slint";
-import { BusVista, RegionInspector, ZonaEspectro, AcordeVista, TempoVista, NotaAfinacion, Canal, Medicion, PistaArreglo, Region, Entrada, Parametro, Dispositivo, TipoEfecto, Libreria, Ficha, DispositivoAudio, NotaRoll, Simbolo, Linea } from "tipos.slint";
+import { BusVista, RegionInspector, ZonaEspectro, AcordeVista, TempoVista, NotaAfinacion, Canal, Medicion, PistaArreglo, Region, Entrada, Parametro, Dispositivo, TipoEfecto, Libreria, Ficha, DispositivoAudio, NotaRoll, Simbolo, Linea, SeccionVista } from "tipos.slint";
 import { BotonIcono, Pestana } from "controles.slint";
 import { VistaMixer } from "mixer.slint";
 import { VistaArreglo } from "arreglo.slint";
@@ -193,6 +193,21 @@ export component Ventana inherits Window {
     // Biblioteca.
     in property <[Entrada]> entradas;
     in property <string> carpeta;
+    // Navegador de archivos.
+    in property <[Entrada]> lugares;
+    in property <bool> carpeta-favorita;
+    in-out property <bool> previa-auto: true;
+    in property <string> previa-nombre;
+    in property <string> previa-info;
+    in property <bool> previa-sonando;
+    in property <float> previa-progreso;
+    callback alternar-favorita(string);
+    callback buscar-archivos(string);
+    callback escuchar-archivo(string);
+    callback previa-auto-cambio(bool);
+    callback previa-ir(float);
+    // Un archivo arrastrado desde el navegador: ruta, pista (-2 nueva) y tiempo (-1 sin tiempo).
+    callback soltar-archivo(string, int, float);
     in property <[Libreria]> librerias;
     in-out property <int> pestana-biblioteca: 0;
     in property <string> resumen-librerias;
@@ -368,6 +383,9 @@ export component Ventana inherits Window {
     in property <[string]> acordes-usados;
     in property <[TempoVista]> tempos;
     callback acorde(string, int, float, string);
+    // Pista de arreglo: (qué, sección, tiempo, nombre).
+    in property <[SeccionVista]> secciones;
+    callback seccion(string, int, float, string);
     callback tempo-pista(string, int, float, float);
     // Pedir un texto (un acorde, un tempo): título, valor inicial y ayuda.
     in property <string> pedir-titulo;
@@ -1579,6 +1597,8 @@ export component Ventana inherits Window {
                                 acordes-usados: acordes-usados;
                                 tempos: tempos;
                                 acorde(q, i, t, n) => { acorde(q, i, t, n); }
+                                secciones: secciones;
+                                seccion(q, i, t, n) => { seccion(q, i, t, n); }
                                 tempo(q, k, t, b) => { tempo-pista(q, k, t, b); }
                                 sonando: sonando;
                                 herramienta: herramienta;
@@ -1844,7 +1864,23 @@ export component Ventana inherits Window {
                     librerias: librerias;
                     pestana <=> root.pestana-biblioteca;
                     libreria(k) => { libreria(k); teclas.focus(); }
-                    soltar-arrastre => { soltar-en(Arrastre.tipo, Arrastre.indice, Arrastre.destino); teclas.focus(); }
+                    soltar-arrastre => {
+                        if Arrastre.tipo == 3 { soltar-archivo(Arrastre.ruta, Arrastre.destino, Arrastre.tiempo); }
+                        else { soltar-en(Arrastre.tipo, Arrastre.indice, Arrastre.destino); }
+                        teclas.focus();
+                    }
+                    lugares: lugares;
+                    carpeta-favorita: carpeta-favorita;
+                    previa-auto <=> root.previa-auto;
+                    previa-nombre: previa-nombre;
+                    previa-info: previa-info;
+                    previa-sonando: previa-sonando;
+                    previa-progreso: previa-progreso;
+                    alternar-favorita(r) => { alternar-favorita(r); }
+                    buscar-archivos(t) => { buscar-archivos(t); }
+                    escuchar-archivo(r) => { escuchar-archivo(r); }
+                    previa-auto-cambio(v) => { previa-auto-cambio(v); }
+                    previa-ir(x) => { previa-ir(x); }
                     previa-parametro(k, v) => { previa-parametro(k, v); }
                     previa-reiniciar(k) => { previa-reiniciar(k); }
                     previa-accion(id) => { previa-accion(id); }

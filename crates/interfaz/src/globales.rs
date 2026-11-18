@@ -5,6 +5,10 @@ use slint::{Model, ModelRc, SharedString, VecModel};
 
 /// Pone `nuevo` en el modelo que muestra la ventana: fila por fila si tiene el mismo largo (con un
 /// modelo nuevo Slint rearmaría los bloques y cortaría el arrastre del que se está moviendo).
+pub fn poner_modelo<T: Clone + PartialEq + 'static>(actual: ModelRc<T>, nuevo: Vec<T>, fijar: impl FnOnce(ModelRc<T>)) {
+    poner(actual, nuevo, fijar)
+}
+
 fn poner<T: Clone + PartialEq + 'static>(actual: ModelRc<T>, nuevo: Vec<T>, fijar: impl FnOnce(ModelRc<T>)) {
     if actual.row_count() == nuevo.len() && actual.row_count() > 0 {
         for (k, v) in nuevo.into_iter().enumerate() {
@@ -126,6 +130,7 @@ impl Estado {
             .map(|(i, &(k, b))| TempoVista { inicio: self.inicio_compas(k) as f32, fin: tramos.get(i + 1).map_or(fin, |s| self.inicio_compas(s.0) as f32), bpm: b, compas: k as i32 })
             .collect();
         poner(w.get_tempos(), tempos, |m| w.set_tempos(m));
+        self.refrescar_secciones(w);
     }
 
     // ── Tempo ──

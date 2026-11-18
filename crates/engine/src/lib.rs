@@ -29,7 +29,7 @@ mod tempo;
 pub use devices::{DeviceInfo, MidiConnections, al_llegar_control, audio_devices, bloque_forzado, conectar_midi_puertos, connect_midi, controles, llegadas_desde, midi_ports, registrar_llegada, tomar_controles};
 pub use dsp::{detect_bpm, find_onsets, find_peaks, find_silences, peak, pitch_shift, stretch};
 pub use fx::{BANDAS, Fx, FxKind, PUNTOS, Vivo, biquad, curves_banda, curves_response, db, eq_response, frecuencia_banda};
-pub use io::{decode, resample};
+pub use io::{Decodificado as AudioLeido, decode, decode_info, resample};
 pub use sampler::Sampler;
 pub use keys::{KEYS_PARAMS, VISTA_ORGANO, VISTA_PIANO};
 pub use synth::{KEYS_BASE, SYNTH_PARAMS, Synth, param_def};
