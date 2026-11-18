@@ -337,6 +337,7 @@ impl Estado {
         let r = clips.iter().position(|c| c.start > inicio).unwrap_or(clips.len());
         clips.insert(r, Clip::new(Source::Midi(Arc::new(nuevas)), inicio, fin - inicio));
         self.seleccion = Some((pista, r));
+        self.marcadas.clear();
         self.refrescar_pista(pista);
         self.reconstruir_grafo();
         Ok(utiles.len())

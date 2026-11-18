@@ -24,6 +24,7 @@ mod midi_archivo;
 mod plugins;
 mod presets;
 mod proyecto;
+mod seleccion;
 
 use engine::{
     AudioBuf, AudioConfig, Clip, Engine, Fx, FxKind, Node, Note, Params, Sampler, Source, Synth,
@@ -351,7 +352,12 @@ struct Estado {
     seleccion: Option<(usize, usize)>,
     /// Portapapeles: una cadena de efectos (tipo, parámetros, encendido) y una región.
     copia_cadena: Vec<CopiaFx>,
-    copia_region: Option<Clip>,
+    /// Regiones copiadas: (pista relativa a la primera, región con su inicio relativo).
+    copia_region: Vec<(usize, Clip)>,
+    /// Otras regiones elegidas además de `seleccion` (Ctrl+clic, Mayús+clic, recuadro).
+    marcadas: Vec<(usize, usize)>,
+    /// Lo elegido antes de empezar un recuadro con Ctrl o Mayús (se le suma).
+    marco_base: Vec<(usize, usize)>,
     /// Alto total de las pistas en el arreglo (píxeles).
     alto_total: f32,
     /// Librerías de instrumentos: su vista y las descargas en curso (índice en el catálogo).
@@ -737,7 +743,7 @@ impl Estado {
                     region_vista(
                         c,
                         sr,
-                        self.seleccion == Some((i, j)),
+                        self.elegida(i, j),
                         self.zoom,
                         self.altura_onda,
                         p.alto,
@@ -760,7 +766,7 @@ impl Estado {
                 region_vista(
                     c,
                     self.sr(),
-                    self.seleccion == Some((i, j)),
+                    self.elegida(i, j),
                     self.zoom,
                     self.altura_onda,
                     p.alto,
@@ -799,6 +805,7 @@ impl Estado {
             .seleccion
             .filter(|s| s.0 == p)
             .and_then(|s| pista.clips.get(s.1).map(|c| (c.start, c.offset, c.len)));
+        let marcadas: Vec<_> = self.marcadas.iter().filter(|s| s.0 == p).filter_map(|s| pista.clips.get(s.1).map(|c| (c.start, c.offset, c.len))).collect();
         pista.clips.sort_by_key(|c| c.start);
         for k in 1..pista.clips.len() {
             let (fin_a, ini_b) = (pista.clips[k - 1].end(), pista.clips[k].start);
@@ -822,6 +829,13 @@ impl Estado {
                 .iter()
                 .position(|c| (c.start, c.offset, c.len) == e)
                 .map(|j| (p, j));
+        }
+        // Las demás elegidas de esta pista, en su lugar nuevo.
+        self.marcadas.retain(|s| s.0 != p);
+        for m in marcadas {
+            if let Some(j) = pista.clips.iter().position(|c| (c.start, c.offset, c.len) == m) {
+                self.marcadas.push((p, j));
+            }
         }
         self.refrescar_pista(p);
         self.reconstruir_grafo();
@@ -912,6 +926,9 @@ impl Estado {
     /// Elige una región (o ninguna) y actualiza las pistas afectadas.
     fn elegir_region(&mut self, nueva: Option<(usize, usize)>) {
         let antes = self.seleccion;
+        for (i, j) in std::mem::take(&mut self.marcadas) {
+            self.refrescar_region(i, j);
+        }
         self.seleccion = nueva;
         // En su lugar: si se rehiciera la lista, la región bajo el mouse se perdería su clic.
         for (i, j) in [antes, nueva].into_iter().flatten() {
@@ -945,6 +962,7 @@ impl Estado {
         clips[r] = izquierda;
         clips.insert(r + 1, derecha);
         self.seleccion = Some((p, r + 1));
+        self.marcadas.clear();
         self.refrescar_pista(p);
         self.reconstruir_grafo();
         true
@@ -961,6 +979,7 @@ impl Estado {
         };
         self.pistas[p].clips.insert(r + 1, copia);
         self.seleccion = Some((p, r + 1));
+        self.marcadas.clear();
         self.refrescar_pista(p);
         self.reconstruir_grafo();
     }
@@ -969,6 +988,7 @@ impl Estado {
         if self.pistas.get(p).is_some_and(|x| r < x.clips.len()) {
             self.pistas[p].clips.remove(r);
             self.seleccion = None;
+            self.marcadas.clear();
             self.refrescar_pista(p);
             self.reconstruir_grafo();
         }
@@ -985,6 +1005,7 @@ impl Estado {
         self.niveles.remove(i);
         self.picos.remove(i);
         self.seleccion = None;
+        self.marcadas.clear();
         self.refrescar_canales();
         self.acomodar();
         self.reconstruir_grafo();
@@ -1000,6 +1021,7 @@ impl Estado {
         self.picos = vec![0.0];
         self.master_fx.clear();
         self.seleccion = None;
+        self.marcadas.clear();
         self.alto_total = 0.0;
         self.archivos.clear();
         self.acordes.clear();
@@ -1299,6 +1321,7 @@ impl Estado {
             Clip::new(Source::Midi(Arc::new(vec![])), inicio, compas * 2),
         );
         self.seleccion = Some((i, r));
+        self.marcadas.clear();
         self.notas_elegidas.clear();
         self.refrescar_pista(i);
         self.reconstruir_grafo();
@@ -1646,7 +1669,9 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
         regiones: vec![],
         seleccion: None,
         copia_cadena: vec![],
-        copia_region: None,
+        copia_region: Vec::new(),
+        marcadas: Vec::new(),
+        marco_base: Vec::new(),
         alto_total: 0.0,
         librerias: Rc::new(VecModel::from(
             (0..librerias::CATALOGO.len())
@@ -2335,10 +2360,10 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
     // ── Regiones ──
     {
         let (estado, debil) = (estado.clone(), ventana.as_weak());
-        ventana.on_region_presionar(move |p, r| {
+        ventana.on_region_presionar(move |p, r, modo| {
             let mut e = estado.borrow_mut();
             e.cerrar_gesto();
-            e.elegir_region(Some((p as usize, r as usize)));
+            e.presionar_region(p as usize, r as usize, modo);
             e.notas_elegidas.clear();
             if let Some(w) = debil.upgrade() {
                 w.set_hay_region(true);
@@ -2351,22 +2376,15 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
         ventana.on_region_mover(move |p, r, t| {
             let mut e = estado.borrow_mut();
             e.gesto();
-            let sr = e.sr();
-            let (p, r) = (p as usize, r as usize);
-            if let Some(c) = e.pistas.get_mut(p).and_then(|x| x.clips.get_mut(r)) {
-                c.start = (t.max(0.0) * sr) as u64;
-                let inicio = c.start as f32 / sr;
-                e.ajustar_vista(p, r, |v| v.inicio = inicio);
-                e.grafo_pendiente = true;
-            }
+            e.mover_elegidas(p as usize, r as usize, t);
         });
     }
     {
         let (estado, debil) = (estado.clone(), ventana.as_weak());
         ventana.on_region_soltar(move |p, _| {
             let mut e = estado.borrow_mut();
-            // Si quedó junto a otra región (o encima), se funden.
-            e.fundir(p as usize);
+            // Si quedaron junto a otra región (o encima), se funden.
+            e.soltar_elegidas(p as usize);
             e.cerrar_gesto();
             if let Some(w) = debil.upgrade() {
                 w.set_total(e.total());
@@ -2412,11 +2430,16 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
         ventana.on_region_borrar(move |p, r| {
             let mut e = estado.borrow_mut();
             e.paso();
-            e.borrar_region(p as usize, r as usize);
+            let n = if e.elegida(p as usize, r as usize) && e.elegidas().len() > 1 {
+                e.borrar_elegidas()
+            } else {
+                e.borrar_region(p as usize, r as usize);
+                1
+            };
             if let Some(w) = debil.upgrade() {
                 w.set_hay_region(false);
                 w.set_total(e.total());
-                w.set_estado("Región eliminada".into());
+                w.set_estado(if n == 1 { "Región eliminada".to_string() } else { format!("{n} regiones eliminadas") }.into());
             }
         });
     }
@@ -2425,10 +2448,31 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
         ventana.on_region_duplicar(move |p, r| {
             let mut e = estado.borrow_mut();
             e.paso();
-            e.duplicar_region(p as usize, r as usize);
+            let n = if e.elegida(p as usize, r as usize) && e.elegidas().len() > 1 {
+                e.duplicar_elegidas()
+            } else {
+                e.duplicar_region(p as usize, r as usize);
+                1
+            };
             if let Some(w) = debil.upgrade() {
                 w.set_total(e.total());
-                w.set_estado("Región duplicada".into());
+                w.set_estado(if n == 1 { "Región duplicada".to_string() } else { format!("{n} regiones duplicadas") }.into());
+            }
+        });
+    }
+
+    {
+        let (estado, debil) = (estado.clone(), ventana.as_weak());
+        ventana.on_seleccionar_zona(move |t0, t1, y0, y1, sumar, primera| {
+            let mut e = estado.borrow_mut();
+            e.seleccionar_zona(t0, t1, y0, y1, sumar, primera);
+            if let Some(w) = debil.upgrade() {
+                let n = e.elegidas().len();
+                w.set_hay_region(n > 0);
+                // Un clic suelto (recuadro sin tamaño) solo quita lo elegido, sin aviso.
+                if (t1 - t0).abs() > 1e-6 || (y1 - y0).abs() > 1e-3 {
+                    w.set_estado(if n == 0 { "Ninguna región en el recuadro".to_string() } else if n == 1 { "1 región elegida".to_string() } else { format!("{n} regiones elegidas: arrástralas juntas, Supr las borra, Ctrl+D las duplica") }.into());
+                }
             }
         });
     }
@@ -2846,21 +2890,28 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
                     None => w.set_estado("Elige una región para dividirla".into()),
                 },
                 "duplicar" => {
-                    if let Some((p, r)) = e.seleccion {
+                    if e.seleccion.is_some() {
                         e.paso();
-                        e.duplicar_region(p, r);
+                        let n = e.duplicar_elegidas();
                         w.set_total(e.total());
-                        w.set_estado("Región duplicada".into());
+                        w.set_estado(if n == 1 { "Región duplicada".to_string() } else { format!("{n} regiones duplicadas") }.into());
                     }
                 }
                 "borrar-region" => {
-                    if let Some((p, r)) = e.seleccion {
+                    if e.seleccion.is_some() {
                         e.paso();
-                        e.borrar_region(p, r);
+                        let n = e.borrar_elegidas();
                         w.set_hay_region(false);
                         w.set_total(e.total());
-                        w.set_estado("Región eliminada".into());
+                        w.set_estado(if n == 1 { "Región eliminada".to_string() } else { format!("{n} regiones eliminadas") }.into());
                     }
+                }
+                "elegir-regiones-todas" => {
+                    let v: Vec<(usize, usize)> = e.pistas.iter().enumerate().flat_map(|(i, p)| (0..p.clips.len()).map(move |j| (i, j))).collect();
+                    let n = v.len();
+                    e.fijar_elegidas(None, v);
+                    w.set_hay_region(n > 0);
+                    w.set_estado(format!("{n} regiones elegidas").into());
                 }
                 "borrar-pista" => {
                     if let Ok(i) = usize::try_from(e.elegido) {
@@ -3245,51 +3296,31 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
                     }
                 }
                 "copiar" | "cortar" => {
-                    if let Some((p, r)) = e.seleccion
-                        && let Some(c) = e.pistas.get(p).and_then(|x| x.clips.get(r)).cloned()
-                    {
-                        e.copia_region = Some(c);
-                        w.set_hay_region_copiada(true);
+                    if e.seleccion.is_some() {
+                        let n = e.copiar_elegidas();
+                        w.set_hay_region_copiada(n > 0);
+                        let que = if n == 1 { "Región".to_string() } else { format!("{n} regiones") };
                         if id == "cortar" {
                             e.paso();
-                            e.borrar_region(p, r);
+                            e.borrar_elegidas();
                             w.set_hay_region(false);
                             w.set_total(e.total());
-                            w.set_estado("Región cortada".into());
+                            w.set_estado(format!("{que} {}", if n == 1 { "cortada" } else { "cortadas" }).into());
                         } else {
-                            w.set_estado("Región copiada".into());
+                            w.set_estado(format!("{que} {}", if n == 1 { "copiada" } else { "copiadas" }).into());
                         }
                     }
                 }
                 "pegar" => {
-                    e.paso();
-                    let (Some(c), Ok(p)) = (e.copia_region.clone(), usize::try_from(e.elegido))
-                    else {
-                        return;
-                    };
-                    if p >= e.pistas.len() {
+                    let Ok(p) = usize::try_from(e.elegido) else { return };
+                    if p >= e.pistas.len() || e.copia_region.is_empty() {
                         return;
                     }
-                    let inicio = (cursor * sr as f32) as u64;
-                    let clips = &mut e.pistas[p].clips;
-                    let r = clips
-                        .iter()
-                        .position(|x| x.start > inicio)
-                        .unwrap_or(clips.len());
-                    clips.insert(
-                        r,
-                        Clip {
-                            start: inicio,
-                            selected: false,
-                            ..c
-                        },
-                    );
-                    e.seleccion = Some((p, r));
-                    e.refrescar_pista(p);
-                    e.reconstruir_grafo();
-                    w.set_hay_region(true);
+                    e.paso();
+                    let n = e.pegar_en(p, (cursor * sr as f32) as u64);
+                    w.set_hay_region(n > 0);
                     w.set_total(e.total());
-                    w.set_estado(format!("Región pegada en «{}»", e.pistas[p].nombre).into());
+                    w.set_estado(format!("{} en «{}»", if n == 1 { "Región pegada".to_string() } else { format!("{n} regiones pegadas") }, e.pistas[p].nombre).into());
                 }
                 "elegir-entrada" => {
                     // Menú de la entrada de la pista elegida (desde su cabecera o su tira del mixer).

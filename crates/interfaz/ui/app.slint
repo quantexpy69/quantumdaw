@@ -300,7 +300,8 @@ export component Ventana inherits Window {
     callback quitar-dispositivo(int);
     callback agregar-dispositivo(int);
     callback cambiar-color(int);
-    callback region-presionar(int, int);
+    callback region-presionar(int, int, int);
+    callback seleccionar-zona(float, float, float, float, bool, bool);
     callback region-mover(int, int, float);
     callback region-soltar(int, int);
     callback region-recortar(int, int, int, float);
@@ -1043,7 +1044,8 @@ export component Ventana inherits Window {
                                 boton(i, b) => { boton(i, b); }
                                 mover-cursor(s) => { mover-cursor(s); }
                                 tomar-foco => { teclas.focus(); }
-                                region-presionar(p, r) => { region-presionar(p, r); }
+                                region-presionar(p, r, m) => { region-presionar(p, r, m); }
+                                seleccionar-zona(a, b, c, d, s, f) => { seleccionar-zona(a, b, c, d, s, f); }
                                 region-mover(p, r, t) => { region-mover(p, r, t); }
                                 region-soltar(p, r) => { region-soltar(p, r); }
                                 region-recortar(p, r, l, t) => { region-recortar(p, r, l, t); }

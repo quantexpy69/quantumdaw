@@ -128,6 +128,7 @@ impl Estado {
         self.globales_version += 1;
         self.elegido = f.elegido.min(self.pistas.len() as i32 - 1);
         self.seleccion = None;
+        self.marcadas.clear();
         self.notas_elegidas.clear();
         self.rehacer_vistas();
         self.reconstruir_grafo();
