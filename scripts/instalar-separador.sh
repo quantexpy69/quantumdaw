@@ -14,7 +14,9 @@ cd demucs.cpp
 mkdir -p build
 cd build
 # Sin OpenBLAS (no hace falta instalar nada del sistema); con él es algo más rápido.
-cmake .. -DUSE_OPENBLAS=OFF -DCMAKE_BUILD_TYPE=Release
+# CMake 4 ya no acepta proyectos que piden < 3.5 (las librerías incluidas lo hacen): se permite igual.
+rm -f CMakeCache.txt
+cmake .. -DUSE_OPENBLAS=OFF -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5
 make -j"$(nproc)" demucs_mt.cpp.main
 cd "$DIR/modelos"
 if [ ! -s ggml-model-htdemucs-6s-f16.bin ]; then
