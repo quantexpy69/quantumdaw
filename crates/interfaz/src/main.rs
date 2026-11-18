@@ -349,6 +349,8 @@ enum Pedido {
     Acorde(usize),
     /// El tempo desde ese compás.
     Tempo(u32),
+    /// El tempo de la canción (el del compás 1, en la barra de arriba).
+    TempoCancion,
 }
 
 struct Estado {
@@ -1685,6 +1687,14 @@ fn abrir_audio(ajustes: &proyecto::Ajustes) -> Result<(Arc<Engine>, engine::Hilo
         .map_err(|e| format!("{e:#}"))
 }
 
+/// Cierra QUANTUM ya: oculta todas las ventanas y termina el bucle. Al volver de él, el proceso
+/// sale sin esperar a que cada plugin y el audio se cierren uno por uno (podían colgarse y dejar
+/// la ventana abierta).
+fn salir(w: &Ventana) {
+    let _ = w.hide();
+    let _ = slint::quit_event_loop();
+}
+
 fn main() -> Result<(), slint::PlatformError> {
     // Si este proceso se abrió solo para probar un plugin VST2, lo prueba y termina aquí.
     engine::vst2::atender_escaneo();
@@ -1815,8 +1825,10 @@ fn main() -> Result<(), slint::PlatformError> {
         });
     }
     slint::run_event_loop()?;
-    drop(vida);
-    Ok(())
+    informe::escribir("INFO", "QUANTUM se cerró");
+    // Sin soltar `vida` a mano: el sistema libera todo (audio, plugins) de una vez.
+    std::mem::forget(vida);
+    std::process::exit(0);
 }
 
 /// Arma la interfaz con el motor ya abierto y la muestra. Devuelve lo que tiene que seguir vivo
@@ -3055,7 +3067,7 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
                             w.set_titulo_cancion(e.titulo().into());
                             w.set_estado(format!("Guardada en {}", dir.display()).into());
                             if e.cerrar_al_guardar {
-                                let _ = slint::quit_event_loop();
+                                salir(&w);
                             }
                         }
                         Err(err) => w.set_estado(format!("No se pudo guardar: {err:#}").into()),
@@ -3113,11 +3125,16 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
                 }
                 // Salir: si hay cambios sin guardar, pregunta antes.
                 "salir" => {
+                    if e.grabando() {
+                        let aviso = e.terminar_grabacion();
+                        w.set_grabando(false);
+                        w.set_estado(aviso.into());
+                    }
                     if e.cambios != e.guardado && !e.pistas.is_empty() {
                         w.set_cerrar_cancion(e.titulo().into());
                         w.invoke_mostrar_cerrar();
                     } else {
-                        let _ = slint::quit_event_loop();
+                        salir(&w);
                     }
                 }
                 "config-audio" => {
@@ -4102,7 +4119,7 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
     }
     // ── Cerrar: guardar, no guardar o cancelar; y la ✕ de la ventana ──
     {
-        let (estado, ejecutar) = (estado.clone(), ejecutar.clone());
+        let (estado, ejecutar, debil) = (estado.clone(), ejecutar.clone(), ventana.as_weak());
         ventana.on_cerrar_respuesta(move |k| match k {
             0 => {
                 let id = {
@@ -4115,7 +4132,11 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
                 estado.borrow_mut().cerrar_al_guardar = false;
             }
             1 => {
-                let _ = slint::quit_event_loop();
+                if let Some(w) = debil.upgrade() {
+                    salir(&w);
+                } else {
+                    let _ = slint::quit_event_loop();
+                }
             }
             _ => {}
         });
@@ -4123,7 +4144,15 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
     {
         let (estado, debil) = (estado.clone(), ventana.as_weak());
         ventana.window().on_close_requested(move || {
-            let e = estado.borrow();
+            let mut e = estado.borrow_mut();
+            // Si estaba grabando, la toma se coloca antes de preguntar (y entra en lo que se guarda).
+            if e.grabando() {
+                let aviso = e.terminar_grabacion();
+                if let Some(w) = debil.upgrade() {
+                    w.set_grabando(false);
+                    w.set_estado(aviso.into());
+                }
+            }
             if e.cambios != e.guardado && !e.pistas.is_empty()
                 && let Some(w) = debil.upgrade()
             {
@@ -4538,10 +4567,35 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
         ventana.on_cambiar_tempo(move |v| {
             fijar_bpm(v);
             motor.bpm.set(bpm());
-            motor.tempo.store(Arc::new(vec![(0, bpm())]));
+            // El mapa de tempo (con los cambios de la pista de tempo) lo rehace el reloj.
             if let Some(w) = debil.upgrade() {
                 w.set_tempo(texto_tempo().into());
                 w.set_compas(compas_s());
+            }
+        });
+    }
+    {
+        let (estado, debil) = (estado.clone(), ventana.as_weak());
+        ventana.on_pedir_tempo(move || {
+            let Some(w) = debil.upgrade() else { return };
+            estado.borrow_mut().pedido = Some(Pedido::TempoCancion);
+            w.set_pedir_titulo("Tempo de la canción".into());
+            w.set_pedir_valor(texto_tempo().into());
+            w.set_pedir_ayuda("En BPM, de 20 a 300 (se puede con decimales: 92.5). Los cambios de la pista de tempo se mantienen.".into());
+            w.invoke_mostrar_pedir();
+        });
+    }
+    {
+        let (motor, debil) = (motor.clone(), ventana.as_weak());
+        ventana.on_poner_metrica(move |k| {
+            METRICA.store((k.max(0) as usize).min(METRICAS.len() - 1), Relaxed);
+            let (n, u) = metrica();
+            motor.beats.store(n, Relaxed);
+            motor.unit.store(u, Relaxed);
+            if let Some(w) = debil.upgrade() {
+                w.set_metrica(format!("{n}/{u}").into());
+                w.set_compas(compas_s());
+                w.set_estado(format!("Métrica {n}/{u}").into());
             }
         });
     }
@@ -4719,6 +4773,17 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
                         w.set_compas(compas_s());
                     }
                     w.set_estado(format!("Tempo {:.1} desde el compás {}", b.clamp(20.0, 300.0), c + 1).replace(".0 ", " ").into());
+                }
+                Pedido::TempoCancion => {
+                    let Ok(b) = texto.replace(',', ".").trim_end_matches("bpm").trim_end_matches("BPM").trim().parse::<f32>() else {
+                        w.set_estado(format!("«{texto}» no es un tempo (escribe un número, por ejemplo 120)").into());
+                        return;
+                    };
+                    fijar_bpm(b);
+                    e.motor.bpm.set(bpm());
+                    w.set_tempo(texto_tempo().into());
+                    w.set_compas(compas_s());
+                    w.set_estado(format!("Tempo de la canción: {} BPM", texto_tempo()).into());
                 }
             }
             e.globales_version += 1;

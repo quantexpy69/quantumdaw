@@ -413,6 +413,9 @@ export component Ventana inherits Window {
     // Tempo (BPM) y métrica (índice en la lista de métricas).
     callback cambiar-tempo(float);
     callback cambiar-metrica();
+    callback poner-metrica(int);
+    // Escribir el tempo de la canción (abre «pedir»).
+    callback pedir-tempo();
     // Acción sobre una pista concreta (-1 = master): se elige y se aplica en el mismo paso.
     callback accion-pista(int, string);
     // Acción sobre un dispositivo de la cadena elegida (-1 = la cadena entera).
@@ -1346,36 +1349,62 @@ export component Ventana inherits Window {
                         }
                     }
                 }
-                // Tempo: arrastrar arriba o abajo (Mayús: fino) o la rueda; doble clic vuelve a 120.
+                // Tempo: clic para escribirlo; arrastrar arriba o abajo (Mayús: fino) o la rueda;
+                // clic derecho: lista de tempos.
                 Visor {
                     valor: tempo;
                     leyenda: "BPM";
                     ancho: 68px;
                     property <float> al-tocar;
                     property <bool> fino;
-                    TouchArea {
-                        mouse-cursor: ns-resize;
-                        pointer-event(e) => {
-                            if e.kind == PointerEventKind.down { al-tocar = tempo.to-float(); fino = e.modifiers.shift; }
+                    property <bool> arrastro;
+                    ContextMenuArea {
+                        Menu {
+                            MenuItem { title: "Escribir el tempo…"; activated => { pedir-tempo(); } }
+                            MenuSeparator { }
+                            for b in [60, 70, 72, 80, 85, 90, 95, 100, 105, 110, 115, 120, 125, 128, 130, 135, 140, 150, 160, 170, 174, 180]: MenuItem {
+                                title: (tempo == b ? "✓  " : "") + b + " BPM";
+                                activated => { cambiar-tempo(b); teclas.focus(); }
+                            }
+                            MenuSeparator { }
+                            MenuItem { title: "Mitad (" + Math.round(tempo.to-float() / 2 * 10) / 10 + ")"; activated => { cambiar-tempo(tempo.to-float() / 2); } }
+                            MenuItem { title: "Doble (" + Math.round(tempo.to-float() * 2 * 10) / 10 + ")"; activated => { cambiar-tempo(tempo.to-float() * 2); } }
                         }
-                        moved => {
-                            if self.pressed { cambiar-tempo(Math.round((al-tocar + (self.pressed-y - self.mouse-y) / 1px * (fino ? 0.1 : 0.5)) * 10) / 10); }
+                        TouchArea {
+                            mouse-cursor: ns-resize;
+                            pointer-event(e) => {
+                                if e.button == PointerEventButton.left && e.kind == PointerEventKind.down { al-tocar = tempo.to-float(); fino = e.modifiers.shift; arrastro = false; }
+                            }
+                            moved => {
+                                if self.pressed {
+                                    if abs(self.pressed-y - self.mouse-y) > 3px { arrastro = true; }
+                                    if arrastro { cambiar-tempo(Math.round((al-tocar + (self.pressed-y - self.mouse-y) / 1px * (fino ? 0.1 : 0.5)) * 10) / 10); }
+                                }
+                            }
+                            scroll-event(e) => {
+                                cambiar-tempo(tempo.to-float() + (e.delta-y > 0 ? 1 : -1));
+                                return accept;
+                            }
+                            clicked => { if !arrastro { pedir-tempo(); } }
                         }
-                        scroll-event(e) => {
-                            cambiar-tempo(tempo.to-float() + (e.delta-y > 0 ? 1 : -1));
-                            return accept;
-                        }
-                        double-clicked => { cambiar-tempo(120); }
                     }
                 }
-                // Métrica: clic para cambiarla.
+                // Métrica: clic para pasar a la siguiente; clic derecho: lista.
                 Visor {
                     valor: metrica;
                     leyenda: "MÉTRICA";
                     ancho: 62px;
-                    TouchArea {
-                        mouse-cursor: pointer;
-                        clicked => { cambiar-metrica(); teclas.focus(); }
+                    ContextMenuArea {
+                        Menu {
+                            for m[k] in ["2/4", "3/4", "4/4", "5/4", "6/8", "12/8"]: MenuItem {
+                                title: (metrica == m ? "✓  " : "") + m;
+                                activated => { poner-metrica(k); teclas.focus(); }
+                            }
+                        }
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { cambiar-metrica(); teclas.focus(); }
+                        }
                     }
                 }
                 Rectangle { horizontal-stretch: 1; }
