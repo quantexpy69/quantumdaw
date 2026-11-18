@@ -1,7 +1,7 @@
 // Vista de arreglo: regla con compases, cabeceras de pista, carriles con regiones y forma de onda,
 // y el cursor de reproducción.
 import { Tema, Escala } from "tema.slint";
-import { Canal, Medicion, PistaArreglo, Region } from "tipos.slint";
+import { Canal, Medicion, PistaArreglo, Region, AcordeVista, TempoVista } from "tipos.slint";
 import { BotonEstado, BotonIcono } from "controles.slint";
 import { Iconos, ZonaSoltar } from "tema.slint";
 import { Callado } from "mixer.slint";
@@ -10,6 +10,10 @@ export global Medidas {
     out property <length> alto-pista: 76px;
     out property <length> ancho-cabecera: 262px;
     out property <length> alto-regla: 30px;
+    // Pistas globales (acordes y tempo), debajo de la regla.
+    out property <length> alto-acordes: 24px;
+    out property <length> alto-tempo: 22px;
+    out property <length> alto-globales: 46px;
 }
 
 // Cabecera de una pista: color, nombre, botones y un medidor horizontal con el volumen.
@@ -555,8 +559,20 @@ export component VistaArreglo inherits Rectangle {
     callback cambiar-alto(int, int);
     callback mover-cursor(float);
     // Zona del loop elegida en la regla (segundos) y encender o apagar el loop.
-    callback cambiar-loop(float, float);
+    // `encender`: marcar una zona nueva lo enciende; mover o estirar la barra deja el estado como está.
+    callback cambiar-loop(float, float, bool);
     callback alternar-loop();
+    callback quitar-loop();
+    // Inicio de cada compás (segundos; siguen los cambios de tempo).
+    in property <[float]> marcas;
+    // Pista de acordes: (qué, acorde, tiempo, cifrado). Qué: «poner», «escribir», «editar»,
+    // «quitar», «presionar», «mover», «estirar-izq», «estirar-der», «notas», «notas-todos».
+    in property <[AcordeVista]> acordes;
+    in property <[string]> acordes-usados;
+    callback acorde(string, int, float, string);
+    // Pista de tempo: (qué, compás, tiempo, BPM). Qué: «agregar», «editar», «cambiar», «quitar».
+    in property <[TempoVista]> tempos;
+    callback tempo(string, int, float, float);
     callback tomar-foco();
     callback region-presionar(int, int);
     callback region-mover(int, int, float);
@@ -676,9 +692,16 @@ export component VistaArreglo inherits Rectangle {
                     }
                     if marcando {
                         cambiar-loop(Math.min(ajustar-loop(t-al-tocar, libre), ajustar-loop(a-tiempo(self.mouse-x), libre)),
-                                     Math.max(ajustar-loop(t-al-tocar, libre), ajustar-loop(a-tiempo(self.mouse-x), libre)));
+                                     Math.max(ajustar-loop(t-al-tocar, libre), ajustar-loop(a-tiempo(self.mouse-x), libre)), true);
                     }
                 }
+            }
+        }
+        // Clic derecho en la regla: el loop.
+        ContextMenuArea {
+            Menu {
+                MenuItem { title: loop ? "Desactivar el loop (L)" : "Activar el loop (L)"; enabled: loop-fin > loop-inicio; activated => { alternar-loop(); } }
+                MenuItem { title: "Quitar la zona del loop"; enabled: loop-fin > loop-inicio; activated => { quitar-loop(); } }
             }
         }
         Rectangle {
@@ -720,27 +743,35 @@ export component VistaArreglo inherits Rectangle {
                             // En coordenadas de la ventana: la barra se mueve mientras se arrastra.
                             if modo == 0 {
                                 cambiar-loop(ajustar-loop(ini-al-tocar + corrido(self.absolute-position.x + self.mouse-x), libre),
-                                             ajustar-loop(ini-al-tocar + corrido(self.absolute-position.x + self.mouse-x), libre) + fin-al-tocar - ini-al-tocar);
+                                             ajustar-loop(ini-al-tocar + corrido(self.absolute-position.x + self.mouse-x), libre) + fin-al-tocar - ini-al-tocar, false);
                             } else if modo == 1 {
-                                cambiar-loop(Math.min(ajustar-loop(ini-al-tocar + corrido(self.absolute-position.x + self.mouse-x), libre), fin-al-tocar - 0.05), fin-al-tocar);
+                                cambiar-loop(Math.min(ajustar-loop(ini-al-tocar + corrido(self.absolute-position.x + self.mouse-x), libre), fin-al-tocar - 0.05), fin-al-tocar, false);
                             } else {
-                                cambiar-loop(ini-al-tocar, Math.max(ajustar-loop(fin-al-tocar + corrido(self.absolute-position.x + self.mouse-x), libre), ini-al-tocar + 0.05));
+                                cambiar-loop(ini-al-tocar, Math.max(ajustar-loop(fin-al-tocar + corrido(self.absolute-position.x + self.mouse-x), libre), ini-al-tocar + 0.05), false);
                             }
                         }
                     }
                     double-clicked => { alternar-loop(); }
                 }
+                // Clic derecho en la barra: encender, apagar o quitar el loop.
+                ContextMenuArea {
+                    Menu {
+                        MenuItem { title: loop ? "Desactivar el loop" : "Activar el loop"; activated => { alternar-loop(); } }
+                        MenuItem { title: "Quitar la zona del loop"; activated => { quitar-loop(); } }
+                    }
+                }
             }
-            for b in compases: Rectangle {
-                x: b * compas * zoom * 1px;
+            for m[b] in marcas: Rectangle {
+                x: m * zoom * 1px;
                 width: 1px;
+                property <float> largo: b + 1 < marcas.length ? marcas[b + 1] - m : compas;
                 Rectangle {
                     y: parent.height - 10px;
                     height: 10px;
                     background: Tema.borde;
                 }
                 // Número de compás si hay lugar.
-                if compas * zoom >= 26 || Math.mod(b, 4) == 0: Text {
+                if largo * zoom >= 26 || Math.mod(b, 4) == 0: Text {
                     x: 4px;
                     y: 12px;
                     text: b + 1;
@@ -763,12 +794,196 @@ export component VistaArreglo inherits Rectangle {
         }
     }
 
-    // Cabeceras: siguen el desplazamiento vertical de los carriles.
+
+    // ── Pistas globales: acordes y tempo ──
+    // Nombres a la izquierda.
     Rectangle {
         x: 0;
         y: Medidas.alto-regla;
         width: Medidas.ancho-cabecera;
-        height: parent.height - Medidas.alto-regla;
+        height: Medidas.alto-globales;
+        background: Tema.superficie-barra;
+        Rectangle { x: parent.width - 1px; width: 1px; background: Tema.borde-suave; }
+        Rectangle { y: Medidas.alto-acordes - 1px; height: 1px; background: Tema.borde-suave; }
+        Rectangle { y: parent.height - 1px; height: 1px; background: Tema.borde-suave; }
+        Text { x: 12px; y: 0; height: Medidas.alto-acordes; text: "Acordes"; font-size: Tema.texto-chico; font-weight: 700; color: Tema.tenue; vertical-alignment: center; }
+        Text { x: 70px; y: 0; height: Medidas.alto-acordes; width: parent.width - 80px; text: "clic derecho: elegir · doble clic: escribir"; font-size: 9px; color: Tema.apagado; vertical-alignment: center; overflow: elide; }
+        Text { x: 12px; y: Medidas.alto-acordes; height: Medidas.alto-tempo; text: "Tempo"; font-size: Tema.texto-chico; font-weight: 700; color: Tema.tenue; vertical-alignment: center; }
+        Text { x: 70px; y: Medidas.alto-acordes; height: Medidas.alto-tempo; width: parent.width - 80px; text: "doble clic: cambiar el tempo desde ese compás"; font-size: 9px; color: Tema.apagado; vertical-alignment: center; overflow: elide; }
+    }
+    Rectangle {
+        x: Medidas.ancho-cabecera;
+        y: Medidas.alto-regla;
+        width: parent.width - Medidas.ancho-cabecera;
+        height: Medidas.alto-globales;
+        background: Tema.superficie-fondo;
+        clip: true;
+        Rectangle { y: Medidas.alto-acordes - 1px; height: 1px; background: Tema.borde-suave; }
+        Rectangle { y: parent.height - 1px; height: 1px; background: Tema.borde-suave; }
+        Rectangle {
+            x: carriles.content-x;
+            width: ancho-contenido;
+            pure function a-tiempo(x: length) -> float { return Math.max(0, x / 1px / zoom); }
+            for m in marcas: Rectangle { x: m * zoom * 1px; width: 1px; background: #ffffff0a; }
+            // ── Acordes ──
+            fondo-acordes := TouchArea {
+                y: 0;
+                height: Medidas.alto-acordes;
+                double-clicked => { acorde("escribir", -1, a-tiempo(self.mouse-x), ""); }
+            }
+            ContextMenuArea {
+                y: 0;
+                height: Medidas.alto-acordes;
+                Menu {
+                    for n in acordes-usados: MenuItem { title: n; activated => { acorde("poner", -1, a-tiempo(fondo-acordes.mouse-x), n); } }
+                    if acordes-usados.length > 0: MenuSeparator { }
+                    for r in ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"]: Menu {
+                        title: r;
+                        for t in ["", "m", "7", "maj7", "m7", "sus2", "sus4", "dim", "aug", "6", "add9", "9", "m7b5"]: MenuItem {
+                            title: r + t;
+                            activated => { acorde("poner", -1, a-tiempo(fondo-acordes.mouse-x), r + t); }
+                        }
+                    }
+                    MenuSeparator { }
+                    MenuItem { title: "Escribir un acorde…"; activated => { acorde("escribir", -1, a-tiempo(fondo-acordes.mouse-x), ""); } }
+                    MenuItem { title: "Pasar todos los acordes a notas en la pista elegida"; enabled: acordes.length > 0; activated => { acorde("notas-todos", -1, 0, ""); } }
+                }
+            }
+            for c[i] in acordes: Rectangle {
+                property <length> abs-al-tocar;
+                property <float> ini-al-tocar;
+                property <float> fin-al-tocar;
+                property <int> modo;
+                property <float> corrido: (zona-acorde.absolute-position.x + zona-acorde.mouse-x - abs-al-tocar) / 1px / zoom;
+                x: c.inicio * zoom * 1px + 1px;
+                y: 2px;
+                width: Math.max(4px, (c.fin - c.inicio) * zoom * 1px - 2px);
+                height: Medidas.alto-acordes - 5px;
+                border-radius: 4px;
+                background: c.valido ? (zona-acorde.has-hover ? #6a4fd6 : #5a43b8) : #5b5f69;
+                border-width: 1px;
+                border-color: c.valido ? #8f7bff : #80848e;
+                Text { x: 6px; width: parent.width - 8px; text: c.nombre; font-size: 11px; font-weight: 800; color: white; vertical-alignment: center; overflow: elide; }
+                zona-acorde := TouchArea {
+                    mouse-cursor: self.pressed ? (modo == 0 ? MouseCursor.grabbing : MouseCursor.col-resize)
+                        : (self.mouse-x < 6px || self.mouse-x > self.width - 6px ? MouseCursor.col-resize : MouseCursor.grab);
+                    pointer-event(e) => {
+                        if e.button == PointerEventButton.left && e.kind == PointerEventKind.down {
+                            abs-al-tocar = self.absolute-position.x + self.mouse-x;
+                            ini-al-tocar = c.inicio;
+                            fin-al-tocar = c.fin;
+                            modo = self.mouse-x < 6px ? 1 : (self.mouse-x > self.width - 6px ? 2 : 0);
+                            acorde("presionar", i, 0, "");
+                        }
+                    }
+                    moved => {
+                        if self.pressed {
+                            if modo == 0 { acorde("mover", i, ini-al-tocar + corrido, ""); }
+                            else if modo == 1 { acorde("estirar-izq", i, ini-al-tocar + corrido, ""); }
+                            else { acorde("estirar-der", i, fin-al-tocar + corrido, ""); }
+                        }
+                    }
+                    double-clicked => { acorde("editar", i, 0, ""); }
+                }
+                ContextMenuArea {
+                    Menu {
+                        MenuItem { title: "Escribir otro acorde…"; activated => { acorde("editar", i, 0, ""); } }
+                        for r in ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"]: Menu {
+                            title: "Cambiar a " + r;
+                            for t in ["", "m", "7", "maj7", "m7", "sus2", "sus4", "dim", "aug", "6", "add9", "9", "m7b5"]: MenuItem {
+                                title: r + t;
+                                activated => { acorde("cambiar", i, 0, r + t); }
+                            }
+                        }
+                        MenuSeparator { }
+                        MenuItem { title: "Pasar a notas en la pista elegida"; enabled: c.valido; activated => { acorde("notas", i, 0, ""); } }
+                        MenuItem { title: "Quitar el acorde"; activated => { acorde("quitar", i, 0, ""); } }
+                    }
+                }
+            }
+            // ── Tempo ──
+            fondo-tempo := TouchArea {
+                y: Medidas.alto-acordes;
+                height: Medidas.alto-tempo;
+                double-clicked => { tempo("agregar", -1, a-tiempo(self.mouse-x), 0); }
+            }
+            ContextMenuArea {
+                y: Medidas.alto-acordes;
+                height: Medidas.alto-tempo;
+                Menu {
+                    MenuItem { title: "Cambiar el tempo desde este compás…"; activated => { tempo("agregar", -1, a-tiempo(fondo-tempo.mouse-x), 0); } }
+                }
+            }
+            for t[i] in tempos: Rectangle {
+                property <length> ay0;
+                property <float> bpm0;
+                x: t.inicio * zoom * 1px;
+                y: Medidas.alto-acordes + 2px;
+                width: Math.max(2px, (t.fin - t.inicio) * zoom * 1px);
+                height: Medidas.alto-tempo - 5px;
+                // Más rápido, más claro.
+                background: Tema.play.with-alpha(0.06 + Math.clamp((t.bpm - 60) / 140, 0, 1) * 0.16);
+                Rectangle { x: 0; width: 2px; background: t.compas > 0 ? Tema.play : Tema.play.with-alpha(0.4); }
+                etiqueta := Rectangle {
+                    x: 4px;
+                    y: 1px;
+                    width: texto-tempo.preferred-width + 12px;
+                    height: parent.height - 2px;
+                    border-radius: 3px;
+                    background: zona-tempo.has-hover || zona-tempo.pressed ? Tema.play.with-alpha(0.45) : Tema.play.with-alpha(0.22);
+                    texto-tempo := Text {
+                        text: "♩ " + Math.round(t.bpm * 10) / 10;
+                        font-size: 10.5px;
+                        font-weight: 800;
+                        color: Tema.texto;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    // Arrastrar arriba o abajo: tempo (Mayús: fino). Rueda: ±1. Doble clic: escribirlo.
+                    zona-tempo := TouchArea {
+                        mouse-cursor: MouseCursor.ns-resize;
+                        pointer-event(e) => {
+                            if e.button == PointerEventButton.left && e.kind == PointerEventKind.down {
+                                ay0 = self.absolute-position.y + self.mouse-y;
+                                bpm0 = t.bpm;
+                            }
+                        }
+                        moved => {
+                            if self.pressed {
+                                tempo("cambiar", t.compas, 0, Math.clamp(Math.round(bpm0 - (self.absolute-position.y + self.mouse-y - ay0) / 2px), 20, 300));
+                            }
+                        }
+                        scroll-event(e) => {
+                            if e.delta-y == 0 { return reject; }
+                            tempo("cambiar", t.compas, 0, Math.clamp(t.bpm + (e.delta-y > 0 ? 1 : -1) * (e.modifiers.shift ? 0.1 : 1), 20, 300));
+                            return accept;
+                        }
+                        double-clicked => { tempo("editar", t.compas, 0, 0); }
+                    }
+                    ContextMenuArea {
+                        Menu {
+                            MenuItem { title: "Escribir el tempo…"; activated => { tempo("editar", t.compas, 0, 0); } }
+                            if t.compas > 0: MenuItem { title: "Quitar este cambio de tempo"; activated => { tempo("quitar", t.compas, 0, 0); } }
+                        }
+                    }
+                }
+            }
+            // Cursor.
+            Rectangle {
+                x: cursor * zoom * 1px - 1px;
+                width: 2px;
+                background: sonando ? Tema.play : Tema.texto;
+                opacity: 0.6;
+            }
+        }
+    }
+
+    // Cabeceras: siguen el desplazamiento vertical de los carriles.
+    Rectangle {
+        x: 0;
+        y: Medidas.alto-regla + Medidas.alto-globales;
+        width: Medidas.ancho-cabecera;
+        height: parent.height - Medidas.alto-regla - Medidas.alto-globales;
         clip: true;
         background: transparent;
         Rectangle { x: parent.width - 1px; width: 1px; background: Tema.borde-suave; }
@@ -820,14 +1035,14 @@ export component VistaArreglo inherits Rectangle {
         // Sin arrastrar para desplazar: el arrastre es de los controles (la rueda desplaza).
         interactive: false;
         x: Medidas.ancho-cabecera;
-        y: Medidas.alto-regla;
+        y: Medidas.alto-regla + Medidas.alto-globales;
         width: parent.width - Medidas.ancho-cabecera;
-        height: parent.height - Medidas.alto-regla;
+        height: parent.height - Medidas.alto-regla - Medidas.alto-globales;
         content-width: ancho-contenido;
         content-height: Math.max(self.height, alto-total * 1px);
         // Rejilla de compases, de fondo.
-        for b in compases: Rectangle {
-            x: b * compas * zoom * 1px;
+        for m[b] in marcas: Rectangle {
+            x: m * zoom * 1px;
             width: 1px;
             height: Math.max(carriles.height, alto-total * 1px);
             background: Math.mod(b, 4) == 0 ? #ffffff14 : #ffffff08;

@@ -13,6 +13,7 @@ mod demo;
 mod dialogo;
 mod efectos;
 mod entradas;
+mod globales;
 mod grabacion;
 mod historial;
 mod informe;
@@ -312,6 +313,17 @@ fn conservar_perillas(viejo: Dispositivo, nuevo: &mut Dispositivo) {
     (nuevo.nivel_entrada, nuevo.nivel_salida) = (viejo.nivel_entrada, viejo.nivel_salida);
 }
 
+/// Lo que se escribe en el cuadro de texto.
+#[derive(Clone, Copy)]
+enum Pedido {
+    /// Un acorde nuevo en ese tiempo.
+    AcordeNuevo(f64),
+    /// Cambiar el nombre del acorde.
+    Acorde(usize),
+    /// El tempo desde ese compás.
+    Tempo(u32),
+}
+
 struct Estado {
     motor: Arc<Engine>,
     pistas: Vec<Pista>,
@@ -379,6 +391,14 @@ struct Estado {
     midi_revisado: Instant,
     /// Último preset elegido de cada efecto (por la dirección de su `Arc`).
     presets_elegidos: std::collections::HashMap<usize, String>,
+    /// Cambios de tempo: (compás desde 0, BPM); el compás 1 usa el tempo de la canción.
+    tempos: Vec<(u32, f32)>,
+    /// Pista de acordes.
+    acordes: Vec<globales::Acorde>,
+    /// Qué se está escribiendo en el cuadro de texto (un acorde o un tempo).
+    pedido: Option<Pedido>,
+    /// Sube con cada cambio de acordes o tempo: el temporizador vuelve a mostrar las pistas globales.
+    globales_version: u64,
     /// Banda elegida en el editor de cada QUANTUM EQ (por la dirección de su `Arc`).
     eq_elegidas: std::collections::HashMap<usize, i32>,
     /// Efecto de la vista previa del panel lateral: se puede probar y ajustar antes de agregarlo.
@@ -982,6 +1002,9 @@ impl Estado {
         self.seleccion = None;
         self.alto_total = 0.0;
         self.archivos.clear();
+        self.acordes.clear();
+        self.tempos.clear();
+        self.globales_version += 1;
         self.reconstruir_grafo();
     }
 
@@ -1652,6 +1675,10 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
         midi_revisado: Instant::now(),
         presets_elegidos: Default::default(),
         eq_elegidas: Default::default(),
+        tempos: Vec::new(),
+        acordes: Vec::new(),
+        pedido: None,
+        globales_version: 1,
         fx_previa: None,
         rec_contados: 0,
         rec_vista: vec![],
@@ -2458,18 +2485,35 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
         });
     }
     {
-        // Zona del loop marcada en la regla: queda encendido.
         let (motor, debil) = (motor.clone(), ventana.as_weak());
-        ventana.on_cambiar_loop(move |a, b| {
+        ventana.on_quitar_loop(move || {
+            motor.looping.store(false, Relaxed);
+            motor.loop_start.store(0, Relaxed);
+            motor.loop_end.store(0, Relaxed);
+            if let Some(w) = debil.upgrade() {
+                w.set_loop(false);
+                w.set_loop_inicio(0.0);
+                w.set_loop_fin(0.0);
+                w.set_estado("Zona del loop quitada: arrastra en la regla para marcar otra".into());
+            }
+        });
+    }
+    {
+        // Zona del loop marcada en la regla: queda encendido. Moverla o estirarla no lo enciende.
+        let (motor, debil) = (motor.clone(), ventana.as_weak());
+        ventana.on_cambiar_loop(move |a, b, encender| {
             let (a, b) = (a.max(0.0), b.max(0.0));
             if b - a < 0.01 {
                 return;
             }
             motor.loop_start.store((a * sr as f32) as u64, Relaxed);
             motor.loop_end.store((b * sr as f32) as u64, Relaxed);
-            motor.looping.store(true, Relaxed);
+            if encender {
+                motor.looping.store(true, Relaxed);
+            }
+            let encendido = motor.looping.load(Relaxed);
             if let Some(w) = debil.upgrade() {
-                w.set_loop(true);
+                w.set_loop(encendido);
                 w.set_loop_inicio(a);
                 w.set_loop_fin(b);
                 let compas = |t: f32| {
@@ -2477,7 +2521,7 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
                     let tiempos = t * bpm() / 60.0 * u as f32 / 4.0;
                     format!("{}.{}", (tiempos / n as f32) as u32 + 1, (tiempos as u32) % n + 1)
                 };
-                w.set_estado(format!("Loop de {} a {} ({:.2} s) · doble clic en la barra lo apaga", compas(a), compas(b), b - a).into());
+                w.set_estado(format!("Loop de {} a {} ({:.2} s){}", compas(a), compas(b), b - a, if encendido { " · L, doble clic o clic derecho en la barra lo apaga" } else { " (apagado)" }).into());
             }
         });
     }
@@ -3988,6 +4032,171 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
         });
     }
 
+    // ── Pistas globales: acordes y tempo ──
+    {
+        let (estado, debil, motor) = (estado.clone(), ventana.as_weak(), motor.clone());
+        ventana.on_acorde(move |que, i, t, nombre| {
+            let Some(w) = debil.upgrade() else { return };
+            let mut e = estado.borrow_mut();
+            let i = usize::try_from(i).ok();
+            let zona = {
+                let (a, b) = (motor.loop_start.load(Relaxed) as f64 / sr as f64, motor.loop_end.load(Relaxed) as f64 / sr as f64);
+                (b > a).then_some((a, b))
+            };
+            let t = t as f64;
+            match (que.as_str(), i) {
+                ("poner", _) => {
+                    e.paso();
+                    e.poner_acorde(t, &nombre, zona);
+                    w.set_estado(format!("Acorde {nombre} puesto (si está dentro del loop, ocupa toda la zona)").into());
+                }
+                ("escribir", _) => {
+                    e.pedido = Some(Pedido::AcordeNuevo(t));
+                    w.set_pedir_titulo("Escribir un acorde".into());
+                    w.set_pedir_valor("".into());
+                    w.set_pedir_ayuda("Por ejemplo: C, Am, F#m7, Bb, Gsus4, C/E, o en español: Do, Lam, Sol7".into());
+                    w.invoke_mostrar_pedir();
+                }
+                ("editar", Some(i)) if i < e.acordes.len() => {
+                    e.pedido = Some(Pedido::Acorde(i));
+                    w.set_pedir_titulo("Cambiar el acorde".into());
+                    w.set_pedir_valor(e.acordes[i].nombre.as_str().into());
+                    w.set_pedir_ayuda("Por ejemplo: C, Am, F#m7, Bb, Gsus4, C/E, o en español: Do, Lam, Sol7".into());
+                    w.invoke_mostrar_pedir();
+                }
+                ("cambiar", Some(i)) if i < e.acordes.len() => {
+                    e.paso();
+                    e.acordes[i].nombre = nombre.to_string();
+                }
+                ("quitar", Some(i)) if i < e.acordes.len() => {
+                    e.paso();
+                    let c = e.acordes.remove(i);
+                    w.set_estado(format!("Acorde {} quitado", c.nombre).into());
+                }
+                ("presionar", _) => e.paso(),
+                ("mover", Some(i)) => {
+                    e.mover_acorde(i, t);
+                }
+                ("estirar-izq", Some(i)) => {
+                    e.estirar_acorde(i, true, t);
+                }
+                ("estirar-der", Some(i)) => {
+                    e.estirar_acorde(i, false, t);
+                }
+                ("notas", _) | ("notas-todos", _) => {
+                    let pista = usize::try_from(e.elegido).unwrap_or(usize::MAX);
+                    e.paso();
+                    match e.acordes_a_notas(pista, if que == "notas" { i } else { None }) {
+                        Ok(n) => {
+                            w.set_hay_region(true);
+                            w.set_total(e.total());
+                            refrescar_roll(&e, &w);
+                            w.set_estado(format!("{n} {} escritos como notas en «{}»", if n == 1 { "acorde" } else { "acordes" }, e.pistas[pista].nombre).into());
+                        }
+                        Err(err) => w.set_estado(err.into()),
+                    }
+                    return;
+                }
+                _ => return,
+            }
+            e.globales_version += 1;
+        });
+    }
+    {
+        let (estado, debil) = (estado.clone(), ventana.as_weak());
+        ventana.on_tempo_pista(move |que, k, t, b| {
+            let Some(w) = debil.upgrade() else { return };
+            let mut e = estado.borrow_mut();
+            match que.as_str() {
+                "agregar" => {
+                    let (c, frac) = e.compas_en(t as f64);
+                    let c = if frac > 0.5 { c + 1 } else { c };
+                    let actual = e.bpm_en(e.inicio_compas(c));
+                    e.pedido = Some(Pedido::Tempo(c));
+                    w.set_pedir_titulo(format!("Tempo desde el compás {}", c + 1).into());
+                    w.set_pedir_valor(format!("{actual}").into());
+                    w.set_pedir_ayuda("BPM, de 20 a 300 (por ejemplo 128 o 92.5). El tempo sigue así hasta el próximo cambio.".into());
+                    w.invoke_mostrar_pedir();
+                    return;
+                }
+                "editar" => {
+                    let c = k.max(0) as u32;
+                    let actual = e.tramos_tempo().iter().find(|x| x.0 == c).map_or(bpm(), |x| x.1);
+                    e.pedido = Some(Pedido::Tempo(c));
+                    w.set_pedir_titulo(if c == 0 { "Tempo de la canción".to_string() } else { format!("Tempo desde el compás {}", c + 1) }.into());
+                    w.set_pedir_valor(format!("{actual}").into());
+                    w.set_pedir_ayuda("BPM, de 20 a 300 (por ejemplo 128 o 92.5).".into());
+                    w.invoke_mostrar_pedir();
+                    return;
+                }
+                "cambiar" => {
+                    let c = k.max(0) as u32;
+                    if c == 0 {
+                        fijar_bpm(b);
+                        e.motor.bpm.set(bpm());
+                        w.set_compas(compas_s());
+                    } else if let Some(x) = e.tempos.iter_mut().find(|x| x.0 == c) {
+                        x.1 = b.clamp(20.0, 300.0);
+                    }
+                }
+                "quitar" => {
+                    e.paso();
+                    e.tempos.retain(|x| x.0 != k.max(0) as u32);
+                    w.set_estado("Cambio de tempo quitado".into());
+                }
+                _ => return,
+            }
+            e.globales_version += 1;
+        });
+    }
+    {
+        let (estado, debil) = (estado.clone(), ventana.as_weak());
+        ventana.on_pedir_aceptar(move |texto| {
+            let Some(w) = debil.upgrade() else { return };
+            let mut e = estado.borrow_mut();
+            let texto = texto.trim().to_string();
+            let Some(pedido) = e.pedido.take() else { return };
+            if texto.is_empty() {
+                return;
+            }
+            match pedido {
+                Pedido::AcordeNuevo(t) => {
+                    e.paso();
+                    let zona = {
+                        let m = &e.motor;
+                        let (a, b) = (m.loop_start.load(Relaxed) as f64 / sr as f64, m.loop_end.load(Relaxed) as f64 / sr as f64);
+                        (b > a).then_some((a, b))
+                    };
+                    e.poner_acorde(t, &texto, zona);
+                    if globales::notas(&texto).is_none() {
+                        w.set_estado(format!("«{texto}» puesto como texto: no es un acorde que se pueda pasar a notas").into());
+                    }
+                }
+                Pedido::Acorde(i) => {
+                    if i < e.acordes.len() {
+                        e.paso();
+                        e.acordes[i].nombre = texto;
+                    }
+                }
+                Pedido::Tempo(c) => {
+                    let Ok(b) = texto.replace(',', ".").parse::<f32>() else {
+                        w.set_estado(format!("«{texto}» no es un tempo (escribe un número, por ejemplo 120)").into());
+                        return;
+                    };
+                    e.paso();
+                    let t = e.inicio_compas(c);
+                    e.tempo_en(t, b);
+                    if c == 0 {
+                        e.motor.bpm.set(bpm());
+                        w.set_compas(compas_s());
+                    }
+                    w.set_estado(format!("Tempo {:.1} desde el compás {}", b.clamp(20.0, 300.0), c + 1).replace(".0 ", " ").into());
+                }
+            }
+            e.globales_version += 1;
+        });
+    }
+
     // ── MIDI: regiones, piano roll y partitura ──
     {
         let (estado, debil, motor) = (estado.clone(), ventana.as_weak(), motor.clone());
@@ -4237,6 +4446,7 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
         let (abrir_cancion_reloj, ejecutar_reloj) = (abrir_cancion.clone(), ejecutar.clone());
         let mut antes = Instant::now();
         let mut cuadro = 0u32;
+        let mut globales_vistas = (0u64, 0u32, 0usize, 0u32);
         let medidas = Rc::new(VecModel::<Medicion>::default());
         ventana.set_medidas(ModelRc::from(medidas.clone()));
         let medir_reloj = std::env::var_os("QUANTUM_TIEMPOS").is_some();
@@ -4428,12 +4638,27 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
                 w.set_cursor(pos);
                 w.set_tiempo(format!("{}:{:04.1}", (pos / 60.0) as u32, pos % 60.0).into());
                 // Compás . tiempo . semicorchea (en métricas de x/8 el tiempo es la corchea).
-                let (n, u) = metrica();
-                let tiempos = pos * bpm() / 60.0 * u as f32 / 4.0;
-                w.set_posicion(format!("{}.{}.{}", (tiempos / n as f32) as u32 + 1, (tiempos as u32) % n + 1, (tiempos.fract() * 4.0) as u32 + 1).into());
+                let n = metrica().0;
+                let (k, frac) = e.compas_en(pos as f64);
+                let tiempos = frac as f32 * n as f32;
+                w.set_posicion(format!("{}.{}.{}", k + 1, tiempos as u32 + 1, (tiempos.fract() * 4.0) as u32 + 1).into());
+                // Tempo del lugar donde está el cursor (cambia con la pista de tempo).
+                let ahora = if motor.playing.load(Relaxed) { e.bpm_en(pos as f64) } else { bpm() };
+                let texto = if (ahora - ahora.round()).abs() < 0.05 { format!("{ahora:.0}") } else { format!("{ahora:.1}") };
+                if w.get_tempo().as_str() != texto {
+                    w.set_tempo(texto.into());
+                }
             }
             w.set_sonando(motor.playing.load(Relaxed));
             w.set_alto_total(e.alto_total);
+            // Pistas globales (acordes, tempo y compases) cuando cambian.
+            let clave = (e.globales_version, bpm().to_bits(), METRICA.load(Relaxed), (e.total() / 10.0) as u32);
+            if clave != globales_vistas {
+                globales_vistas = clave;
+                e.aplicar_tempo();
+                e.refrescar_globales(&w);
+                w.set_compas(compas_s());
+            }
             // Barra de estado: formato y carga.
             let bloque = motor.bloque.load(Relaxed);
             let formato = if bloque > 0 { format!("{:.1} kHz · {bloque} muestras ({:.1} ms) · {}", sr as f32 / 1000.0, bloque as f32 / sr as f32 * 1000.0, motor.sistema) } else { format!("{:.1} kHz · {}", sr as f32 / 1000.0, motor.sistema) };

@@ -332,6 +332,8 @@ impl Estado {
         p.master_fx = self.master_fx.iter().map(|f| estado_fx(f)).collect();
         p.bpm = bpm();
         p.signature = metrica();
+        p.tempo_map = self.mapa_tempo_proyecto();
+        p.chords = self.acordes.iter().map(|c| (c.inicio, c.fin, c.nombre.clone())).collect();
         p.sample_rate = self.motor.sample_rate;
         p.metronome = self.motor.metronome.load(Relaxed);
         p.looping = self.motor.looping.load(Relaxed);
@@ -543,7 +545,10 @@ impl Estado {
             Relaxed,
         );
         self.motor.bpm.set(bpm());
-        self.motor.tempo.store(Arc::new(vec![(0, bpm())]));
+        self.cargar_tempo(&p.tempo_map);
+        self.acordes = p.chords.iter().map(|(a, b, n)| crate::globales::Acorde { inicio: *a, fin: *b, nombre: n.clone() }).collect();
+        self.globales_version += 1;
+        self.aplicar_tempo();
         self.motor.beats.store(metrica().0, Relaxed);
         self.motor.unit.store(metrica().1, Relaxed);
         self.motor.metronome.store(p.metronome, Relaxed);

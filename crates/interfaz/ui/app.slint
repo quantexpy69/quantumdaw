@@ -2,7 +2,7 @@
 // panel inferior (dispositivos o mixer), biblioteca y barra de estado.
 import { AboutSlint } from "std-widgets.slint";
 import { Tema, Escala, Vidrio, Iconos, Arrastre } from "tema.slint";
-import { NotaAfinacion, Canal, Medicion, PistaArreglo, Region, Entrada, Parametro, Dispositivo, TipoEfecto, Libreria, Ficha, DispositivoAudio, NotaRoll, Simbolo, Linea } from "tipos.slint";
+import { AcordeVista, TempoVista, NotaAfinacion, Canal, Medicion, PistaArreglo, Region, Entrada, Parametro, Dispositivo, TipoEfecto, Libreria, Ficha, DispositivoAudio, NotaRoll, Simbolo, Linea } from "tipos.slint";
 import { BotonIcono, Pestana } from "controles.slint";
 import { VistaMixer } from "mixer.slint";
 import { VistaArreglo } from "arreglo.slint";
@@ -271,7 +271,22 @@ export component Ventana inherits Window {
     callback ir-al-inicio();
     callback ir-al-final();
     callback alternar-loop();
-    callback cambiar-loop(float, float);
+    callback cambiar-loop(float, float, bool);
+    callback quitar-loop();
+    // Pistas globales del arreglo: compases (con los cambios de tempo), acordes y tempo.
+    in property <[float]> marcas;
+    in property <[AcordeVista]> acordes;
+    in property <[string]> acordes-usados;
+    in property <[TempoVista]> tempos;
+    callback acorde(string, int, float, string);
+    callback tempo-pista(string, int, float, float);
+    // Pedir un texto (un acorde, un tempo): título, valor inicial y ayuda.
+    in property <string> pedir-titulo;
+    in property <string> pedir-ayuda;
+    in-out property <string> pedir-valor;
+    callback pedir-aceptar(string);
+    callback mostrar-pedir();
+    mostrar-pedir => { pedir.show(); }
     callback alternar-metronomo();
     callback mover-cursor(float);
     callback abrir-carpeta(string);
@@ -442,6 +457,69 @@ export component Ventana inherits Window {
                     zona-op := TouchArea {
                         mouse-cursor: pointer;
                         clicked => { fijar-entrada(k); menu-entrada.close(); teclas.focus(); }
+                    }
+                }
+            }
+        }
+    }
+
+    pedir := PopupWindow {
+        x: (root.width - 320px) / 2;
+        y: 140px;
+        width: 320px;
+        close-policy: close-on-click-outside;
+        Rectangle {
+            background: Tema.emergente;
+            border-radius: Tema.r-grande;
+            border-width: 1px;
+            border-color: Tema.borde;
+            drop-shadow-blur: 18px;
+            drop-shadow-offset-y: 6px;
+            drop-shadow-color: #000000a0;
+            VerticalLayout {
+                padding: 14px;
+                spacing: 8px;
+                Text { text: pedir-titulo; font-size: Tema.texto-titulo; font-weight: 700; color: Tema.texto; }
+                Rectangle {
+                    height: 32px;
+                    border-radius: Tema.r-chico;
+                    background: Tema.hondo;
+                    border-width: 1px;
+                    border-color: Tema.seleccion-borde;
+                    campo-pedir := TextInput {
+                        x: 10px;
+                        width: parent.width - 20px;
+                        text: pedir-valor;
+                        font-size: 15px;
+                        font-weight: 700;
+                        color: Tema.texto;
+                        vertical-alignment: center;
+                        single-line: true;
+                        accepted => { pedir-aceptar(self.text); pedir.close(); teclas.focus(); }
+                        init => { self.focus(); self.select-all(); }
+                    }
+                }
+                Text { text: pedir-ayuda; font-size: Tema.texto-chico; color: Tema.tenue; wrap: word-wrap; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: end;
+                    Rectangle {
+                        width: 90px;
+                        height: 28px;
+                        border-radius: Tema.r-chico;
+                        background: zona-pc.has-hover ? Tema.superficie-elevada : Tema.hondo;
+                        border-width: 1px;
+                        border-color: Tema.separador;
+                        Text { text: "Cancelar"; font-size: Tema.texto-normal; color: Tema.texto; }
+                        zona-pc := TouchArea { mouse-cursor: pointer; clicked => { pedir.close(); teclas.focus(); } }
+                    }
+                    Rectangle {
+                        width: 90px;
+                        height: 28px;
+                        border-radius: Tema.r-chico;
+                        background: zona-pa.has-hover ? Tema.acento : Tema.superficie-acento;
+                        Text { text: "Listo"; font-size: Tema.texto-normal; font-weight: 700; color: white; }
+                        zona-pa := TouchArea { mouse-cursor: pointer; clicked => { pedir-aceptar(campo-pedir.text); pedir.close(); teclas.focus(); } }
                     }
                 }
             }
@@ -945,8 +1023,15 @@ export component Ventana inherits Window {
                                 loop: loop;
                                 loop-inicio: loop-inicio;
                                 loop-fin: loop-fin;
-                                cambiar-loop(a, b) => { cambiar-loop(a, b); }
+                                cambiar-loop(a, b, e) => { cambiar-loop(a, b, e); }
                                 alternar-loop => { alternar-loop(); }
+                                quitar-loop => { quitar-loop(); }
+                                marcas: marcas;
+                                acordes: acordes;
+                                acordes-usados: acordes-usados;
+                                tempos: tempos;
+                                acorde(q, i, t, n) => { acorde(q, i, t, n); }
+                                tempo(q, k, t, b) => { tempo-pista(q, k, t, b); }
                                 sonando: sonando;
                                 herramienta: herramienta;
                                 ajuste: ajuste;

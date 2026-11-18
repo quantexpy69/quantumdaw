@@ -68,6 +68,10 @@ pub struct Foto {
     pistas: Vec<(Pista, Mezcla, Vec<EfectoFoto>)>,
     master: Vec<EfectoFoto>,
     elegido: i32,
+    /// Pistas globales: acordes, cambios de tempo y tempo de la canción.
+    acordes: Vec<crate::globales::Acorde>,
+    tempos: Vec<(u32, f32)>,
+    bpm: f32,
 }
 
 #[derive(Default)]
@@ -101,6 +105,9 @@ impl Estado {
                 .collect(),
             master: foto_fx(&self.master_fx),
             elegido: self.elegido,
+            acordes: self.acordes.clone(),
+            tempos: self.tempos.clone(),
+            bpm: crate::bpm(),
         }
     }
 
@@ -115,6 +122,10 @@ impl Estado {
             })
             .collect();
         self.master_fx = volver_fx(&f.master);
+        (self.acordes, self.tempos) = (f.acordes, f.tempos);
+        crate::fijar_bpm(f.bpm);
+        self.motor.bpm.set(f.bpm);
+        self.globales_version += 1;
         self.elegido = f.elegido.min(self.pistas.len() as i32 - 1);
         self.seleccion = None;
         self.notas_elegidas.clear();

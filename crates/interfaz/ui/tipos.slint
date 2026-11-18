@@ -232,3 +232,19 @@ export struct NotaAfinacion {
     nombre: string,
     elegida: bool,
 }
+
+// Un acorde de la pista de acordes (segundos) y si se entiende su cifrado (para pasarlo a notas).
+export struct AcordeVista {
+    inicio: float,
+    fin: float,
+    nombre: string,
+    valido: bool,
+}
+
+// Un tramo de la pista de tempo: desde el compás `compas` (desde 0) hasta el siguiente cambio.
+export struct TempoVista {
+    inicio: float,
+    fin: float,
+    bpm: float,
+    compas: int,
+}
