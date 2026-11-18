@@ -211,6 +211,12 @@ export component Ventana inherits Window {
     in-out property <bool> ver-mixer: true;
     in-out property <int> pestana-panel: 0;
     in-out property <length> alto-mixer: 300px;
+    // El mixer necesita alto para sus faders: al abrirlo, el panel crece (si es más bajo).
+    function agrandar-para-mixer() {
+        if alto-mixer < 470px {
+            alto-mixer = Math.min(470px, root.height * 0.62);
+        }
+    }
     // Herramientas del arreglo.
     in-out property <int> herramienta: 0;
     in-out property <bool> seguir: true;
@@ -1081,7 +1087,7 @@ export component Ventana inherits Window {
             if e.text == "n" || e.text == "N" { ajuste = !ajuste; return accept; }
             if e.text == "b" || e.text == "B" { ver-biblioteca = !ver-biblioteca; return accept; }
             if e.text == "i" || e.text == "I" { ver-inspector = !ver-inspector; return accept; }
-            if e.text == "x" || e.text == "X" { vista = 0; ver-mixer = !ver-mixer || pestana-panel != 1; pestana-panel = 1; return accept; }
+            if e.text == "x" || e.text == "X" { vista = 0; ver-mixer = !ver-mixer || pestana-panel != 1; pestana-panel = 1; agrandar-para-mixer(); return accept; }
             if e.text == "d" || e.text == "D" { vista = 0; ver-mixer = !ver-mixer || pestana-panel != 0; pestana-panel = 0; return accept; }
             reject
         }
@@ -1413,7 +1419,7 @@ export component Ventana inherits Window {
                                     Pestana { texto: "Partitura"; activa: pestana-panel == 3; clic => { pestana-panel = 3; teclas.focus(); } }
                                     Pestana { texto: "Afinación"; activa: pestana-panel == 4; clic => { pestana-panel = 4; accion("afinar"); teclas.focus(); } }
                                     Pestana { texto: "Espectro"; activa: pestana-panel == 5; clic => { pestana-panel = 5; accion("espectro"); teclas.focus(); } }
-                                    Pestana { texto: "Mixer"; activa: pestana-panel == 1; clic => { pestana-panel = 1; teclas.focus(); } }
+                                    Pestana { texto: "Mixer"; activa: pestana-panel == 1; clic => { pestana-panel = 1; agrandar-para-mixer(); teclas.focus(); } }
                                     Rectangle { width: 14px; }
                                     Text {
                                         text: pestana-panel == 0 ? (elegido < 0 ? "Master" : canales[elegido].nombre) + " · " + dispositivos.length + (dispositivos.length == 1 ? " efecto" : " efectos")

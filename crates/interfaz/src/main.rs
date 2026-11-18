@@ -5148,7 +5148,10 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
         // QUANTUM_CAPTURA_PANEL: «mixer» muestra el mixer abajo; «efectos» agrega un EQ y un
         // compresor a la pista elegida para ver sus tarjetas.
         match std::env::var("QUANTUM_CAPTURA_PANEL").as_deref() {
-            Ok("mixer") => ventana.set_pestana_panel(1),
+            Ok("mixer") => {
+                ventana.set_pestana_panel(1);
+                ventana.set_alto_mixer(470.0);
+            }
             Ok("edicion") => {
                 // Las mismas funciones que usan los tiradores y la cuchilla.
                 let mut e = estado.borrow_mut();
