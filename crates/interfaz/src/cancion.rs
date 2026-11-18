@@ -205,7 +205,8 @@ impl Estado {
             .flat_map(|p| {
                 p.clips
                     .iter()
-                    .filter_map(move |c| c.buf().map(|b| (b.clone(), p.nombre.clone())))
+                    // Con curva de tono se guarda el original (el procesado se rehace al abrir).
+                    .filter_map(move |c| c.original.as_ref().or(c.buf()).map(|b| (b.clone(), p.nombre.clone())))
             })
             .collect();
         for (b, pista) in bufs {
@@ -276,6 +277,7 @@ impl Estado {
                 ts.transponer = t.params.transponer.load(Relaxed);
                 ts.velocidad = t.params.velocidad.get();
                 ts.auto_apagada = t.auto_apagada;
+                ts.tono_auto = t.tono_auto.iter().map(|&(f, v)| (s(f), v * 24.0 - 12.0)).collect();
                 if t.tipo == TipoPista::Audio {
                     ts.input = t.entrada.a_proyecto().0;
                     ts.sends = t.envios.clone();
@@ -319,7 +321,7 @@ impl Estado {
                         }
                         let file = self
                             .archivos
-                            .get(&(Arc::as_ptr(c.buf()?) as usize))?
+                            .get(&(Arc::as_ptr(c.original.as_ref().or(c.buf())?) as usize))?
                             .clone();
                         Some(ClipState { file, ..base })
                     })
@@ -482,6 +484,7 @@ impl Estado {
             pista.params.transponer.store(ts.transponer.clamp(-48, 48), Relaxed);
             pista.params.velocidad.set(ts.velocidad.clamp(-100.0, 100.0));
             pista.auto_apagada = ts.auto_apagada;
+            pista.tono_auto = ts.tono_auto.iter().map(|&(t, st)| ((t * self.motor.sample_rate as f64) as u64, ((st + 12.0) / 24.0).clamp(0.0, 1.0))).collect();
             // Entrada de la interfaz (mono o par estéreo) y teclado MIDI de la pista.
             pista.entrada = crate::entradas::EntradaAudio::de_proyecto(ts.input, ts.kind != TrackKind::AudioMono);
             pista.teclado = (!ts.teclado.is_empty()).then(|| ts.teclado.clone());

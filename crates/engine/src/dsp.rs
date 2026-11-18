@@ -148,3 +148,93 @@ mod tests {
         }
     }
 }
+
+/// Semitonos de una curva (frame, semitonos) en el frame `f`, interpolando entre puntos.
+pub fn tono_en(curva: &[(u64, f32)], f: u64) -> f32 {
+    match curva.iter().position(|p| p.0 > f) {
+        None => curva.last().map_or(0.0, |p| p.1),
+        Some(0) => curva[0].1,
+        Some(k) => {
+            let (a, b) = (curva[k - 1], curva[k]);
+            let x = (f - a.0) as f32 / (b.0 - a.0).max(1) as f32;
+            a.1 + (b.1 - a.1) * x
+        }
+    }
+}
+
+/// Cambia el tono de `input` siguiendo `curva` (frames del propio audio, semitonos), sin cambiar la
+/// duración. Los tramos de tono parejo se procesan enteros (sin costuras) y los que cambian, en
+/// pasos de 0,1 semitonos; entre tramos hay un fundido cruzado corto.
+pub fn curva_de_tono(input: &[[f32; 2]], curva: &[(u64, f32)]) -> Vec<[f32; 2]> {
+    const MIN: usize = 2048;
+    const FUNDIDO: usize = 1024;
+    const MARGEN: usize = 8192;
+    let n = input.len();
+    if n == 0 || curva.iter().all(|p| p.1.abs() < 0.01) {
+        return input.to_vec();
+    }
+    // Tramos de tono parejo (cuantizado a 0,1 semitonos), de al menos MIN frames.
+    let q = |f: usize| (tono_en(curva, f as u64) * 10.0).round() / 10.0;
+    let mut tramos: Vec<(usize, usize, f32)> = Vec::new();
+    let mut a = 0;
+    let mut actual = q(0);
+    let mut f = 256;
+    while f < n {
+        let v = q(f);
+        if (v - actual).abs() >= 0.05 && f - a >= MIN {
+            tramos.push((a, f, actual));
+            a = f;
+            actual = v;
+        }
+        f += 256;
+    }
+    tramos.push((a, n, actual));
+    let mut out = vec![[0f32; 2]; n];
+    let mut peso = vec![0f32; n];
+    for &(a, b, st) in &tramos {
+        // Con margen a los lados (el estirado necesita contexto) y el fundido de entrada y salida.
+        let (ia, ib) = (a.saturating_sub(MARGEN), (b + MARGEN).min(n));
+        let hecho = if st.abs() < 0.01 { input[ia..ib].to_vec() } else { pitch_shift(&input[ia..ib], st) };
+        let (oa, ob) = (a.saturating_sub(FUNDIDO / 2), (b + FUNDIDO / 2).min(n));
+        for i in oa..ob {
+            let g_in = if a == 0 { 1.0 } else { ((i as f32 - (a as f32 - FUNDIDO as f32 / 2.0)) / FUNDIDO as f32).clamp(0.0, 1.0) };
+            let g_out = if b == n { 1.0 } else { (((b as f32 + FUNDIDO as f32 / 2.0) - i as f32) / FUNDIDO as f32).clamp(0.0, 1.0) };
+            let g = (g_in.min(g_out) * std::f32::consts::FRAC_PI_2).sin();
+            if let Some(s) = hecho.get(i - ia) {
+                out[i] = [out[i][0] + s[0] * g, out[i][1] + s[1] * g];
+                peso[i] += g * g;
+            }
+        }
+    }
+    // Potencia constante en los cruces.
+    for (o, w) in out.iter_mut().zip(peso) {
+        if w > 1e-4 {
+            let k = 1.0 / w.sqrt();
+            *o = [o[0] * k, o[1] * k];
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod pruebas_curva {
+    use super::*;
+
+    /// Frecuencia dominante aproximada por cruces por cero.
+    fn frecuencia(x: &[[f32; 2]], sr: f32) -> f32 {
+        let cruces = x.windows(2).filter(|w| w[0][0] <= 0.0 && w[1][0] > 0.0).count();
+        cruces as f32 / (x.len() as f32 / sr)
+    }
+
+    #[test]
+    fn sube_una_octava_a_mitad() {
+        let sr = 48_000.0;
+        let x: Vec<[f32; 2]> = (0..96_000).map(|i| { let v = (std::f32::consts::TAU * 220.0 * i as f32 / sr).sin() * 0.5; [v, v] }).collect();
+        let y = curva_de_tono(&x, &[(0, 0.0), (47_000, 0.0), (49_000, 12.0)]);
+        assert_eq!(y.len(), x.len());
+        let antes = frecuencia(&y[8_000..40_000], sr);
+        let despues = frecuencia(&y[60_000..90_000], sr);
+        assert!((antes - 220.0).abs() < 10.0, "antes {antes}");
+        assert!((despues - 440.0).abs() < 25.0, "después {despues}");
+    }
+}

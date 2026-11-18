@@ -252,6 +252,9 @@ pub struct TrackState {
     pub velocidad: f32,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub auto_apagada: bool,
+    /// Curva de tono de la pista (segundos, semitonos): cambia el tono de sus regiones de audio.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tono_auto: Vec<(f64, f32)>,
     /// Tomas (una lista de regiones por toma) y comp: (inicio, fin, toma) en segundos.
     pub takes: Vec<Vec<ClipState>>,
     /// Escenario de clips (Clip Stage): una región o nada por escena.

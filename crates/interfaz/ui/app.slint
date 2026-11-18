@@ -390,6 +390,12 @@ export component Ventana inherits Window {
     in property <int> asis-complejidad;
     callback asistente(string, string);
     callback mostrar-asistente();
+    // Separar en pistas con IA: si está instalado, el comando para instalarlo y empezar (modo).
+    in property <bool> separador-instalado;
+    in property <string> separador-comando;
+    callback separar-iniciar(int);
+    callback mostrar-separar();
+    mostrar-separar => { separar-popup.show(); }
     mostrar-asistente => { asistente-popup.show(); }
     // Pista de arreglo: (qué, sección, tiempo, nombre).
     in property <[SeccionVista]> secciones;
@@ -1190,6 +1196,54 @@ export component Ventana inherits Window {
                 spacing: 8px;
                 Text { text: "Suelta para importar"; font-size: 28px; font-weight: 800; color: white; horizontal-alignment: center; }
                 Text { text: "Cada archivo de audio va a una pista nueva con su nombre (MIDI: pistas de instrumento)"; font-size: Tema.texto-titulo; color: #ffffffc0; horizontal-alignment: center; }
+            }
+        }
+    }
+
+    separar-popup := PopupWindow {
+        x: (root.width - 460px) / 2;
+        y: 140px;
+        width: 460px;
+        close-policy: close-on-click-outside;
+        Rectangle {
+            background: Tema.emergente;
+            border-radius: Tema.r-grande;
+            border-width: 1px;
+            border-color: Tema.borde;
+            drop-shadow-blur: 20px;
+            drop-shadow-offset-y: 6px;
+            drop-shadow-color: #000000b0;
+            VerticalLayout {
+                padding: 16px;
+                spacing: 10px;
+                Text { text: "Separar en pistas con IA"; font-size: 16px; font-weight: 800; color: Tema.texto; }
+                Text {
+                    text: separador-instalado
+                        ? "Separa la región en voz, batería, bajo, guitarra, piano y otros con un modelo que corre en tu computadora (sin internet). Las pistas nuevas quedan alineadas debajo y la región original se silencia."
+                        : "El separador todavía no está instalado. Es libre (demucs.cpp y el modelo htdemucs de 6 pistas, licencia MIT), funciona sin internet y ocupa unos 60 MB. Para instalarlo, ejecuta una vez en una terminal:";
+                    font-size: Tema.texto-normal;
+                    color: Tema.tenue;
+                    wrap: word-wrap;
+                }
+                if !separador-instalado: Rectangle {
+                    height: 30px;
+                    border-radius: Tema.r-chico;
+                    background: Tema.hondo;
+                    border-width: 1px;
+                    border-color: Tema.separador;
+                    TextInput { x: 8px; width: parent.width - 16px; text: separador-comando; read-only: true; font-size: Tema.texto-chico; color: Tema.texto; vertical-alignment: center; single-line: true; }
+                }
+                if !separador-instalado: Text { text: "Después vuelve a elegir «Separar en pistas con IA…»."; font-size: Tema.texto-chico; color: Tema.apagado; }
+                for m[k] in ["Voz y acompañamiento (2 pistas)", "Voz, batería, bajo y otros (4 pistas)", "Voz, batería, bajo, guitarra, piano y otros (6 pistas)"]: Rectangle {
+                    visible: separador-instalado;
+                    height: separador-instalado ? 34px : 0px;
+                    border-radius: Tema.r-chico;
+                    background: zona-modo-sep.has-hover ? Tema.superficie-acento : Tema.hondo;
+                    border-width: 1px;
+                    border-color: Tema.separador;
+                    Text { x: 12px; text: m; font-size: Tema.texto-normal; font-weight: 600; color: Tema.texto; vertical-alignment: center; }
+                    zona-modo-sep := TouchArea { mouse-cursor: pointer; clicked => { separar-iniciar(k); separar-popup.close(); teclas.focus(); } }
+                }
             }
         }
     }

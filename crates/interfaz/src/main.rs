@@ -31,6 +31,8 @@ mod presets;
 mod proyecto;
 mod secciones;
 mod seleccion;
+mod separar;
+mod tono;
 
 use engine::{
     AudioBuf, AudioConfig, Clip, Engine, Fx, FxKind, Node, Note, Params, Sampler, Source, Synth,
@@ -171,6 +173,8 @@ struct Pista {
     /// a la vista y cuál se edita (0 volumen, 1 panorama).
     vol_auto: Vec<(u64, f32)>,
     pan_auto: Vec<(u64, f32)>,
+    /// Curva de tono (frames, 0..1 = −12..+12 semitonos): cambia el tono de sus regiones de audio.
+    tono_auto: Vec<(u64, f32)>,
     auto_visible: bool,
     auto_param: u8,
     /// Automatización apagada (modo Off): los puntos quedan pero no mueven nada.
@@ -215,6 +219,7 @@ impl Pista {
             original: None,
             vol_auto: vec![],
             pan_auto: vec![],
+            tono_auto: vec![],
             auto_visible: false,
             auto_apagada: false,
             auto_param: 0,
@@ -474,6 +479,8 @@ struct Estado {
     previa: Option<navegador::Previa>,
     previa_pedida: String,
     ondas_region: Vec<(usize, usize)>,
+    /// Regiones que se están procesando con la curva de tono (por su clave).
+    tono_en_curso: Vec<u64>,
     /// Notas del piano roll (se actualizan en su lugar para no cortar el arrastre).
     roll_modelo: Rc<VecModel<NotaRoll>>,
 }
@@ -1452,10 +1459,10 @@ impl Estado {
 impl Estado {
     /// Puntos de la automatización que se edita en la pista.
     fn auto_de<'a>(&self, p: &'a Pista) -> &'a [(u64, f32)] {
-        if p.auto_param == 1 {
-            &p.pan_auto
-        } else {
-            &p.vol_auto
+        match p.auto_param {
+            1 => &p.pan_auto,
+            2 => &p.tono_auto,
+            _ => &p.vol_auto,
         }
     }
 
@@ -1464,10 +1471,10 @@ impl Estado {
         let Some(p) = self.pistas.get_mut(i) else {
             return;
         };
-        let v = if p.auto_param == 1 {
-            &mut p.pan_auto
-        } else {
-            &mut p.vol_auto
+        let v = match p.auto_param {
+            1 => &mut p.pan_auto,
+            2 => &mut p.tono_auto,
+            _ => &mut p.vol_auto,
         };
         cambio(v);
         v.sort_by_key(|x| x.0);
@@ -1978,6 +1985,7 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
         previa: None,
         previa_pedida: String::new(),
         ondas_region: vec![],
+        tono_en_curso: vec![],
         roll_modelo: Rc::new(VecModel::default()),
     }));
     // Teclados y controladores MIDI: tocan las pistas de instrumento armadas o en monitoreo.
@@ -2935,6 +2943,17 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
     }
     let (enviar_importacion, recibir_importacion) = mpsc::channel::<Importacion>();
     let (enviar_audio, recibir_audio) = mpsc::channel::<importar::AudioImportado>();
+    let (enviar_tono, recibir_tono) = mpsc::channel::<tono::TonoListo>();
+    let (enviar_sep, recibir_sep) = mpsc::channel::<separar::Separacion>();
+    {
+        let (estado, debil) = (estado.clone(), ventana.as_weak());
+        let enviar = enviar_sep.clone();
+        ventana.on_separar_iniciar(move |modo| {
+            let Some(w) = debil.upgrade() else { return };
+            let e = estado.borrow();
+            w.set_estado(match e.separar_region(modo.max(0) as u32, &enviar) { Ok(t) | Err(t) => t }.into());
+        });
+    }
     // Navegador: favoritas, búsqueda y escucha previa (se lee en otro hilo).
     let (enviar_previa, recibir_previa) = mpsc::channel::<(String, Result<engine::AudioLeido, String>)>();
     {
@@ -3351,6 +3370,17 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
                     e.vista_metronomo(&w);
                     let a = &e.ajustes;
                     w.set_estado(if a.dim_solo.unwrap_or(false) { format!("Dim Solo: con una pista en solo, las demás bajan {:.0} dB", -a.dim_db.unwrap_or(-20.0)) } else { "Dim Solo apagado: el solo calla a las demás".to_string() }.into());
+                }
+                "separar" => {
+                    if e.seleccion.and_then(|(i, j)| e.pistas.get(i)?.clips.get(j)?.buf().cloned()).is_none() {
+                        w.set_estado("Elige una región de audio para separarla".into());
+                        return;
+                    }
+                    w.set_separador_instalado(separar::instalado().is_some());
+                    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/instalar-separador.sh");
+                    let script = script.canonicalize().unwrap_or(script);
+                    w.set_separador_comando(format!("bash \"{}\"", script.display()).into());
+                    w.invoke_mostrar_separar();
                 }
                 "config-metronomo" => {
                     e.vista_metronomo(&w);
@@ -4822,7 +4852,9 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
         ventana.on_auto_param_cambio(move |i| {
             let mut e = estado.borrow_mut();
             if let Some(p) = e.pistas.get_mut(i as usize) {
-                p.auto_param = 1 - p.auto_param.min(1);
+                // Volumen → panorama → tono (solo en pistas de audio) → volumen.
+                let con_tono = p.tipo == TipoPista::Audio && !p.bus;
+                p.auto_param = match p.auto_param { 0 => 1, 1 if con_tono => 2, _ => 0 };
             }
             e.acomodar();
         });
@@ -5681,6 +5713,25 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
                 if (w.get_previa_progreso() - progreso).abs() > 0.001 {
                     w.set_previa_progreso(progreso);
                 }
+            }
+            // Separación con IA: avance y pistas listas.
+            while let Ok(m) = recibir_sep.try_recv() {
+                match m {
+                    separar::Separacion::Progreso(t) | separar::Separacion::Error(t) => w.set_estado(t.into()),
+                    separar::Separacion::Listo { nombre, inicio, region, pistas } => {
+                        let aviso = e.colocar_separadas(&nombre, inicio, region, pistas);
+                        w.set_total(e.total());
+                        e.refrescar_dispositivos();
+                        w.set_estado(aviso.into());
+                    }
+                }
+            }
+            // Curva de tono: lo que terminó de procesarse y, cada tanto, lo que hay que procesar.
+            while let Ok(t) = recibir_tono.try_recv() {
+                e.recibir_tono(t);
+            }
+            if cuadro % 15 == 7 {
+                e.revisar_tono(&enviar_tono);
             }
             while let Ok(imp) = recibir_audio.try_recv() {
                 let aviso = e.colocar_importados(imp);

@@ -204,7 +204,7 @@ component Cabecera inherits Rectangle {
                 background: zona-param.has-hover ? #b07cff55 : #b07cff33;
                 border-width: 1px;
                 border-color: #b07cff;
-                Text { text: auto-param == 0 ? "Vol" : "Pan"; font-size: 9.5px; font-weight: 700; color: Tema.texto; }
+                Text { text: auto-param == 0 ? "Vol" : (auto-param == 1 ? "Pan" : "Tono"); font-size: 9.5px; font-weight: 700; color: Tema.texto; }
                 zona-param := TouchArea { mouse-cursor: pointer; clicked => { auto-param-cambio(); } }
             }
             Rectangle {
@@ -307,6 +307,7 @@ component VistaRegion inherits Rectangle {
     callback duplicar();
     callback afinar();
     callback espectro();
+    callback separar();
     callback silenciar();
     callback dividir-cursor();
     callback copiar();
@@ -611,6 +612,7 @@ component VistaRegion inherits Rectangle {
             MenuItem { title: "Ganancia a 0 dB"; activated => { ganancia(0); } }
             if !region.midi: MenuItem { title: "Afinar la voz…"; activated => { presionar(0); afinar(); } }
             if !region.midi: MenuItem { title: "Reparar el espectro…"; activated => { presionar(0); espectro(); } }
+            if !region.midi: MenuItem { title: "Separar en pistas con IA (voz, batería, bajo…)…"; activated => { presionar(0); separar(); } }
             MenuSeparator { }
             MenuItem { title: "Eliminar"; activated => { borrar(); } }
         }
@@ -1438,6 +1440,7 @@ export component VistaArreglo inherits Rectangle {
                 duplicar => { root.region-duplicar(i, j); }
                 afinar => { root.accion-pista(i, "afinar"); }
                 espectro => { root.accion-pista(i, "espectro"); }
+                separar => { root.accion-pista(i, "separar"); }
                 silenciar => { root.region-presionar(i, j, 0); root.region-accion("silenciar", 0); }
                 dividir-cursor => { root.dividir-cursor(); }
                 copiar => { root.accion-pista(i, "copiar"); }
@@ -1455,9 +1458,9 @@ export component VistaArreglo inherits Rectangle {
                     width: etiqueta-auto.preferred-width + 10px;
                     border-radius: 3px;
                     background: #2a1f45d0;
-                    etiqueta-auto := Text { text: p.auto-param == 0 ? "Automatización: volumen" : "Automatización: panorama"; font-size: 9.5px; font-weight: 700; color: #cdb4ff; horizontal-alignment: center; vertical-alignment: center; }
+                    etiqueta-auto := Text { text: p.auto-param == 0 ? "Automatización: volumen" : (p.auto-param == 1 ? "Automatización: panorama" : "Curva de tono: −12 a +12 semitonos (centro = original)"); font-size: 9.5px; font-weight: 700; color: #cdb4ff; horizontal-alignment: center; vertical-alignment: center; }
                 }
-                if p.auto-param == 1: Rectangle { y: parent.height / 2; height: 1px; background: #ffffff22; }
+                if p.auto-param >= 1: Rectangle { y: parent.height / 2; height: 1px; background: #ffffff22; }
                 TouchArea {
                     clicked => { root.auto-agregar(i, self.mouse-x / 1px / zoom, Math.clamp(1 - self.mouse-y / self.height, 0, 1)); }
                     scroll-event(e) => {

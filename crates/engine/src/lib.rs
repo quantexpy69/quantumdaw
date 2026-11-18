@@ -28,7 +28,7 @@ pub mod vst3;
 mod tempo;
 
 pub use devices::{DeviceInfo, MidiConnections, al_llegar_control, audio_devices, bloque_forzado, conectar_midi_puertos, connect_midi, controles, llegadas_desde, midi_ports, registrar_llegada, tomar_controles};
-pub use dsp::{detect_bpm, find_onsets, find_peaks, find_silences, peak, pitch_shift, stretch};
+pub use dsp::{curva_de_tono, detect_bpm, find_onsets, find_peaks, find_silences, peak, pitch_shift, stretch, tono_en};
 pub use fx::{BANDAS, Fx, FxKind, PUNTOS, Vivo, biquad, curves_banda, curves_response, db, eq_response, frecuencia_banda};
 pub use io::{Decodificado as AudioLeido, decode, decode_info, resample};
 pub use sampler::Sampler;
@@ -167,11 +167,15 @@ pub struct Clip {
     pub ganancia: Option<Arc<Vec<(u64, f32)>>>,
     /// Estado de selección de la UI.
     pub selected: bool,
+    /// Curva de tono: el audio sin procesar (la fuente es el procesado) y la clave de lo que se
+    /// procesó (para rehacerlo si cambia la curva, la posición o el recorte).
+    pub original: Option<Arc<AudioBuf>>,
+    pub tono_clave: u64,
 }
 
 impl Clip {
     pub fn new(src: Source, start: u64, len: u64) -> Self {
-        Self { src, start, offset: 0, len, fade_in: 0, fade_out: 0, gain: 1.0, ganancia: None, selected: false }
+        Self { src, start, offset: 0, len, fade_in: 0, fade_out: 0, gain: 1.0, ganancia: None, selected: false, original: None, tono_clave: 0 }
     }
     pub fn audio(buf: Arc<AudioBuf>, start: u64) -> Self {
         Self::new(Source::Audio(buf.clone()), start, buf.frames.len() as u64)
