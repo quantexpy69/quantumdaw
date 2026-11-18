@@ -1701,6 +1701,16 @@ fn salir(w: &Ventana) {
 }
 
 fn main() -> Result<(), slint::PlatformError> {
+    // Linux con Wayland: la ventana se abre por X11 (XWayland) si está, porque solo así llegan los
+    // archivos que se sueltan desde el explorador de archivos. `QUANTUM_WAYLAND=1` usa Wayland.
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("QUANTUM_WAYLAND").is_none()
+        && std::env::var_os("DISPLAY").is_some()
+        && std::env::var_os("WAYLAND_DISPLAY").is_some()
+    {
+        // SAFETY: es lo primero del programa, antes de abrir ningún hilo.
+        unsafe { std::env::remove_var("WAYLAND_DISPLAY") };
+    }
     // Si este proceso se abrió solo para probar un plugin VST2, lo prueba y termina aquí.
     engine::vst2::atender_escaneo();
     engine::vst3::atender_escaneo();
@@ -4197,6 +4207,72 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
             }
             let _ = slint::quit_event_loop();
             slint::CloseRequestResponse::HideWindow
+        });
+    }
+
+    // ── Soltar archivos desde el explorador: audio (cualquier formato que se pueda leer) a pistas
+    // nuevas, una por archivo, desde el inicio; MIDI a pistas de instrumento; una carpeta, su audio.
+    {
+        use slint::winit_030::{EventResult, WinitWindowAccessor, winit::event::WindowEvent};
+        let soltados: Rc<RefCell<Vec<PathBuf>>> = Rc::default();
+        let reloj = Rc::new(Timer::default());
+        let (debil, enviar, progreso) = (ventana.as_weak(), enviar_audio.clone(), enviar_importacion.clone());
+        ventana.window().on_winit_window_event(move |_, ev| {
+            match ev {
+                WindowEvent::HoveredFile(_) => {
+                    if let Some(w) = debil.upgrade() {
+                        w.set_soltando_archivos(true);
+                    }
+                }
+                WindowEvent::HoveredFileCancelled => {
+                    if let Some(w) = debil.upgrade() {
+                        w.set_soltando_archivos(false);
+                    }
+                }
+                WindowEvent::DroppedFile(ruta) => {
+                    soltados.borrow_mut().push(ruta.clone());
+                    // Llegan de a uno: se importan todos juntos un momento después del último.
+                    let (soltados, debil, enviar, progreso) = (soltados.clone(), debil.clone(), enviar.clone(), progreso.clone());
+                    reloj.start(TimerMode::SingleShot, Duration::from_millis(150), move || {
+                        let Some(w) = debil.upgrade() else { return };
+                        w.set_soltando_archivos(false);
+                        let mut rutas = Vec::new();
+                        for r in soltados.take() {
+                            if r.is_dir() {
+                                let mut dentro: Vec<PathBuf> = std::fs::read_dir(&r)
+                                    .into_iter()
+                                    .flatten()
+                                    .flatten()
+                                    .map(|e| e.path())
+                                    .filter(|p| p.is_file() && biblioteca::es_audio(p))
+                                    .collect();
+                                dentro.sort();
+                                rutas.extend(dentro);
+                            } else {
+                                rutas.push(r);
+                            }
+                        }
+                        let es_midi = |p: &PathBuf| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("mid") || x.eq_ignore_ascii_case("midi"));
+                        let (midis, audios): (Vec<_>, Vec<_>) = rutas.into_iter().partition(es_midi);
+                        for m in midis {
+                            w.invoke_agregar(m.to_string_lossy().to_string().into());
+                        }
+                        if audios.is_empty() {
+                            return;
+                        }
+                        let n = audios.len();
+                        w.set_estado(if n == 1 { format!("Importando «{}»…", importar::nombre(&audios[0])) } else { format!("Importando {n} archivos…") }.into());
+                        let (enviar, progreso) = (enviar.clone(), progreso.clone());
+                        std::thread::spawn(move || {
+                            let archivos = importar::decodificar(&audios, sr);
+                            let _ = progreso.send(Importacion::Progreso("Colocando el audio…".into()));
+                            let _ = enviar.send(importar::AudioImportado { modo: 0, pista: None, inicio: 0, archivos });
+                        });
+                    });
+                }
+                _ => {}
+            }
+            EventResult::Propagate
         });
     }
 

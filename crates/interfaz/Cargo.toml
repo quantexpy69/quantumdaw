@@ -20,7 +20,7 @@ base64 = "0.22.1"
 midir = "0.11.0"
 anyhow = "1.0.104"
 chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
-slint = { version = "1.19.0", features = ["renderer-software", "software-renderer-systemfonts", "software-renderer-path"] }
+slint = { version = "1.19.0", features = ["renderer-software", "software-renderer-systemfonts", "software-renderer-path", "unstable-winit-030"] }
 # Diálogos del sistema para abrir archivos.
 rfd = "0.17.2"
 # Descomprimir las librerías de instrumentos.

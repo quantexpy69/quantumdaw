@@ -415,6 +415,8 @@ export component Ventana inherits Window {
     callback cambiar-metrica();
     callback poner-metrica(int);
     // Importar audio: cuántos archivos, sus nombres y la pista elegida (de audio) como destino.
+    // Se está arrastrando un archivo desde el explorador sobre la ventana.
+    in property <bool> soltando-archivos;
     in property <int> importar-cuantos;
     in property <string> importar-nombres;
     in property <string> importar-pista;
@@ -1068,6 +1070,31 @@ export component Ventana inherits Window {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    // Arrastrando archivos desde el explorador: aviso de dónde van.
+    if soltando-archivos: Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        background: #00000090;
+        Rectangle {
+            x: 24px;
+            y: 24px;
+            width: parent.width - 48px;
+            height: parent.height - 48px;
+            border-radius: Tema.r-grande;
+            border-width: 3px;
+            border-color: Tema.acento;
+            background: Tema.acento.with-alpha(0.08);
+            VerticalLayout {
+                alignment: center;
+                spacing: 8px;
+                Text { text: "Suelta para importar"; font-size: 28px; font-weight: 800; color: white; horizontal-alignment: center; }
+                Text { text: "Cada archivo de audio va a una pista nueva con su nombre (MIDI: pistas de instrumento)"; font-size: Tema.texto-titulo; color: #ffffffc0; horizontal-alignment: center; }
             }
         }
     }
