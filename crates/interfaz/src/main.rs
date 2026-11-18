@@ -6136,6 +6136,28 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
                 e.reconstruir_grafo();
                 e.refrescar_canales();
             }
+            Ok("asistente") => {
+                let mut e = estado.borrow_mut();
+                for (k, n) in ["C", "G", "Am"].iter().enumerate() {
+                    let t = e.inicio_compas(k as u32);
+                    e.poner_acorde(t + 1e-4, n, None);
+                }
+                e.asis_t = e.inicio_compas(3);
+                e.refrescar_globales(&ventana);
+                e.vista_asistente(&ventana);
+                ventana.invoke_mostrar_asistente();
+            }
+            Ok("tono") => {
+                let mut e = estado.borrow_mut();
+                let sr_f = e.sr() as f64;
+                if let Some(p) = e.pistas.get_mut(3) {
+                    p.tono_auto = vec![(0, 0.5), ((4.0 * sr_f) as u64, 0.5), ((6.0 * sr_f) as u64, 0.75), ((10.0 * sr_f) as u64, 0.75), ((12.0 * sr_f) as u64, 0.375)];
+                    p.auto_param = 2;
+                    p.auto_visible = true;
+                    p.alto = 130.0;
+                }
+                e.acomodar();
+            }
             Ok("separar") => {
                 ventana.set_separador_cpu(true);
                 ventana.set_separador_gpu(false);
