@@ -77,6 +77,9 @@ component Cabecera inherits Rectangle {
             MenuItem { title: "Nueva pista de instrumento"; activated => { accion("nueva-instrumento"); } }
             MenuItem { title: "Nueva pista de video…"; activated => { accion("nueva-video"); } }
             MenuSeparator { }
+            MenuItem { title: "Duplicar pista"; activated => { accion("duplicar-pista"); } }
+            MenuItem { title: "Duplicar pista (sin regiones)"; activated => { accion("duplicar-pista-vacia"); } }
+            MenuSeparator { }
             MenuItem { title: "Agrandar pista"; activated => { cambiar-alto(1); } }
             MenuItem { title: "Achicar pista"; activated => { cambiar-alto(-1); } }
             MenuSeparator { }

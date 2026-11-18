@@ -16,6 +16,7 @@ const CAPAS: usize = 8;
 /// Muestra en 16 bits (la mitad de memoria que f32; las bibliotecas pesan cientos de MB).
 type Pcm = Arc<Vec<[i16; 2]>>;
 
+#[derive(Clone)]
 struct Zone {
     data: Pcm,
     lokey: u8,
@@ -104,6 +105,11 @@ fn note(v: &str) -> Option<f32> {
 }
 
 impl Sampler {
+    /// Otra instancia con las mismas muestras (compartidas) y voces propias: para duplicar una pista.
+    pub fn copia(&self) -> Sampler {
+        Sampler { name: self.name.clone(), gain: crate::AtomicF32::new(self.gain.get()), key_names: self.key_names.clone(), zones: self.zones.clone(), state: Default::default() }
+    }
+
     /// Carga un instrumento .sfz o .dspreset (Decent Sampler) y decodifica sus muestras a la
     /// frecuencia del motor.
     pub fn load(path: &Path, rate: u32) -> anyhow::Result<Self> {

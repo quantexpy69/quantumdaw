@@ -71,6 +71,20 @@ pub struct Synth {
     caja: Mutex<crate::caja::Caja>,
 }
 
+impl Synth {
+    /// Otro sintetizador con los mismos valores (y voces propias): para duplicar una pista.
+    pub fn copia(&self) -> Synth {
+        use std::sync::atomic::Ordering::Relaxed;
+        let s = Synth::default();
+        for (a, b) in s.params.iter().zip(&self.params) {
+            a.set(b.get());
+        }
+        s.kit.store(self.kit.load(Relaxed), Relaxed);
+        s.keys.store(self.keys.load(Relaxed), Relaxed);
+        s
+    }
+}
+
 impl Default for Synth {
     fn default() -> Self {
         Self {

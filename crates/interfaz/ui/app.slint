@@ -377,6 +377,17 @@ export component Ventana inherits Window {
     callback mostrar-pedir();
     mostrar-pedir => { pedir.show(); }
     callback alternar-metronomo();
+    // Configuración del metrónomo.
+    in property <float> met-nivel;
+    in property <float> met-acento: 3;
+    in property <int> met-sonido;
+    in property <int> met-subdivision: 1;
+    in property <bool> met-acentuar: true;
+    in property <bool> met-solo-grabando;
+    in property <int> met-cuenta;
+    callback metronomo-ajuste(string, float);
+    callback mostrar-metronomo();
+    mostrar-metronomo => { config-metronomo.show(); }
     callback mover-cursor(float);
     callback abrir-carpeta(string);
     callback subir();
@@ -570,6 +581,94 @@ export component Ventana inherits Window {
                     zona-op := TouchArea {
                         mouse-cursor: pointer;
                         clicked => { fijar-entrada(k); menu-entrada.close(); teclas.focus(); }
+                    }
+                }
+            }
+        }
+    }
+
+    // Metrónomo: sonido, volumen, acento, subdivisión, cuenta previa y solo al grabar.
+    config-metronomo := PopupWindow {
+        x: (root.width - 420px) / 2;
+        y: 80px;
+        width: 420px;
+        close-policy: close-on-click-outside;
+        Rectangle {
+            background: Tema.emergente;
+            border-radius: Tema.r-grande;
+            border-width: 1px;
+            border-color: Tema.borde;
+            drop-shadow-blur: 22px;
+            drop-shadow-offset-y: 8px;
+            drop-shadow-color: #000000b0;
+            VerticalLayout {
+                padding: 16px;
+                spacing: 10px;
+                HorizontalLayout {
+                    Text { text: "Metrónomo"; font-size: 16px; font-weight: 800; color: Tema.texto; horizontal-stretch: 1; }
+                    Rectangle {
+                        width: 86px;
+                        height: 26px;
+                        border-radius: Tema.r-chico;
+                        background: metronomo ? Tema.mute : (zona-on.has-hover ? Tema.superficie-elevada : Tema.hondo);
+                        border-width: 1px;
+                        border-color: metronomo ? Tema.mute : Tema.separador;
+                        Text { text: metronomo ? "Encendido" : "Apagado"; font-size: Tema.texto-normal; font-weight: 700; color: metronomo ? #101114 : Tema.texto; }
+                        zona-on := TouchArea { mouse-cursor: pointer; clicked => { alternar-metronomo(); } }
+                    }
+                }
+                Text { text: "SONIDO"; font-size: 10px; font-weight: 800; letter-spacing: 1px; color: Tema.tenue; }
+                HorizontalLayout {
+                    spacing: 4px;
+                    for n[k] in ["Clásico", "Madera", "Campana", "Electrónico", "Suave"]: ChipAudio { texto: n; elegido: met-sonido == k; clic => { metronomo-ajuste("sonido", k); } }
+                }
+                Text { text: "SUBDIVISIÓN"; font-size: 10px; font-weight: 800; letter-spacing: 1px; color: Tema.tenue; }
+                HorizontalLayout {
+                    spacing: 4px;
+                    for n[k] in ["Tiempos", "Corcheas", "Tresillos", "Semicorcheas"]: ChipAudio { texto: n; elegido: met-subdivision == k + 1; clic => { metronomo-ajuste("subdivision", k + 1); } }
+                }
+                // Volumen y acento.
+                for f[k] in [{ n: "Volumen", v: met-nivel, min: -40, max: 6, q: "nivel" }, { n: "Acento", v: met-acento, min: 0, max: 12, q: "acento" }]: HorizontalLayout {
+                    spacing: 10px;
+                    height: 22px;
+                    Text { text: f.n; width: 70px; font-size: Tema.texto-normal; color: Tema.texto; vertical-alignment: center; }
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        Rectangle { y: (parent.height - 4px) / 2; height: 4px; border-radius: 2px; background: Tema.hondo; }
+                        Rectangle { x: 0; y: (parent.height - 4px) / 2; width: parent.width * (f.v - f.min) / (f.max - f.min); height: 4px; border-radius: 2px; background: Tema.mute; }
+                        Rectangle { x: parent.width * (f.v - f.min) / (f.max - f.min) - 7px; y: (parent.height - 14px) / 2; width: 14px; height: 14px; border-radius: 7px; background: white; }
+                        TouchArea {
+                            mouse-cursor: ew-resize;
+                            pointer-event(e) => { if e.kind == PointerEventKind.down { metronomo-ajuste(f.q, f.min + Math.clamp(self.mouse-x / self.width, 0, 1) * (f.max - f.min)); } }
+                            moved => { if self.pressed { metronomo-ajuste(f.q, f.min + Math.clamp(self.mouse-x / self.width, 0, 1) * (f.max - f.min)); } }
+                        }
+                    }
+                    Text { text: (f.v > 0 ? "+" : "") + Math.round(f.v) + " dB"; width: 48px; font-size: Tema.texto-normal; font-weight: 700; color: Tema.texto; vertical-alignment: center; horizontal-alignment: right; }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    CasillaAudio { activa: met-acentuar; clic => { metronomo-ajuste("acentuar", 0); } }
+                    Text { text: "Acentuar el primer tiempo del compás"; font-size: Tema.texto-normal; color: Tema.texto; vertical-alignment: center; }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    CasillaAudio { activa: met-solo-grabando; clic => { metronomo-ajuste("solo-grabando", 0); } }
+                    Text { text: "Sonar solo mientras se graba"; font-size: Tema.texto-normal; color: Tema.texto; vertical-alignment: center; }
+                }
+                Text { text: "CUENTA PREVIA AL GRABAR"; font-size: 10px; font-weight: 800; letter-spacing: 1px; color: Tema.tenue; }
+                HorizontalLayout {
+                    spacing: 4px;
+                    for c in [0, 1, 2, 4]: ChipAudio { texto: c == 0 ? "Sin cuenta" : c + (c == 1 ? " compás" : " compases"); elegido: met-cuenta == c; clic => { metronomo-ajuste("cuenta", c); } }
+                }
+                HorizontalLayout {
+                    alignment: end;
+                    Rectangle {
+                        width: 150px;
+                        height: 30px;
+                        border-radius: Tema.r-chico;
+                        background: zona-probar.has-hover ? Tema.acento : Tema.superficie-acento;
+                        Text { text: "▶  Probar un compás"; font-size: Tema.texto-normal; font-weight: 700; color: white; }
+                        zona-probar := TouchArea { mouse-cursor: pointer; clicked => { metronomo-ajuste("probar", 0); } }
                     }
                 }
             }
@@ -1216,6 +1315,12 @@ export component Ventana inherits Window {
                             color-activo-2: Tema.mute-2;
                             ayuda: "Metrónomo (K)";
                             clic => { alternar-metronomo(); teclas.focus(); }
+                        }
+                        // Ajustes del metrónomo.
+                        Rectangle {
+                            width: 14px;
+                            Text { text: "▾"; font-size: 11px; color: zona-met.has-hover ? Tema.texto : Tema.tenue; horizontal-alignment: center; vertical-alignment: center; }
+                            zona-met := TouchArea { mouse-cursor: pointer; clicked => { accion("config-metronomo"); } }
                         }
                         VerticalLayout {
                             alignment: center;

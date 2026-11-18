@@ -531,6 +531,18 @@ pub struct Engine {
     /// Volumen del clic y acento del primer tiempo de cada compás (dB).
     pub clic_nivel: AtomicF32,
     pub clic_acento: AtomicF32,
+    /// Metrónomo: sonido (0 clásico, 1 madera, 2 campana, 3 electrónico, 4 suave), subdivisión
+    /// (1 tiempos, 2 corcheas, 3 tresillos, 4 semicorcheas), acentuar el primer tiempo y sonar solo
+    /// al grabar.
+    pub clic_sonido: std::sync::atomic::AtomicUsize,
+    pub clic_subdivision: std::sync::atomic::AtomicUsize,
+    pub clic_acentuar: AtomicBool,
+    pub clic_solo_grabando: AtomicBool,
+    /// Cuenta previa en curso: frames que faltan y los que dura (el transporte espera parado y suena
+    /// solo el clic; al terminar arranca, y graba si `grabar_tras_cuenta`).
+    pub cuenta: AtomicU64,
+    pub cuenta_total: AtomicU64,
+    pub grabar_tras_cuenta: AtomicBool,
     pub bpm: AtomicF32,
     /// Compás: `beats` / `unit` (p. ej. 6/8).
     pub beats: AtomicU32,
@@ -821,6 +833,13 @@ impl Engine {
             metronome: false.into(),
             clic_nivel: AtomicF32::new(0.0),
             clic_acento: AtomicF32::new(3.0),
+            clic_sonido: std::sync::atomic::AtomicUsize::new(0),
+            clic_subdivision: std::sync::atomic::AtomicUsize::new(1),
+            clic_acentuar: AtomicBool::new(true),
+            clic_solo_grabando: AtomicBool::new(false),
+            cuenta: AtomicU64::new(0),
+            cuenta_total: AtomicU64::new(0),
+            grabar_tras_cuenta: AtomicBool::new(false),
             bpm: AtomicF32::new(120.0),
             beats: 4.into(),
             unit: 4.into(),
@@ -996,7 +1015,7 @@ impl Engine {
                 self.medidor.medir(out);
             }
         }
-        if playing && !offline && self.metronome.load(Relaxed) {
+        if playing && !offline && self.metronome.load(Relaxed) && (!self.clic_solo_grabando.load(Relaxed) || self.recording.load(Relaxed)) {
             self.click(out, pos);
         }
         if !offline && let Some(p) = self.preview.load().as_ref().filter(|p| !p.is_empty()) {
@@ -1017,20 +1036,71 @@ impl Engine {
 
     /// Clic del metrónomo siguiendo el mapa de tempo; acento en el primer tiempo del compás.
     fn click(&self, out: &mut [[f32; 2]], pos: u64) {
-        let (sr, unit, beats) = (self.sample_rate as f64, self.unit.load(Relaxed), self.beats.load(Relaxed).max(1) as u64);
+        let (sr, unit) = (self.sample_rate as f64, self.unit.load(Relaxed));
         let map = self.tempo.load();
-        let (nivel, acento) = (fx::db(self.clic_nivel.get()), fx::db(self.clic_acento.get()));
         for (i, o) in out.iter_mut().enumerate() {
             let f = (pos + i as u64) as f64;
             let b = beats_at(&map, sr, unit, f);
-            let t = b.fract() * beat_len(sr, bpm_at(&map, f), unit) / sr;
-            if t < 0.05 {
-                let primero = (b as u64).is_multiple_of(beats);
-                let freq = if primero { 1760.0 } else { 1320.0 };
-                let v = ((TAU * freq * t).sin() * (-t * 90.0).exp() * 0.5) as f32 * nivel * if primero { acento } else { 1.0 };
-                *o = [o[0] + v, o[1] + v];
-            }
+            let v = self.muestra_clic(b, beat_len(sr, bpm_at(&map, f), unit) / sr);
+            *o = [o[0] + v, o[1] + v];
         }
+    }
+
+    /// Una muestra del metrónomo en el tiempo `b` (en tiempos desde el compás 1, con decimales);
+    /// `dur_tiempo` en segundos. Acento en el primer tiempo del compás y subdivisiones más suaves.
+    fn muestra_clic(&self, b: f64, dur_tiempo: f64) -> f32 {
+        let beats = self.beats.load(Relaxed).max(1) as u64;
+        let sub = self.clic_subdivision.load(Relaxed).clamp(1, 4) as f64;
+        let x = b.fract() * sub;
+        let (k, t) = (x.floor() as u32, x.fract() * dur_tiempo / sub);
+        if t >= 0.08 {
+            return 0.0;
+        }
+        let primero = k == 0 && (b as u64).is_multiple_of(beats) && self.clic_acentuar.load(Relaxed);
+        let nivel = fx::db(self.clic_nivel.get()) * if primero { fx::db(self.clic_acento.get()) } else if k > 0 { 0.45 } else { 1.0 };
+        let alto = if primero { 1.0 } else if k > 0 { 0.8 } else { 0.75 };
+        let s = match self.clic_sonido.load(Relaxed) {
+            // Madera: ruido filtrado muy corto (pseudoaleatorio estable) con una resonancia.
+            1 => {
+                let n = ((t * 48_000.0) as u32).wrapping_mul(2_654_435_761).rotate_left(13) as f64 / u32::MAX as f64 * 2.0 - 1.0;
+                (n * 0.35 + (TAU * 900.0 * alto * t).sin()) * (-t * 160.0).exp() * 0.6
+            }
+            // Campana: dos parciales inarmónicos con caída más larga.
+            2 => ((TAU * 1250.0 * alto * t).sin() + 0.5 * (TAU * 3170.0 * alto * t).sin()) * (-t * 38.0).exp() * 0.35,
+            // Electrónico: onda cuadrada corta.
+            3 => (TAU * 1000.0 * alto * t).sin().signum() * (-t * 120.0).exp() * 0.25,
+            // Suave: seno grave y redondo.
+            4 => (TAU * 660.0 * alto * t).sin() * (-t * 55.0).exp() * 0.5,
+            // Clásico.
+            _ => (TAU * 1760.0 * alto * t).sin() * (-t * 90.0).exp() * 0.5,
+        };
+        s as f32 * nivel
+    }
+
+    /// Un compás de clics para escuchar cómo suena el metrónomo (a `bpm`, desde el primer tiempo).
+    pub fn compas_de_prueba(&self, bpm: f32) -> Vec<[f32; 2]> {
+        let sr = self.sample_rate as f64;
+        let beats = self.beats.load(Relaxed).max(1) as f64;
+        let dur = 60.0 / bpm.max(20.0) as f64 * 4.0 / self.unit.load(Relaxed).max(1) as f64;
+        (0..(beats * dur * sr) as usize)
+            .map(|i| {
+                let v = self.muestra_clic(i as f64 / sr / dur, dur);
+                [v, v]
+            })
+            .collect()
+    }
+
+    /// Empieza la cuenta previa de `compases` compases (al tempo de la posición actual); si
+    /// `grabar`, al terminarla graba.
+    pub fn empezar_cuenta(&self, compases: u32, grabar: bool) {
+        let sr = self.sample_rate as f64;
+        let bpm = bpm_at(&self.tempo.load(), self.pos.load(Relaxed) as f64);
+        let unit = self.unit.load(Relaxed);
+        let frames = (compases as f64 * self.beats.load(Relaxed).max(1) as f64 * beat_len(sr, bpm, unit)) as u64;
+        self.playing.store(false, Relaxed);
+        self.grabar_tras_cuenta.store(grabar, Relaxed);
+        self.cuenta_total.store(frames, Relaxed);
+        self.cuenta.store(frames, Relaxed);
     }
 
     /// Eventos de la secuencia en escucha que caen en este bloque (y avanza su posición).
@@ -1256,6 +1326,10 @@ fn callback(e: Arc<Engine>, ch: usize, mut r: Rings) -> impl FnMut(&mut [f32], &
             if looping {
                 n = n.min((le - pos) as usize);
             }
+            let contando = e.cuenta.load(Relaxed);
+            if contando > 0 {
+                n = n.min(contando as usize);
+            }
             // Entrada con colchón (jitter buffer): evita cortes cuando entrada y salida no van al mismo ritmo.
             let inp = &mut input[..n * ich];
             let need = inp.len();
@@ -1308,6 +1382,23 @@ fn callback(e: Arc<Engine>, ch: usize, mut r: Rings) -> impl FnMut(&mut [f32], &
                 c.escribir(inp, &midi[..nm], pos, playing, n);
             }
             e.render(&mut buf[..n], pos, playing, false, Live { audio: inp, midi: &midi[..nm], origen: &origen[..nm] }, None);
+            // Cuenta previa: el clic suena aunque el transporte esté parado; al terminar, arranca.
+            if contando > 0 {
+                let (sr, unit) = (e.sample_rate as f64, e.unit.load(Relaxed));
+                let dur = beat_len(sr, bpm_at(&e.tempo.load(), pos as f64), unit);
+                let hecho = e.cuenta_total.load(Relaxed) - contando;
+                for (k, o) in buf[..n].iter_mut().enumerate() {
+                    let v = e.muestra_clic((hecho + k as u64) as f64 / dur, dur / sr);
+                    *o = [o[0] + v, o[1] + v];
+                }
+                if e.cuenta.fetch_sub(n as u64, Relaxed) <= n as u64 {
+                    e.cuenta.store(0, Relaxed);
+                    if e.grabar_tras_cuenta.swap(false, Relaxed) {
+                        e.recording.store(true, Relaxed);
+                    }
+                    e.playing.store(true, Relaxed);
+                }
+            }
             // Lo que se toca en el propio plugin (el teclado de la ventana de Kontakt, por ejemplo) sale
             // por su salida MIDI: en una pista armada se graba como lo que llega del teclado externo.
             for node in e.graph.load().iter() {

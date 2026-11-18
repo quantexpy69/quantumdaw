@@ -58,6 +58,15 @@ pub struct Ajustes {
     pub autoguardado: Option<u32>,
     /// Procesar las pistas en varios núcleos (sin ajuste = sí).
     pub multinucleo: Option<bool>,
+    /// Metrónomo: volumen y acento (dB), sonido, subdivisión, acentuar el primer tiempo, sonar solo
+    /// al grabar y compases de cuenta previa al grabar.
+    pub clic_nivel: Option<f32>,
+    pub clic_acento: Option<f32>,
+    pub clic_sonido: Option<u32>,
+    pub clic_subdivision: Option<u32>,
+    pub clic_acentuar: Option<bool>,
+    pub clic_solo_grabando: Option<bool>,
+    pub clic_cuenta: Option<u32>,
 }
 
 impl Ajustes {

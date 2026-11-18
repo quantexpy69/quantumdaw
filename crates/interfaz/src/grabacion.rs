@@ -88,6 +88,12 @@ impl Estado {
         (self.rec_audio, self.rec_midi, self.rec_midi_origen) = (vec![], vec![], vec![]);
         (self.rec_picos, self.rec_contados, self.rec_vista) = (vec![], 0, vec![]);
         self.motor.looping.store(false, Relaxed);
+        // Con cuenta previa: suena el clic los compases elegidos y después empieza a grabar.
+        let cuenta = self.ajustes.clic_cuenta.unwrap_or(0);
+        if cuenta > 0 {
+            self.motor.empezar_cuenta(cuenta, true);
+            return Ok(format!("Cuenta previa de {cuenta} {}… después graba (Ctrl+R, Espacio o ■ para terminar)", if cuenta == 1 { "compás" } else { "compases" }));
+        }
         self.motor.recording.store(true, Relaxed);
         self.motor.playing.store(true, Relaxed);
         Ok("Grabando… (Ctrl+R, Espacio o ■ para terminar)".into())
@@ -188,6 +194,8 @@ impl Estado {
 
     /// Termina la grabación y coloca lo grabado. Devuelve el aviso para la barra de estado.
     pub fn terminar_grabacion(&mut self) -> String {
+        self.motor.cuenta.store(0, Relaxed);
+        self.motor.grabar_tras_cuenta.store(false, Relaxed);
         if !self.motor.recording.swap(false, Relaxed) {
             return String::new();
         }

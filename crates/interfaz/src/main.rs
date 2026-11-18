@@ -1190,6 +1190,69 @@ impl Estado {
     }
 
     /// Agrega una pista vacía de audio o de instrumento.
+    /// Duplica la pista `i` justo debajo: con sus efectos, instrumento y ajustes (copias propias) y,
+    /// si `con_regiones`, también sus regiones y su automatización. Devuelve el índice de la copia.
+    fn duplicar_pista(&mut self, i: usize, con_regiones: bool) -> Option<usize> {
+        let sr = self.motor.sample_rate;
+        let p = self.pistas.get(i)?;
+        let mut n = p.clone();
+        let params = Params::default();
+        params.gain.set(p.params.gain.get());
+        params.pan.set(p.params.pan.get());
+        params.mute.store(p.params.mute.load(Relaxed), Relaxed);
+        params.in_gain.set(p.params.in_gain.get());
+        params.invert.store(p.params.invert.load(Relaxed), Relaxed);
+        n.params = Arc::new(params);
+        n.fx = p.fx.iter().filter_map(|f| CopiaFx::de(f).crear(sr)).collect();
+        n.synth = p.synth.as_ref().map(|s| Arc::new(s.copia()));
+        n.sampler = p.sampler.as_ref().map(|s| Arc::new(s.copia()));
+        n.plugin = p.plugin.as_ref().and_then(|f| CopiaFx::de(f).crear(sr));
+        n.nombre = format!("{} (copia)", p.nombre);
+        n.marcada = false;
+        if !con_regiones {
+            n.clips.clear();
+            n.vol_auto.clear();
+            n.pan_auto.clear();
+        }
+        self.pistas.insert(i + 1, n);
+        // Lo que apuntaba a pistas de más abajo se corre un lugar.
+        for q in &mut self.pistas {
+            q.envios.iter_mut().for_each(|e| if e.0 > i { e.0 += 1 });
+            q.salida = q.salida.map(|b| if b > i { b + 1 } else { b });
+        }
+        self.niveles.insert(i + 1, 0.0);
+        self.picos.insert(i + 1, 0.0);
+        self.seleccion = None;
+        self.marcadas.clear();
+        self.rehacer_vistas();
+        self.refrescar_canales();
+        self.reconstruir_grafo();
+        Some(i + 1)
+    }
+
+    /// El metrónomo según los ajustes guardados.
+    fn aplicar_metronomo(&self) {
+        let (a, m) = (&self.ajustes, &self.motor);
+        m.clic_nivel.set(a.clic_nivel.unwrap_or(0.0));
+        m.clic_acento.set(a.clic_acento.unwrap_or(3.0));
+        m.clic_sonido.store(a.clic_sonido.unwrap_or(0) as usize, Relaxed);
+        m.clic_subdivision.store(a.clic_subdivision.unwrap_or(1) as usize, Relaxed);
+        m.clic_acentuar.store(a.clic_acentuar.unwrap_or(true), Relaxed);
+        m.clic_solo_grabando.store(a.clic_solo_grabando.unwrap_or(false), Relaxed);
+    }
+
+    /// Muestra los ajustes del metrónomo en su ventana.
+    fn vista_metronomo(&self, w: &Ventana) {
+        let a = &self.ajustes;
+        w.set_met_nivel(a.clic_nivel.unwrap_or(0.0));
+        w.set_met_acento(a.clic_acento.unwrap_or(3.0));
+        w.set_met_sonido(a.clic_sonido.unwrap_or(0) as i32);
+        w.set_met_subdivision(a.clic_subdivision.unwrap_or(1) as i32);
+        w.set_met_acentuar(a.clic_acentuar.unwrap_or(true));
+        w.set_met_solo_grabando(a.clic_solo_grabando.unwrap_or(false));
+        w.set_met_cuenta(a.clic_cuenta.unwrap_or(0) as i32);
+    }
+
     /// Pista bus nueva (sin entrada); devuelve su índice.
     fn nueva_bus(&mut self) -> usize {
         let n = self.pistas.iter().filter(|p| p.bus).count() + 1;
@@ -1843,6 +1906,7 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
     {
         let e = estado.borrow();
         e.motor.multinucleo.store(e.ajustes.multinucleo.unwrap_or(true), Relaxed);
+        e.aplicar_metronomo();
     }
     let _midi = ();
     {
@@ -2658,6 +2722,9 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
     {
         let motor = motor.clone();
         ventana.on_detener(move || {
+            // Si había una cuenta previa en curso, no arranca después.
+            motor.cuenta.store(0, Relaxed);
+            motor.grabar_tras_cuenta.store(false, Relaxed);
             motor.playing.store(false, Relaxed);
             motor.pos.store(0, Relaxed);
         });
@@ -3058,6 +3125,21 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
                     w.set_multinucleo(e.motor.multinucleo.load(Relaxed));
                     w.set_autoguardado(e.ajustes.autoguardado.unwrap_or(5) as i32);
                     w.invoke_mostrar_config_audio();
+                }
+                "duplicar-pista" | "duplicar-pista-vacia" => {
+                    let Ok(i) = usize::try_from(e.elegido) else { return };
+                    e.paso();
+                    if let Some(k) = e.duplicar_pista(i, id == "duplicar-pista") {
+                        e.elegido = k as i32;
+                        w.set_elegido(k as i32);
+                        e.refrescar_dispositivos();
+                        w.set_total(e.total());
+                        w.set_estado(format!("Pista duplicada: «{}»{}", e.pistas[k].nombre, if id == "duplicar-pista" { "" } else { " (sin regiones)" }).into());
+                    }
+                }
+                "config-metronomo" => {
+                    e.vista_metronomo(&w);
+                    w.invoke_mostrar_metronomo();
                 }
                 // Pista bus: recibe envíos de otras pistas (para una reverb o un grupo compartidos).
                 "nueva-bus" => {
@@ -3928,6 +4010,38 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
             if let Some(w) = debil.upgrade() {
                 w.set_autoguardado(m);
                 w.set_estado(if m > 0 { format!("Guardado automático cada {m} minutos") } else { "Guardado automático apagado".to_string() }.into());
+            }
+        });
+    }
+    // ── Metrónomo ──
+    {
+        let (estado, debil) = (estado.clone(), ventana.as_weak());
+        ventana.on_metronomo_ajuste(move |que, v| {
+            let mut e = estado.borrow_mut();
+            {
+                let a = &mut e.ajustes;
+                match que.as_str() {
+                    "nivel" => a.clic_nivel = Some(v.clamp(-40.0, 6.0)),
+                    "acento" => a.clic_acento = Some(v.clamp(0.0, 12.0)),
+                    "sonido" => a.clic_sonido = Some(v.max(0.0) as u32 % 5),
+                    "subdivision" => a.clic_subdivision = Some((v as u32).clamp(1, 4)),
+                    "acentuar" => a.clic_acentuar = Some(!a.clic_acentuar.unwrap_or(true)),
+                    "solo-grabando" => a.clic_solo_grabando = Some(!a.clic_solo_grabando.unwrap_or(false)),
+                    "cuenta" => a.clic_cuenta = Some((v.max(0.0) as u32).min(4)),
+                    _ => {}
+                }
+            }
+            e.ajustes.guardar();
+            e.aplicar_metronomo();
+            if que == "probar" || matches!(que.as_str(), "sonido" | "subdivision" | "acentuar" | "acento") {
+                // Un compás de prueba, solo (sin la canción).
+                let compas = e.motor.compas_de_prueba(bpm());
+                e.motor.preview_loop.store(false, Relaxed);
+                e.motor.preview_pos.store(0, Relaxed);
+                e.motor.preview.store(Some(Arc::new(compas)));
+            }
+            if let Some(w) = debil.upgrade() {
+                e.vista_metronomo(&w);
             }
         });
     }
