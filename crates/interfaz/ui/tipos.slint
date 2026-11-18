@@ -231,6 +231,10 @@ export struct NotaAfinacion {
     original: float,
     nombre: string,
     elegida: bool,
+    // Transición de entrada (0..1 del largo), volumen (dB) y si tiene alguna corrección.
+    transicion: float,
+    ganancia: float,
+    corregida: bool,
 }
 
 // Un acorde de la pista de acordes (segundos) y si se entiende su cifrado (para pasarlo a notas).

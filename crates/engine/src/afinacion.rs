@@ -207,15 +207,45 @@ pub struct NotaVoz {
     pub fin: usize,
     /// Tono central (MIDI con decimales), ponderado por la energía.
     pub centro: f32,
-    /// Cuánto se mueve (semitonos) y cuánto se endereza hacia el centro (0 = nada, 1 = recta).
+    /// Cuánto se mueve (semitonos).
     pub mover: f32,
+    /// Cuánto se corrige la deriva (el tono que se va lento hacia arriba o abajo): 0 nada, 1 recta.
     pub enderezar: f32,
+    /// Modulación (vibrato): 1 como se cantó, 0 sin vibrato, 2 el doble.
+    pub vibrato: f32,
+    /// Transición de entrada (0..1 del largo de la nota): el tono sube o baja de a poco desde
+    /// donde estaba (la nota anterior, si está pegada) hasta el tono nuevo.
+    pub transicion: f32,
+    /// Volumen de la nota (dB).
+    pub ganancia: f32,
 }
 
 impl NotaVoz {
+    pub fn nueva(inicio: usize, fin: usize, centro: f32) -> Self {
+        Self { inicio, fin, centro, mover: 0.0, enderezar: 0.0, vibrato: 1.0, transicion: 0.0, ganancia: 0.0 }
+    }
+
     /// Tono central después de moverla.
     pub fn destino(&self) -> f32 {
         self.centro + self.mover
+    }
+
+    /// Si se le cambió algo.
+    pub fn corregida(&self) -> bool {
+        self.mover.abs() > 1e-4 || self.enderezar > 1e-4 || (self.vibrato - 1.0).abs() > 1e-4 || self.transicion > 1e-4 || self.ganancia.abs() > 0.01
+    }
+}
+
+/// Ajustes de toda la región.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Ajustes {
+    /// Volumen de las sibilancias (eses, efes, ches), en dB: negativo las suaviza.
+    pub sibilancias: f32,
+}
+
+impl Default for Ajustes {
+    fn default() -> Self {
+        Self { sibilancias: 0.0 }
     }
 }
 
@@ -256,7 +286,7 @@ pub fn notas(a: &Analisis) -> Vec<NotaVoz> {
         }
         let fin = fin.max(ini + 1);
         if fin - ini >= minimo && peso > 0.0 {
-            v.push(NotaVoz { inicio: ini, fin, centro: suma / peso, mover: 0.0, enderezar: 0.0 });
+            v.push(NotaVoz::nueva(ini, fin, suma / peso));
         }
         i = i.max(fin);
     }
@@ -264,60 +294,177 @@ pub fn notas(a: &Analisis) -> Vec<NotaVoz> {
 }
 
 /// Tono deseado en cada tramo del análisis según las correcciones de las notas (`None` = sin
-/// cambio). Entre notas y en los bordes la corrección entra y sale suave (15 ms).
+/// voz). Cada nota separa su tono en deriva (media de ±60 ms) y modulación (lo que queda: el
+/// vibrato) y los corrige por separado. La corrección entra con la transición de la nota (de a
+/// poco desde la nota anterior si está pegada, o desde el tono cantado) y sale suave en 15 ms
+/// (salvo que la siga una nota pegada con transición, que arranca desde aquí).
 pub fn curva_destino(a: &Analisis, notas: &[NotaVoz]) -> Vec<Option<f32>> {
     let n = a.tono.len();
-    let mut cambio = vec![0.0f32; n];
-    let mut hay = vec![false; n];
+    let mut destino = a.tono.clone();
     let suave = (0.015 / a.paso_s).ceil().max(1.0) as usize;
-    for nota in notas {
-        for (k, i) in (nota.inicio..nota.fin.min(n)).enumerate() {
+    let hueco_max = (0.15 / a.paso_s).ceil() as usize;
+    let radio = (0.06 / a.paso_s).ceil() as usize;
+    let paso_suave = |x: f32| {
+        let x = x.clamp(0.0, 1.0);
+        x * x * (3.0 - 2.0 * x)
+    };
+    for (ni, nota) in notas.iter().enumerate() {
+        let (ini, fin) = (nota.inicio.min(n), nota.fin.min(n));
+        if fin <= ini {
+            continue;
+        }
+        let largo = fin - ini;
+        let desvio: Vec<Option<f32>> = (ini..fin).map(|i| a.tono[i].map(|t| t - nota.centro)).collect();
+        let deriva: Vec<f32> = (0..largo)
+            .map(|k| {
+                let v: Vec<f32> = desvio[k.saturating_sub(radio)..(k + radio + 1).min(largo)].iter().flatten().copied().collect();
+                if v.is_empty() { 0.0 } else { v.iter().sum::<f32>() / v.len() as f32 }
+            })
+            .collect();
+        let previo = ni.checked_sub(1).map(|p| &notas[p]).filter(|p| ini.saturating_sub(p.fin) <= hueco_max);
+        let sigue_pegada = notas.get(ni + 1).is_some_and(|s| s.inicio.saturating_sub(fin) <= hueco_max && s.transicion > 0.0);
+        let entrada = ((nota.transicion.clamp(0.0, 1.0) * largo as f32) as usize).max(suave).min(largo);
+        for (k, i) in (ini..fin).enumerate() {
             let Some(t) = a.tono[i] else { continue };
-            // Peso de entrada y salida.
-            let largo = nota.fin - nota.inicio;
-            let borde = (k.min(largo - 1 - k) as f32 / suave as f32).min(1.0);
-            let deseado = t + nota.mover - nota.enderezar * (t - nota.centro);
-            cambio[i] = (deseado - t) * (0.5 - 0.5 * (std::f32::consts::PI * borde).cos());
-            hay[i] = true;
+            let d = desvio[k].unwrap_or(0.0);
+            let deseado = nota.destino() + deriva[k] * (1.0 - nota.enderezar) + (d - deriva[k]) * nota.vibrato;
+            let mut valor = deseado;
+            if k < entrada {
+                let desde = if nota.transicion > 0.0 { previo.map_or(t, |p| p.destino()) } else { t };
+                valor = desde + (deseado - desde) * paso_suave(k as f32 / entrada as f32);
+            }
+            if !sigue_pegada {
+                let resto = largo - 1 - k;
+                if resto < suave {
+                    valor = t + (valor - t) * paso_suave(resto as f32 / suave as f32);
+                }
+            }
+            destino[i] = Some(valor);
         }
     }
-    a.tono.iter().enumerate().map(|(i, t)| t.map(|t| if hay[i] { t + cambio[i] } else { t })).collect()
+    destino
+}
+
+/// Tramos del análisis que son sibilancias: sin tono, con muchos cruces por cero (ruido agudo,
+/// más de 3000 por segundo) y con algo de volumen.
+pub fn sibilantes(audio: &[[f32; 2]], sr: f32, a: &Analisis) -> Vec<bool> {
+    let paso = a.paso_s * sr;
+    let centro = VENTANA as f32 / 2.0 / SR_ANALISIS * sr;
+    (0..a.tono.len())
+        .map(|k| {
+            if a.tono[k].is_some() {
+                return false;
+            }
+            let c = k as f32 * paso + centro;
+            let (i0, i1) = (((c - paso) as isize).max(0) as usize, ((c + paso) as usize).min(audio.len()));
+            if i1 <= i0 + 8 {
+                return false;
+            }
+            let mono: Vec<f32> = audio[i0..i1].iter().map(|f| f[0] + f[1]).collect();
+            let cruces = mono.windows(2).filter(|w| (w[0] >= 0.0) != (w[1] >= 0.0)).count();
+            let rms = (mono.iter().map(|x| x * x).sum::<f32>() / mono.len() as f32).sqrt();
+            cruces as f32 / ((i1 - i0) as f32 / sr) > 3000.0 && rms > 0.004
+        })
+        .collect()
 }
 
 /// Aplica las correcciones: devuelve el audio con la voz afinada (mismo largo). `sr` es la
 /// frecuencia del audio.
-pub fn aplicar(audio: &[[f32; 2]], sr: f32, a: &Analisis, notas: &[NotaVoz]) -> Vec<[f32; 2]> {
+///
+/// Solo se vuelve a sintetizar lo que cambia de tono: el resto es el audio original tal cual (con
+/// un fundido de 10 ms entre uno y otro), así las partes sin tocar no ganan ningún ruido.
+pub fn aplicar(audio: &[[f32; 2]], sr: f32, a: &Analisis, notas: &[NotaVoz], ajustes: &Ajustes) -> Vec<[f32; 2]> {
     let destino = curva_destino(a, notas);
+    let n = audio.len();
+    if n == 0 {
+        return Vec::new();
+    }
     // Razón de tono (nuevo / original) en cada muestra, desde la curva del análisis.
     let paso_muestras = a.paso_s * sr;
     // El análisis está centrado en la mitad de su ventana.
     let centro = VENTANA as f32 / 2.0 / SR_ANALISIS * sr;
-    let razon_en = |pos: f32| -> Option<(f32, f32)> {
+    let cuadro = |pos: f32| -> Option<usize> {
         let k = ((pos - centro) / paso_muestras).round();
-        if k < 0.0 {
-            return None;
-        }
-        let k = k as usize;
+        (k >= 0.0).then_some(k as usize)
+    };
+    let razon_en = |pos: f32| -> Option<(f32, f32)> {
+        let k = cuadro(pos)?;
         let (t, d) = (*a.tono.get(k)?, *destino.get(k)?);
         let (t, d) = (t?, d?);
         Some((midi_a_hz(t), 2f32.powf((d - t) / 12.0)))
     };
+    // Dónde cambia el tono (más de media centésima), ensanchado 10 ms a cada lado.
+    let cambia: Vec<bool> = a.tono.iter().zip(&destino).map(|(t, d)| matches!((t, d), (Some(t), Some(d)) if (d - t).abs() > 0.005)).collect();
+    let mut salida = audio.to_vec();
+    if cambia.iter().any(|c| *c) {
+        let sintesis = psola(audio, sr, &razon_en);
+        // Mezcla: 1 donde cambia el tono, 0 donde no (rampas de 10 ms).
+        let rampa = 0.010 * sr;
+        let mut m = vec![0.0f32; n];
+        for (i, v) in m.iter_mut().enumerate() {
+            if cuadro(i as f32).and_then(|k| cambia.get(k)).copied().unwrap_or(false) {
+                *v = 1.0;
+            }
+        }
+        let paso = 1.0 / rampa;
+        for i in 1..n {
+            m[i] = m[i].max(m[i - 1] - paso);
+        }
+        for i in (0..n - 1).rev() {
+            m[i] = m[i].max(m[i + 1] - paso);
+        }
+        for ((s, p), &w) in salida.iter_mut().zip(&sintesis).zip(&m) {
+            if w > 0.0 {
+                s[0] = s[0] * (1.0 - w) + p[0] * w;
+                s[1] = s[1] * (1.0 - w) + p[1] * w;
+            }
+        }
+    }
+    // Volumen: el de cada nota y el de las sibilancias, con bordes suaves (10 ms).
+    let sib = if ajustes.sibilancias.abs() > 0.01 { sibilantes(audio, sr, a) } else { vec![] };
+    if notas.iter().any(|x| x.ganancia.abs() > 0.01) || !sib.is_empty() {
+        let mut g_db = vec![0.0f32; a.tono.len()];
+        for x in notas {
+            for g in g_db.iter_mut().take(x.fin.min(a.tono.len())).skip(x.inicio) {
+                *g += x.ganancia;
+            }
+        }
+        for (g, &s) in g_db.iter_mut().zip(&sib) {
+            if s {
+                *g += ajustes.sibilancias;
+            }
+        }
+        let objetivo = |i: usize| cuadro(i as f32).and_then(|k| g_db.get(k)).copied().unwrap_or(0.0);
+        let coef = 1.0 - (-1.0 / (0.004 * sr)).exp();
+        let mut g = objetivo(0);
+        for (i, s) in salida.iter_mut().enumerate() {
+            g += (objetivo(i) - g) * coef;
+            let l = 10f32.powf(g / 20.0);
+            s[0] *= l;
+            s[1] *= l;
+        }
+    }
+    salida
+}
+
+/// TD-PSOLA: marca los períodos del audio (en los picos positivos de la onda, siempre con la misma
+/// polaridad) y los vuelve a sumar separados por el período nuevo. La ventana dura dos veces el
+/// período más largo (el original o el nuevo), así al bajar el tono no quedan huecos entre granos.
+fn psola(audio: &[[f32; 2]], sr: f32, razon_en: &dyn Fn(f32) -> Option<(f32, f32)>) -> Vec<[f32; 2]> {
     let n = audio.len();
     let mut salida = vec![[0.0f32; 2]; n];
     let mut pesos = vec![0.0f32; n];
     let mono: Vec<f32> = audio.iter().map(|f| f[0] + f[1]).collect();
-    // Marcas de análisis: en las partes con voz, un período tras otro, cada una en el pico más
-    // cercano a donde cae (así los granos quedan alineados a los pulsos de la voz).
     let mut marcas: Vec<(usize, f32, f32)> = Vec::new(); // (posición, período, razón)
     let mut pos = 0.0f32;
     while (pos as usize) < n {
         match razon_en(pos) {
             Some((f0, r)) => {
                 let periodo = sr / f0;
-                let (a0, b0) = ((pos - periodo * 0.25).max(0.0) as usize, ((pos + periodo * 0.25) as usize).min(n - 1));
-                let pico = (a0..=b0).max_by(|&i, &j| mono[i].abs().total_cmp(&mono[j].abs())).unwrap_or(pos as usize);
+                let (a0, b0) = ((pos - periodo * 0.3).max(0.0) as usize, ((pos + periodo * 0.3) as usize).min(n - 1));
+                let pico = (a0..=b0).max_by(|&i, &j| mono[i].total_cmp(&mono[j])).unwrap_or(pos as usize);
                 marcas.push((pico, periodo, r));
-                pos = pico as f32 + periodo;
+                pos = (pico as f32 + periodo).max(pos + 1.0);
             }
             None => {
                 // Sin voz: grano fijo de 5 ms sin cambio de tono.
@@ -330,8 +477,6 @@ pub fn aplicar(audio: &[[f32; 2]], sr: f32, a: &Analisis, notas: &[NotaVoz]) -> 
     if marcas.is_empty() {
         return audio.to_vec();
     }
-    // Síntesis: la próxima marca de salida cae un período nuevo (período / razón) después; se toma
-    // el grano de la marca de análisis más cercana a esa posición.
     let mut t_salida = marcas[0].0 as f32;
     let mut j = 0usize;
     while (t_salida as usize) < n {
@@ -340,7 +485,8 @@ pub fn aplicar(audio: &[[f32; 2]], sr: f32, a: &Analisis, notas: &[NotaVoz]) -> 
         }
         let k = if j + 1 < marcas.len() && (marcas[j + 1].0 as f32 - t_salida) < (t_salida - marcas[j].0 as f32) { j + 1 } else { j };
         let (centro_a, periodo, razon) = marcas[k];
-        let mitad = periodo.ceil() as isize;
+        let nuevo = (periodo / razon).max(16.0);
+        let mitad = periodo.max(nuevo).ceil() as isize;
         let ts = t_salida.round() as isize;
         for o in -mitad..=mitad {
             let (src, dst) = (centro_a as isize + o, ts + o);
@@ -354,14 +500,14 @@ pub fn aplicar(audio: &[[f32; 2]], sr: f32, a: &Analisis, notas: &[NotaVoz]) -> 
             d[1] += s[1] * w;
             pesos[dst as usize] += w;
         }
-        t_salida += (periodo / razon).max(16.0);
+        t_salida += nuevo;
     }
-    // Normalización por la suma de las ventanas (sin huecos ni subidas de volumen).
+    // Normalización por la suma de las ventanas (sin huecos ni subidas de volumen). Donde casi no
+    // hay granos no se divide por un número chico (eso subía el ruido).
     for (s, p) in salida.iter_mut().zip(&pesos) {
-        if *p > 1e-3 {
-            s[0] /= p;
-            s[1] /= p;
-        }
+        let p = p.max(0.5);
+        s[0] /= p;
+        s[1] /= p;
     }
     salida
 }
@@ -436,11 +582,21 @@ mod pruebas {
         let mut n = notas(&a);
         assert_eq!(n.len(), 1);
         n[0].mover = 2.0;
-        let salida = aplicar(&audio, sr, &a, &n);
+        let salida = aplicar(&audio, sr, &a, &n, &Ajustes::default());
         assert_eq!(salida.len(), audio.len());
         let m = mediana(&analizar(&salida, sr), 0.3, 0.7);
         eprintln!("mover +2: esperado {:.3}, quedó {m:.3} ({:+.1} centésimas)", hz_a_midi(220.0) + 2.0, (m - hz_a_midi(220.0) - 2.0) * 100.0);
         assert!((m - (hz_a_midi(220.0) + 2.0)).abs() < 0.1, "quedó en {m:.2}");
+    }
+
+    /// Sin correcciones el audio sale idéntico (las partes sin tocar no se resintetizan).
+    #[test]
+    fn sin_cambios_queda_igual() {
+        let sr = 48_000.0;
+        let audio = voz(|t| 220.0 * (1.0 + 0.01 * (t * 30.0).sin()), 0.8, sr);
+        let a = analizar(&audio, sr);
+        let n = notas(&a);
+        assert_eq!(aplicar(&audio, sr, &a, &n, &Ajustes::default()), audio);
     }
 
     #[test]
@@ -454,7 +610,8 @@ mod pruebas {
         assert_eq!(n.len(), 1, "{n:?}");
         al_semitono(&mut n, 1.0);
         n[0].enderezar = 1.0;
-        let b = analizar(&aplicar(&audio, sr, &a, &n), sr);
+        n[0].vibrato = 0.0;
+        let b = analizar(&aplicar(&audio, sr, &a, &n, &Ajustes::default()), sr);
         let tramo: Vec<f32> = b.tono[(0.3 / b.paso_s) as usize..(0.9 / b.paso_s) as usize].iter().flatten().copied().collect();
         let max_desvio = tramo.iter().map(|t| (t - 57.0).abs()).fold(0.0f32, f32::max);
         eprintln!("enderezar: vibrato ±40 centésimas y +30 de desafinación → desvío máximo {:.1} centésimas", max_desvio * 100.0);

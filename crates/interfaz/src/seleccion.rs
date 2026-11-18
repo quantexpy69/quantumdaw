@@ -1,5 +1,5 @@
-//! Varias regiones elegidas a la vez: Ctrl+clic suma o quita una, Mayús+clic elige toda la fila
-//! (todas las regiones de la pista) y arrastrar en un lugar vacío dibuja un recuadro que elige lo
+//! Varias regiones elegidas a la vez: Ctrl+clic suma o quita una, Mayús+clic elige el rango desde
+//! la región elegida hasta la que se toca (en el tiempo y en las pistas de por medio) y arrastrar en un lugar vacío dibuja un recuadro que elige lo
 //! que toca. Las elegidas se mueven, borran, duplican, copian y pegan juntas.
 //!
 //! `seleccion` es la principal (la que abre el piano roll o el editor de afinación) y `marcadas`
@@ -32,8 +32,9 @@ impl Estado {
         }
     }
 
-    /// Clic en una región: `modo` 0 normal, 1 Ctrl (sumar o quitar), 2 Mayús (toda la fila),
-    /// 3 Ctrl+Mayús (sumar la fila).
+    /// Clic en una región: `modo` 0 normal, 1 Ctrl (sumar o quitar), 2 Mayús (rango desde la
+    /// elegida: de su inicio al final de la tocada, en esas pistas y las de por medio), 3 Ctrl+Mayús
+    /// (sumar el rango).
     pub fn presionar_region(&mut self, p: usize, r: usize, modo: i32) {
         let mut v = self.elegidas();
         match modo {
@@ -48,12 +49,25 @@ impl Estado {
                 }
             }
             2 | 3 => {
-                let n = self.pistas.get(p).map_or(0, |x| x.clips.len());
+                // El punto de partida es la región elegida (se queda como principal para poder
+                // seguir agrandando o achicando el rango desde ahí).
+                let Some((pa, ra)) = self.seleccion.filter(|&(i, j)| self.pistas.get(i).is_some_and(|x| j < x.clips.len())) else {
+                    self.fijar_elegidas(Some((p, r)), vec![(p, r)]);
+                    return;
+                };
+                let (a, b) = (&self.pistas[pa].clips[ra], &self.pistas[p].clips[r]);
+                let (t0, t1) = (a.start.min(b.start), a.end().max(b.end()));
                 if modo == 2 {
                     v.clear();
                 }
-                v.extend((0..n).map(|j| (p, j)));
-                self.fijar_elegidas(Some((p, r)), v);
+                for i in pa.min(p)..=pa.max(p) {
+                    for (j, c) in self.pistas[i].clips.iter().enumerate() {
+                        if c.start < t1 && c.end() > t0 && !v.contains(&(i, j)) {
+                            v.push((i, j));
+                        }
+                    }
+                }
+                self.fijar_elegidas(Some((pa, ra)), v);
             }
             // Clic en una de varias elegidas: siguen todas (para arrastrarlas juntas).
             _ if v.len() > 1 && v.contains(&(p, r)) => {

@@ -223,6 +223,14 @@ export component Ventana inherits Window {
     callback afinacion-cambiar-enderezar(float);
     callback afinacion-restablecer();
     callback afinacion-zoom(float);
+    in property <float> afinacion-vibrato: 1;
+    in property <float> afinacion-transicion;
+    in property <float> afinacion-ganancia;
+    in property <float> afinacion-sibilancias;
+    in property <string> afinacion-sibilantes;
+    in property <float> afinacion-cursor: -1;
+    callback afinacion-ajuste(string, float);
+    callback afinacion-escuchar(int);
     in property <[color]> colores;
     in property <string> detalle;
     // Canción abierta (título para la ventana) y pantalla de bienvenida.
@@ -1182,6 +1190,14 @@ export component Ventana inherits Window {
                                 cambiar-enderezar(v) => { afinacion-cambiar-enderezar(v); }
                                 restablecer => { afinacion-restablecer(); teclas.focus(); }
                                 zoom(px) => { afinacion-zoom(px); }
+                                vibrato: afinacion-vibrato;
+                                transicion: afinacion-transicion;
+                                ganancia: afinacion-ganancia;
+                                sibilancias: afinacion-sibilancias;
+                                sibilantes: afinacion-sibilantes;
+                                cursor: afinacion-cursor;
+                                ajuste(q, v) => { afinacion-ajuste(q, v); }
+                                escuchar(k) => { afinacion-escuchar(k); }
                             }
                             if pestana-panel == 3: Partitura {
                                 vertical-stretch: 1;

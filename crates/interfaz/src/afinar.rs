@@ -5,7 +5,7 @@
 use crate::{Estado, NotaAfinacion, TipoPista, Ventana};
 use engine::{
     AudioBuf, Clip, Source,
-    afinacion::{self, Analisis, NotaVoz},
+    afinacion::{self, Ajustes, Analisis, NotaVoz},
 };
 use slint::{ModelRc, SharedString, VecModel};
 use std::sync::Arc;
@@ -34,7 +34,16 @@ pub struct Sesion {
     pub notas: Vec<NotaVoz>,
     elegidas: Vec<bool>,
     pub px_seg: f32,
+    /// Valores que muestran los deslizadores (los de la primera nota elegida, o de todas).
     pub enderezar: f32,
+    pub vibrato: f32,
+    pub transicion: f32,
+    pub ganancia: f32,
+    /// Ajustes de toda la región (sibilancias) y dónde hay sibilancias.
+    pub ajustes: Ajustes,
+    sibilantes: Vec<bool>,
+    /// Lo que se está escuchando desde el editor: desde qué segundo de la región.
+    escucha_desde: f32,
 }
 
 impl Sesion {
@@ -79,8 +88,9 @@ impl Estado {
             return Err("No se encontraron notas cantadas en esta región (¿es una voz o un instrumento solista?)".into());
         }
         let n = notas.len();
+        let sibilantes = afinacion::sibilantes(&tramo, sr, &analisis);
         let nombre = std::path::Path::new(&buf.file).file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| buf.file.clone());
-        self.afinacion = Some(Sesion { pista: i, inicio: c.start, original: tramo, nombre, actual: None, buf_original: buf, offset_original: c.offset, analisis, elegidas: vec![false; n], notas, px_seg: 120.0, enderezar: 0.0 });
+        self.afinacion = Some(Sesion { pista: i, inicio: c.start, original: tramo, nombre, actual: None, buf_original: buf, offset_original: c.offset, analisis, elegidas: vec![false; n], notas, px_seg: 120.0, enderezar: 0.0, vibrato: 1.0, transicion: 0.0, ganancia: 0.0, ajustes: Ajustes::default(), sibilantes, escucha_desde: 0.0 });
         Ok(format!("{n} notas encontradas en {:.1} s: arrástralas para corregirlas", t0.elapsed().as_secs_f32()))
     }
 
@@ -89,11 +99,11 @@ impl Estado {
         let sr = self.sr();
         let Some((i, j)) = self.region_afinada() else { return };
         let Some(s) = self.afinacion.as_mut() else { return };
-        let sin_cambios = s.notas.iter().all(|n| n.mover.abs() < 1e-4 && n.enderezar < 1e-4);
+        let sin_cambios = s.notas.iter().all(|n| !n.corregida()) && s.ajustes.sibilancias.abs() < 0.01;
         let nuevo = if sin_cambios {
             None
         } else {
-            let audio = afinacion::aplicar(&s.original, sr, &s.analisis, &s.notas);
+            let audio = afinacion::aplicar(&s.original, sr, &s.analisis, &s.notas, &s.ajustes);
             Some(AudioBuf::new(format!("{} afinada", s.nombre), audio))
         };
         let c = &mut self.pistas[i].clips[j];
@@ -153,8 +163,31 @@ impl Estado {
                 original: n.centro,
                 nombre: nombre_nota(n.destino()).into(),
                 elegida: e,
+                transicion: n.transicion,
+                ganancia: n.ganancia,
+                corregida: n.corregida(),
             })
             .collect();
+        // Zonas de sibilancias (rayas en la rejilla), en píxeles del contenido.
+        let alto_todo = (alta - baja + 1) as f32 * alto;
+        let mut sib = String::new();
+        let mut k = 0;
+        while k < s.sibilantes.len() {
+            if s.sibilantes[k] {
+                let ini = k;
+                while k < s.sibilantes.len() && s.sibilantes[k] {
+                    k += 1;
+                }
+                let (x0, x1) = ((ini as f32 * a.paso_s + 0.032) * s.px_seg, (k as f32 * a.paso_s + 0.032) * s.px_seg);
+                sib += &format!("M {x0:.1} 0 L {x1:.1} 0 L {x1:.1} {alto_todo:.1} L {x0:.1} {alto_todo:.1} Z ");
+            }
+            k += 1;
+        }
+        w.set_afinacion_sibilantes(sib.into());
+        w.set_afinacion_vibrato(s.vibrato);
+        w.set_afinacion_transicion(s.transicion);
+        w.set_afinacion_ganancia(s.ganancia);
+        w.set_afinacion_sibilancias(s.ajustes.sibilancias);
         w.set_afinacion_notas(ModelRc::new(VecModel::from(notas)));
         w.set_afinacion_curva_original(curva(&a.tono).into());
         w.set_afinacion_curva_nueva(curva(&destino).into());
@@ -164,7 +197,7 @@ impl Estado {
         w.set_afinacion_px(s.px_seg);
         w.set_afinacion_enderezar(s.enderezar);
         w.set_afinacion_activa(true);
-        let corregidas = s.notas.iter().filter(|n| n.mover.abs() > 1e-3 || n.enderezar > 1e-3).count();
+        let corregidas = s.notas.iter().filter(|n| n.corregida()).count();
         w.set_afinacion_estado(SharedString::from(format!("«{}» · {} notas · {corregidas} corregidas", s.nombre, s.notas.len())));
     }
 
@@ -197,9 +230,10 @@ impl Estado {
         if let Some(e) = usize::try_from(k).ok().and_then(|k| s.elegidas.get_mut(k)) {
             *e = if sumar { !*e } else { true };
         }
-        // El deslizador muestra cuánto están enderezadas las elegidas.
+        // Los deslizadores muestran los valores de las elegidas.
         if let Some(&k) = s.destino().first() {
-            s.enderezar = s.notas[k].enderezar;
+            let n = &s.notas[k];
+            (s.enderezar, s.vibrato, s.transicion, s.ganancia) = (n.enderezar, n.vibrato, n.transicion, n.ganancia);
         }
     }
 
@@ -242,9 +276,94 @@ impl Estado {
     pub fn afinacion_restablecer(&mut self) {
         if let Some(s) = self.afinacion.as_mut() {
             for n in &mut s.notas {
-                (n.mover, n.enderezar) = (0.0, 0.0);
+                *n = NotaVoz::nueva(n.inicio, n.fin, n.centro);
             }
-            s.enderezar = 0.0;
+            (s.enderezar, s.vibrato, s.transicion, s.ganancia) = (0.0, 1.0, 0.0, 0.0);
+            s.ajustes = Ajustes::default();
         }
+    }
+
+    /// Deslizadores del editor: «deriva» (0..1), «vibrato» (0..2), «transicion» (0..1) y
+    /// «ganancia» (dB) van a las notas elegidas (o a todas); «sibilancias» (dB), a toda la región.
+    pub fn afinacion_ajuste(&mut self, que: &str, v: f32) {
+        let Some(s) = self.afinacion.as_mut() else { return };
+        let destino = s.destino();
+        match que {
+            "sibilancias" => s.ajustes.sibilancias = v.clamp(-30.0, 12.0),
+            "deriva" => {
+                s.enderezar = v.clamp(0.0, 1.0);
+                destino.iter().for_each(|&k| s.notas[k].enderezar = s.enderezar);
+            }
+            "vibrato" => {
+                s.vibrato = v.clamp(0.0, 2.0);
+                destino.iter().for_each(|&k| s.notas[k].vibrato = s.vibrato);
+            }
+            "transicion" => {
+                s.transicion = v.clamp(0.0, 1.0);
+                destino.iter().for_each(|&k| s.notas[k].transicion = s.transicion);
+            }
+            "ganancia" => {
+                s.ganancia = v.clamp(-24.0, 12.0);
+                destino.iter().for_each(|&k| s.notas[k].ganancia = s.ganancia);
+            }
+            _ => {}
+        }
+    }
+
+    /// Escucha desde el editor, sola (sin el resto de la canción): la nota `k` como suena ahora, o
+    /// toda la región con `k` = -1; -2 la para.
+    pub fn afinacion_escuchar(&mut self, k: i32) {
+        let sr = self.sr();
+        let motor = self.motor.clone();
+        let Some(s) = self.afinacion.as_mut() else { return };
+        if k == -2 {
+            motor.preview.store(None);
+            return;
+        }
+        let audio: &[[f32; 2]] = s.actual.as_ref().map_or(&s.original[..], |b| &b.frames[..]);
+        let (desde, hasta) = match usize::try_from(k).ok().and_then(|k| s.notas.get(k)) {
+            Some(n) => ((n.inicio as f32 * s.analisis.paso_s + 0.032 - 0.04).max(0.0), n.fin as f32 * s.analisis.paso_s + 0.032 + 0.06),
+            None => (0.0, audio.len() as f32 / sr),
+        };
+        let (a, b) = (((desde * sr) as usize).min(audio.len()), ((hasta * sr) as usize).min(audio.len()));
+        if b <= a {
+            return;
+        }
+        let mut v = audio[a..b].to_vec();
+        // Fundidos cortos para que no haga clic al empezar y al terminar.
+        let f = ((0.006 * sr) as usize).min(v.len() / 2);
+        let n = v.len();
+        for i in 0..f {
+            let g = i as f32 / f as f32;
+            for c in 0..2 {
+                v[i][c] *= g;
+                v[n - 1 - i][c] *= g;
+            }
+        }
+        s.escucha_desde = desde;
+        motor.preview_loop.store(false, std::sync::atomic::Ordering::Relaxed);
+        motor.preview_pos.store(0, std::sync::atomic::Ordering::Relaxed);
+        motor.preview.store(Some(Arc::new(v)));
+    }
+
+    /// Dónde va el cursor del editor (segundos de la región): lo que se escucha desde el editor o,
+    /// si suena la canción, la reproducción. -1 = en ninguna parte.
+    pub fn afinacion_cursor(&self) -> f32 {
+        use std::sync::atomic::Ordering::Relaxed;
+        let Some(s) = &self.afinacion else { return -1.0 };
+        let sr = self.sr();
+        if let Some(p) = self.motor.preview.load().as_ref() {
+            let k = self.motor.preview_pos.load(Relaxed) as usize;
+            if k < p.len() && !self.motor.preview_loop.load(Relaxed) {
+                return s.escucha_desde + k as f32 / sr;
+            }
+        }
+        if self.motor.playing.load(Relaxed) {
+            let t = (self.motor.pos.load(Relaxed) as f32 - s.inicio as f32) / sr;
+            if t >= 0.0 && t <= s.original.len() as f32 / sr {
+                return t;
+            }
+        }
+        -1.0
     }
 }

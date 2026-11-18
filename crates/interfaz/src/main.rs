@@ -2190,6 +2190,19 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
                 false,
             )
         });
+        // Deslizadores: mientras se arrastran solo cambian los valores; al soltar se sintetiza.
+        let h = hacer.clone();
+        ventana.on_afinacion_ajuste(move |que, v| {
+            h(
+                &|e| {
+                    e.gesto();
+                    e.afinacion_ajuste(&que, v)
+                },
+                false,
+            )
+        });
+        let h = hacer.clone();
+        ventana.on_afinacion_escuchar(move |k| h(&|e| e.afinacion_escuchar(k), false));
         let h = hacer.clone();
         ventana.on_afinacion_restablecer(move || {
             h(
@@ -4682,6 +4695,11 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
             }
             w.set_sonando(motor.playing.load(Relaxed));
             w.set_alto_total(e.alto_total);
+            // Cursor del editor de afinación.
+            let c = e.afinacion_cursor();
+            if (w.get_afinacion_cursor() - c).abs() > 1e-4 {
+                w.set_afinacion_cursor(c);
+            }
             // Pistas globales (acordes, tempo y compases) cuando cambian.
             let clave = (e.globales_version, bpm().to_bits(), METRICA.load(Relaxed), (e.total() / 10.0) as u32);
             if clave != globales_vistas {
