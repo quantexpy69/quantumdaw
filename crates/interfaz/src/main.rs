@@ -4969,6 +4969,7 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
                 e.aplicar_tempo();
                 e.refrescar_globales(&w);
                 w.set_compas(compas_s());
+                w.set_tiempos_compas(metrica().0 as i32);
             }
             // Barra de estado: formato y carga.
             let bloque = motor.bloque.load(Relaxed);

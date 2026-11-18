@@ -37,6 +37,7 @@ component Cabecera inherits Rectangle {
     in property <int> auto-param;
     callback auto-alternar();
     callback auto-param-cambio();
+    callback volumen(float);
     property <bool> apagada: canal.mute || !canal.audible;
     property <color> tono: apagada ? Callado.tono : canal.color;
     property <int> modo;
@@ -98,32 +99,50 @@ component Cabecera inherits Rectangle {
         border-width: 1px;
         border-color: Tema.seleccion-borde;
     }
+    // Medidor vertical en el borde derecho (nivel con su color; rojo si saturó).
+    Rectangle {
+        x: parent.width - 9px;
+        y: 6px;
+        width: 4px;
+        height: parent.height - 12px;
+        border-radius: 2px;
+        background: #00000070;
+        Rectangle {
+            y: parent.height * (1 - Math.clamp(medida.nivel, 0, 1));
+            height: parent.height * Math.clamp(medida.nivel, 0, 1);
+            border-radius: 2px;
+            background: medida.saturado ? Tema.medidor-rojo : (medida.nivel > 0.85 ? Tema.medidor-ambar : Tema.medidor);
+            opacity: apagada ? 0.4 : 1;
+        }
+    }
     VerticalLayout {
-        padding-left: 14px;
-        padding-right: 10px;
-        padding-top: 9px;
-        padding-bottom: 9px;
-        spacing: 8px;
+        padding-left: 12px;
+        padding-right: 16px;
+        padding-top: 6px;
+        padding-bottom: 6px;
+        spacing: 5px;
+        // Número, nombre, mute y solo.
         HorizontalLayout {
+            height: 20px;
             spacing: 6px;
+            Rectangle {
+                width: 22px;
+                height: 18px;
+                y: 1px;
+                border-radius: 4px;
+                background: tono.with-alpha(elegida ? 0.55 : 0.28);
+                Text { text: numero; font-size: 10px; font-weight: 800; color: Tema.texto; horizontal-alignment: center; vertical-alignment: center; }
+            }
             Image {
-                width: 14px;
-                height: 14px;
+                width: 13px;
+                height: 13px;
                 y: 3px;
                 source: canal.tipo == 1 ? Iconos.instrumento : (canal.tipo == 2 ? Iconos.video : Iconos.onda);
                 colorize: apagada ? Tema.apagado : Tema.tenue;
             }
             Text {
-                text: numero;
-                width: 16px;
-                font-size: Tema.texto-chico;
-                font-weight: 700;
-                color: Tema.apagado;
-                vertical-alignment: center;
-            }
-            Text {
                 text: canal.nombre;
-                font-size: Tema.texto-titulo;
+                font-size: 13px;
                 font-weight: 700;
                 color: apagada ? Tema.tenue : Tema.texto;
                 vertical-alignment: center;
@@ -132,30 +151,40 @@ component Cabecera inherits Rectangle {
             }
             BotonEstado { texto: "M"; activo: canal.mute; color-activo: Tema.mute; color-activo-2: Tema.mute-2; clic => { boton("mute"); } }
             BotonEstado { texto: "S"; activo: canal.solo; color-activo: Tema.solo; color-activo-2: Tema.solo-2; clic => { boton("solo"); } }
+        }
+        // Grabar, monitoreo, automatización y la entrada.
+        HorizontalLayout {
+            height: 20px;
+            spacing: 6px;
+            BotonEstado { texto: "●"; activo: canal.grabar; color-activo: Tema.grabar; color-activo-2: Tema.grabar-2; clic => { boton("grabar"); } }
             BotonEstado { texto: "I"; activo: canal.monitor; color-activo: Tema.play; color-activo-2: Tema.play-2; clic => { boton("monitor"); } }
             BotonEstado { texto: "A"; activo: auto-visible; color-activo: #b07cff; color-activo-2: #9563f0; clic => { auto-alternar(); } }
-            BotonEstado { texto: "●"; activo: canal.grabar; color-activo: Tema.grabar; color-activo-2: Tema.grabar-2; clic => { boton("grabar"); } }
-        }
-        // Entrada (de la interfaz o el teclado MIDI), volumen con el nivel encima y el valor en dB.
-        HorizontalLayout {
-            spacing: 8px;
-            if canal.entrada != "": Rectangle {
-                width: 96px;
-                height: 18px;
-                y: -5px;
+            if auto-visible: Rectangle {
+                width: 36px;
+                height: 20px;
+                border-radius: Tema.r-chico;
+                background: zona-param.has-hover ? #b07cff55 : #b07cff33;
+                border-width: 1px;
+                border-color: #b07cff;
+                Text { text: auto-param == 0 ? "Vol" : "Pan"; font-size: 9.5px; font-weight: 700; color: Tema.texto; }
+                zona-param := TouchArea { mouse-cursor: pointer; clicked => { auto-param-cambio(); } }
+            }
+            Rectangle {
+                horizontal-stretch: 1;
+                height: 20px;
                 border-radius: Tema.r-chico;
                 background: zona-entrada.has-hover ? Tema.superficie-elevada : Tema.hondo;
                 border-width: 1px;
                 border-color: zona-entrada.has-hover ? Tema.seleccion-borde : Tema.separador;
+                visible: canal.entrada != "";
                 HorizontalLayout {
-                    padding-left: 5px;
-                    padding-right: 5px;
-                    spacing: 4px;
-                    // Flecha de entrada.
+                    padding-left: 6px;
+                    padding-right: 6px;
+                    spacing: 5px;
                     Path {
                         width: 9px;
                         height: 9px;
-                        y: 4px;
+                        y: 5px;
                         viewbox-width: 9;
                         viewbox-height: 9;
                         stroke: Tema.tenue;
@@ -169,42 +198,46 @@ component Cabecera inherits Rectangle {
                     clicked => { accion("elegir-entrada"); }
                 }
             }
+        }
+        // Volumen: se arrastra (doble clic: 0 dB) y muestra el valor.
+        if root.height >= 70px: HorizontalLayout {
+            height: 14px;
+            spacing: 6px;
             Rectangle {
                 horizontal-stretch: 1;
-                height: 8px;
-                y: 4px;
-                border-radius: 1px;
-                background: Tema.hondo;
-                border-width: 1px;
-                border-color: Tema.separador;
-                clip: true;
+                property <float> al-tocar;
                 Rectangle {
-                    x: 0;
-                    width: parent.width * canal.fader;
-                    background: tono.with-alpha(0.28);
+                    y: 5px;
+                    height: 4px;
+                    border-radius: 2px;
+                    background: Tema.hondo;
+                    Rectangle { x: 0; width: parent.width * canal.fader; border-radius: 2px; background: tono.with-alpha(apagada ? 0.3 : 0.75); }
                 }
                 Rectangle {
-                    x: 0;
-                    width: parent.width * medida.nivel;
-                    background: Tema.medidor;
-                    opacity: apagada ? 0.4 : 1;
+                    x: (parent.width - 10px) * canal.fader;
+                    width: 10px;
+                    height: 14px;
+                    border-radius: 3px;
+                    background: zona-vol.pressed || zona-vol.has-hover ? #e8eaee : #c9ccd2;
+                    border-width: 1px;
+                    border-color: #00000080;
                 }
-            }
-            if auto-visible: Rectangle {
-                width: 42px;
-                height: 16px;
-                y: 0px;
-                border-radius: Tema.r-chico;
-                background: zona-param.has-hover ? #b07cff55 : #b07cff33;
-                border-width: 1px;
-                border-color: #b07cff;
-                Text { text: auto-param == 0 ? "Vol" : "Pan"; font-size: 9.5px; font-weight: 700; color: Tema.texto; }
-                zona-param := TouchArea { mouse-cursor: pointer; clicked => { auto-param-cambio(); } }
+                zona-vol := TouchArea {
+                    mouse-cursor: ew-resize;
+                    pointer-event(e) => { if e.kind == PointerEventKind.down { al-tocar = canal.fader; } }
+                    moved => { if self.pressed { volumen(Math.clamp(al-tocar + (self.mouse-x - self.pressed-x) / self.width, 0, 1)); } }
+                    double-clicked => { volumen(Escala.pos-de-db(0)); }
+                    scroll-event(e) => {
+                        if e.modifiers.control || e.modifiers.shift { return reject; }
+                        volumen(Math.clamp(canal.fader + (e.delta-y > 0 ? 0.02 : -0.02), 0, 1));
+                        return accept;
+                    }
+                }
             }
             Text {
                 text: canal.db;
-                width: 40px;
-                font-size: Tema.texto-chico;
+                width: 34px;
+                font-size: 9.5px;
                 color: apagada ? Tema.apagado : Tema.tenue;
                 horizontal-alignment: right;
                 vertical-alignment: center;
@@ -598,6 +631,11 @@ export component VistaArreglo inherits Rectangle {
     callback pedir-efecto(int);
     // Acción sobre la pista `i` (eliminar, copiar o pegar su cadena, pegar una región).
     callback accion-pista(int, string);
+    // Volumen de la pista desde su cabecera y acciones generales (agregar pistas, alto).
+    callback fader(int, float);
+    callback accion(string);
+    // Tiempos por compás (para las marcas de la regla).
+    in property <int> tiempos: 4;
     // Región MIDI nueva en la pista `i` desde el tiempo `t` (segundos), y abrir una región en su editor.
     callback region-midi-nueva(int, float);
     callback region-abrir(int, int);
@@ -646,9 +684,19 @@ export component VistaArreglo inherits Rectangle {
         Rectangle { y: parent.height - 1px; height: 1px; background: Tema.borde-suave; }
         Rectangle { x: parent.width - 1px; width: 1px; background: Tema.borde-suave; }
         HorizontalLayout {
-            padding-left: 12px;
+            padding-left: 8px;
             padding-right: 8px;
+            padding-top: 4px;
+            padding-bottom: 4px;
             spacing: 4px;
+            // Agregar pistas (abre el cuadro de cantidad y tipo).
+            Rectangle {
+                width: 24px;
+                border-radius: Tema.r-chico;
+                background: zona-mas.has-hover ? Tema.acento : Tema.superficie-acento;
+                Text { text: "+"; font-size: 16px; font-weight: 700; color: white; horizontal-alignment: center; vertical-alignment: center; }
+                zona-mas := TouchArea { mouse-cursor: pointer; clicked => { accion("nueva-audio"); } }
+            }
             Text {
                 text: canales.length + (canales.length == 1 ? " pista" : " pistas");
                 font-size: Tema.texto-chico;
@@ -656,6 +704,16 @@ export component VistaArreglo inherits Rectangle {
                 color: Tema.tenue;
                 vertical-alignment: center;
                 horizontal-stretch: 1;
+            }
+            // Alto de las pistas elegidas (o de todas si no hay ninguna marcada).
+            for b[k] in ["−", "+"]: Rectangle {
+                width: 22px;
+                border-radius: Tema.r-chico;
+                background: zona-alto.has-hover ? Tema.superficie-elevada : Tema.hondo;
+                border-width: 1px;
+                border-color: Tema.separador;
+                Text { text: b; font-size: 13px; font-weight: 700; color: Tema.texto; horizontal-alignment: center; vertical-alignment: center; }
+                zona-alto := TouchArea { mouse-cursor: pointer; clicked => { accion(k == 0 ? "achicar" : "agrandar"); } }
             }
         }
     }
@@ -779,9 +837,23 @@ export component VistaArreglo inherits Rectangle {
                 width: 1px;
                 property <float> largo: b + 1 < marcas.length ? marcas[b + 1] - m : compas;
                 Rectangle {
-                    y: parent.height - 10px;
-                    height: 10px;
-                    background: Tema.borde;
+                    y: parent.height - 12px;
+                    height: 12px;
+                    background: Tema.tenue.with-alpha(0.6);
+                }
+                // Tiempos del compás (si entran).
+                if largo * zoom / tiempos >= 10: Rectangle {
+                    x: 0;
+                    y: 0;
+                    width: largo * zoom * 1px;
+                    height: parent.height;
+                    for t in tiempos - 1: Rectangle {
+                        x: (t + 1) * largo / tiempos * zoom * 1px;
+                        y: parent.height - 5px;
+                        width: 1px;
+                        height: 5px;
+                        background: Tema.borde;
+                    }
                 }
                 // Número de compás si hay lugar.
                 if largo * zoom >= 26 || Math.mod(b, 4) == 0: Text {
@@ -819,10 +891,10 @@ export component VistaArreglo inherits Rectangle {
         Rectangle { x: parent.width - 1px; width: 1px; background: Tema.borde-suave; }
         Rectangle { y: Medidas.alto-acordes - 1px; height: 1px; background: Tema.borde-suave; }
         Rectangle { y: parent.height - 1px; height: 1px; background: Tema.borde-suave; }
+        Rectangle { x: 0; y: 3px; width: 4px; height: Medidas.alto-acordes - 6px; background: #8f7bff; }
         Text { x: 12px; y: 0; height: Medidas.alto-acordes; text: "Acordes"; font-size: Tema.texto-chico; font-weight: 700; color: Tema.tenue; vertical-alignment: center; }
-        Text { x: 70px; y: 0; height: Medidas.alto-acordes; width: parent.width - 80px; text: "clic derecho: elegir · doble clic: escribir"; font-size: 9px; color: Tema.apagado; vertical-alignment: center; overflow: elide; }
+        Rectangle { x: 0; y: Medidas.alto-acordes + 3px; width: 4px; height: Medidas.alto-tempo - 6px; background: Tema.play; }
         Text { x: 12px; y: Medidas.alto-acordes; height: Medidas.alto-tempo; text: "Tempo"; font-size: Tema.texto-chico; font-weight: 700; color: Tema.tenue; vertical-alignment: center; }
-        Text { x: 70px; y: Medidas.alto-acordes; height: Medidas.alto-tempo; width: parent.width - 80px; text: "doble clic: cambiar el tempo desde ese compás"; font-size: 9px; color: Tema.apagado; vertical-alignment: center; overflow: elide; }
     }
     Rectangle {
         x: Medidas.ancho-cabecera;
@@ -1039,6 +1111,7 @@ export component VistaArreglo inherits Rectangle {
                 pedir-efecto => { root.pedir-efecto(i); }
                 borrar => { root.accion-pista(i, "borrar-pista"); }
                 accion(id) => { root.accion-pista(i, id); }
+                volumen(v) => { root.fader(i, v); }
             }
         }
     }

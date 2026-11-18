@@ -183,6 +183,7 @@ export component Ventana inherits Window {
     in property <float> cursor;
     in property <float> total;
     in property <float> compas: 2;
+    in property <int> tiempos-compas: 4;
     in property <float> loop-inicio;
     in property <float> loop-fin;
     in property <string> tiempo;
@@ -209,7 +210,7 @@ export component Ventana inherits Window {
     // Panel inferior: visible, su pestaña (0 dispositivos, 1 mixer) y su alto.
     in-out property <bool> ver-mixer: true;
     in-out property <int> pestana-panel: 0;
-    in-out property <length> alto-mixer: 420px;
+    in-out property <length> alto-mixer: 300px;
     // Herramientas del arreglo.
     in-out property <int> herramienta: 0;
     in-out property <bool> ajuste: true;
@@ -1333,6 +1334,9 @@ export component Ventana inherits Window {
                                 tomar-foco => { teclas.focus(); }
                                 region-presionar(p, r, m) => { region-presionar(p, r, m); }
                                 seleccionar-zona(a, b, c, d, s, f) => { seleccionar-zona(a, b, c, d, s, f); }
+                                fader(i, v) => { fader(i, v); }
+                                accion(id) => { accion(id); }
+                                tiempos: tiempos-compas;
                                 region-mover(p, r, t) => { region-mover(p, r, t); }
                                 region-soltar(p, r) => { region-soltar(p, r); }
                                 region-recortar(p, r, l, t) => { region-recortar(p, r, l, t); }
@@ -1366,7 +1370,7 @@ export component Ventana inherits Window {
                             width: 44px;
                             height: 3px;
                             border-radius: 1.5px;
-                            background: zona-borde.has-hover || zona-borde.pressed ? Tema.seleccion-borde : transparent;
+                            background: zona-borde.has-hover || zona-borde.pressed ? Tema.seleccion-borde : Tema.borde;
                         }
                         zona-borde := TouchArea {
                             mouse-cursor: ns-resize;
@@ -1378,10 +1382,10 @@ export component Ventana inherits Window {
                             }
                             moved => {
                                 if self.pressed {
-                                    alto-mixer = Math.clamp(al-tocar + (y-al-tocar + self.pressed-y) - (self.absolute-position.y + self.mouse-y), 240px, root.height * 0.7);
+                                    alto-mixer = Math.clamp(al-tocar + (y-al-tocar + self.pressed-y) - (self.absolute-position.y + self.mouse-y), 170px, root.height * 0.75);
                                 }
                             }
-                            double-clicked => { alto-mixer = 420px; }
+                            double-clicked => { alto-mixer = alto-mixer > 300px ? 300px : 480px; }
                         }
                     }
                     // Panel inferior: pestañas Dispositivos / Mixer.
