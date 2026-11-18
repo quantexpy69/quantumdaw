@@ -18,6 +18,7 @@ mod globales;
 mod grabacion;
 mod historial;
 mod informe;
+mod inspector;
 mod intercambio;
 mod librerias;
 mod midi;
@@ -55,6 +56,20 @@ static METRICA: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize:
 const METRICAS: [(u32, u32); 6] = [(2, 4), (3, 4), (4, 4), (5, 4), (6, 8), (12, 8)];
 
 /// Tempo en negras por minuto.
+/// Hora local «hh:mm» (para los avisos).
+fn chrono_hora() -> String {
+    let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()) as i64;
+    // Desfase de la zona horaria del sistema (TZ o /etc/localtime no se leen: se usa `date`).
+    let desfase = std::process::Command::new("date").arg("+%z").output().ok().and_then(|o| {
+        let s = String::from_utf8_lossy(&o.stdout).trim().to_string();
+        let signo = if s.starts_with('-') { -1 } else { 1 };
+        let n: i64 = s.trim_start_matches(['+', '-']).parse().ok()?;
+        Some(signo * ((n / 100) * 3600 + (n % 100) * 60))
+    });
+    let l = t + desfase.unwrap_or(0);
+    format!("{:02}:{:02}", (l / 3600).rem_euclid(24), (l / 60).rem_euclid(60))
+}
+
 fn bpm() -> f32 {
     f32::from_bits(TEMPO.load(Relaxed))
 }
@@ -406,6 +421,14 @@ struct Estado {
     acordes: Vec<globales::Acorde>,
     /// Qué se está escribiendo en el cuadro de texto (un acorde o un tempo).
     pedido: Option<Pedido>,
+    /// Cambios hechos (sube con cada paso para deshacer) y los que había al guardar o abrir: si
+    /// son distintos, hay algo sin guardar.
+    cambios: u64,
+    guardado: u64,
+    /// Se pidió guardar antes de cerrar: al terminar de guardar, QUANTUM se cierra.
+    cerrar_al_guardar: bool,
+    /// Último guardado automático.
+    autoguardado: Instant,
     /// Sube con cada cambio de acordes o tempo: el temporizador vuelve a mostrar las pistas globales.
     globales_version: u64,
     /// Banda elegida en el editor de cada QUANTUM EQ (por la dirección de su `Arc`).
@@ -1708,6 +1731,10 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
         acordes: Vec::new(),
         pedido: None,
         globales_version: 1,
+        cambios: 0,
+        guardado: 0,
+        cerrar_al_guardar: false,
+        autoguardado: Instant::now(),
         fx_previa: None,
         rec_contados: 0,
         rec_vista: vec![],
@@ -1718,6 +1745,10 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
     // Teclados y controladores MIDI: tocan las pistas de instrumento armadas o en monitoreo.
     // Teclados MIDI: cada uno con su número, para que cada pista elija cuál escucha.
     estado.borrow_mut().conectar_teclados();
+    {
+        let e = estado.borrow();
+        e.motor.multinucleo.store(e.ajustes.multinucleo.unwrap_or(true), Relaxed);
+    }
     let _midi = ();
     {
         let mut e = estado.borrow_mut();
@@ -2861,6 +2892,9 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
                         Ok(()) => {
                             w.set_titulo_cancion(e.titulo().into());
                             w.set_estado(format!("Guardada en {}", dir.display()).into());
+                            if e.cerrar_al_guardar {
+                                let _ = slint::quit_event_loop();
+                            }
                         }
                         Err(err) => w.set_estado(format!("No se pudo guardar: {err:#}").into()),
                     }
@@ -2915,8 +2949,28 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
                         });
                     }
                 }
+                // Salir: si hay cambios sin guardar, pregunta antes.
                 "salir" => {
-                    let _ = slint::quit_event_loop();
+                    if e.cambios != e.guardado && !e.pistas.is_empty() {
+                        w.set_cerrar_cancion(e.titulo().into());
+                        w.invoke_mostrar_cerrar();
+                    } else {
+                        let _ = slint::quit_event_loop();
+                    }
+                }
+                "config-audio" => {
+                    w.set_nucleos(e.motor.nucleos as i32);
+                    w.set_multinucleo(e.motor.multinucleo.load(Relaxed));
+                    w.set_autoguardado(e.ajustes.autoguardado.unwrap_or(5) as i32);
+                    w.invoke_mostrar_config_audio();
+                }
+                "alternar-multinucleo" => {
+                    let v = !e.motor.multinucleo.load(Relaxed);
+                    e.motor.multinucleo.store(v, Relaxed);
+                    e.ajustes.multinucleo = Some(v);
+                    e.ajustes.guardar();
+                    w.set_multinucleo(v);
+                    w.set_estado(if v { format!("Pistas en {} núcleos", e.motor.nucleos) } else { "Pistas en un solo núcleo".to_string() }.into());
                 }
                 "dividir" => match e.seleccion {
                     Some((p, r)) => {
@@ -3757,6 +3811,86 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
             e.reconstruir_grafo();
             e.refrescar_dispositivos();
             refrescar_efectos_canal(&e, &w);
+        });
+    }
+
+    {
+        let (estado, debil) = (estado.clone(), ventana.as_weak());
+        ventana.on_elegir_autoguardado(move |m| {
+            let mut e = estado.borrow_mut();
+            e.ajustes.autoguardado = Some(m.max(0) as u32);
+            e.ajustes.guardar();
+            e.autoguardado = Instant::now();
+            if let Some(w) = debil.upgrade() {
+                w.set_autoguardado(m);
+                w.set_estado(if m > 0 { format!("Guardado automático cada {m} minutos") } else { "Guardado automático apagado".to_string() }.into());
+            }
+        });
+    }
+    // ── Inspector ──
+    {
+        let (estado, debil) = (estado.clone(), ventana.as_weak());
+        ventana.on_region_accion(move |que, v| {
+            let mut e = estado.borrow_mut();
+            // Arrastrar un deslizador es un solo paso para deshacer; un botón, uno cada vez.
+            if matches!(que.as_str(), "ganancia" | "fundido-entrada" | "fundido-salida") {
+                e.gesto();
+            } else {
+                e.paso();
+            }
+            let aviso = e.inspector_region(&que, v);
+            if let Some(w) = debil.upgrade() {
+                e.vista_inspector(&w);
+                if let Some(t) = aviso {
+                    w.set_estado(t.into());
+                }
+            }
+        });
+    }
+    {
+        let (estado, debil) = (estado.clone(), ventana.as_weak());
+        ventana.on_pista_accion(move |que, v| {
+            let mut e = estado.borrow_mut();
+            e.gesto();
+            e.inspector_pista(&que, v);
+            if let Some(w) = debil.upgrade() {
+                e.vista_inspector(&w);
+            }
+        });
+    }
+    // ── Cerrar: guardar, no guardar o cancelar; y la ✕ de la ventana ──
+    {
+        let (estado, ejecutar) = (estado.clone(), ejecutar.clone());
+        ventana.on_cerrar_respuesta(move |k| match k {
+            0 => {
+                let id = {
+                    let mut e = estado.borrow_mut();
+                    e.cerrar_al_guardar = true;
+                    if e.dir.is_some() { "guardar" } else { "guardar-como" }
+                };
+                ejecutar(id);
+                // Si se canceló el diálogo de guardar (o falló), no se cierra.
+                estado.borrow_mut().cerrar_al_guardar = false;
+            }
+            1 => {
+                let _ = slint::quit_event_loop();
+            }
+            _ => {}
+        });
+    }
+    {
+        let (estado, debil) = (estado.clone(), ventana.as_weak());
+        ventana.window().on_close_requested(move || {
+            let e = estado.borrow();
+            if e.cambios != e.guardado && !e.pistas.is_empty()
+                && let Some(w) = debil.upgrade()
+            {
+                w.set_cerrar_cancion(e.titulo().into());
+                w.invoke_mostrar_cerrar();
+                return slint::CloseRequestResponse::KeepWindowShown;
+            }
+            let _ = slint::quit_event_loop();
+            slint::CloseRequestResponse::HideWindow
         });
     }
 
@@ -4803,6 +4937,8 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
             }
             w.set_sonando(motor.playing.load(Relaxed));
             w.set_alto_total(e.alto_total);
+            // Inspector: la región elegida y la pista.
+            e.vista_inspector(&w);
             // Cursor del editor de afinación y del espectral.
             let c = e.afinacion_cursor();
             if (w.get_afinacion_cursor() - c).abs() > 1e-4 {
@@ -4811,6 +4947,20 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
             let c = e.espectro_cursor();
             if (w.get_espectro_cursor() - c).abs() > 1e-4 {
                 w.set_espectro_cursor(c);
+            }
+            // Guardado automático: cada tantos minutos, si hay cambios y la canción ya tiene carpeta.
+            let cada = e.ajustes.autoguardado.unwrap_or(5);
+            if cada > 0 && e.autoguardado.elapsed().as_secs() >= cada as u64 * 60 {
+                e.autoguardado = Instant::now();
+                if e.cambios != e.guardado
+                    && !motor.recording.load(Relaxed)
+                    && let Some(dir) = e.dir.clone()
+                {
+                    match e.guardar(&dir) {
+                        Ok(()) => w.set_estado(format!("Guardado automático ({})", chrono_hora()).into()),
+                        Err(err) => w.set_estado(format!("No se pudo guardar automáticamente: {err:#}").into()),
+                    }
+                }
             }
             // Pistas globales (acordes, tempo y compases) cuando cambian.
             let clave = (e.globales_version, bpm().to_bits(), METRICA.load(Relaxed), (e.total() / 10.0) as u32);
@@ -4824,6 +4974,9 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
             let bloque = motor.bloque.load(Relaxed);
             let formato = if bloque > 0 { format!("{:.1} kHz · {bloque} muestras ({:.1} ms) · {}", sr as f32 / 1000.0, bloque as f32 / sr as f32 * 1000.0, motor.sistema) } else { format!("{:.1} kHz · {}", sr as f32 / 1000.0, motor.sistema) };
             w.set_formato(formato.clone().into());
+            // Latencia aproximada: un búfer de entrada y uno de salida.
+            let ms = bloque as f32 / sr as f32 * 1000.0;
+            w.set_latencia(if bloque > 0 { format!("Entrada ≈ {ms:.1} ms · Salida ≈ {ms:.1} ms · Ida y vuelta ≈ {:.1} ms", ms * 2.0) } else { "Latencia: la que elige el sistema".to_string() }.into());
             w.set_info_motor(format!("{formato} · entrada: {} canales", motor.in_channels).into());
             // Teclados MIDI enchufados o desenchufados mientras QUANTUM está abierto.
             if let Some(aviso) = e.revisar_teclados() {

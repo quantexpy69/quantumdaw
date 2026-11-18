@@ -467,8 +467,54 @@ pub struct Live<'a> {
     pub origen: &'a [u8],
 }
 
+/// Núcleos para el audio: todos los del procesador (el hilo del audio espera mientras trabajan),
+/// hasta 8.
+fn nucleos_audio() -> usize {
+    std::thread::available_parallelism().map_or(1, |n| n.get()).clamp(1, 8)
+}
+
+/// Hilos del procesamiento en paralelo, con prioridad de audio (tiempo real) si el sistema la da.
+fn crear_hilos(n: usize, sr: u32) -> Option<rayon::ThreadPool> {
+    if n < 2 {
+        return None;
+    }
+    rayon::ThreadPoolBuilder::new()
+        .num_threads(n)
+        .thread_name(|i| format!("audio-{i}"))
+        .start_handler(move |_| {
+            // Si no se puede (sin permisos), sigue con la prioridad normal.
+            if let Ok(h) = audio_thread_priority::promote_current_thread_to_real_time(512, sr) {
+                std::mem::forget(h);
+            }
+        })
+        .build()
+        .ok()
+}
+
+/// Lo que comparten todas las pistas en un bloque.
+struct Contexto<'a> {
+    pos: u64,
+    end: u64,
+    playing: bool,
+    offline: bool,
+    ich: usize,
+    sr: f32,
+    bpm_now: f32,
+    live: &'a Live<'a>,
+    secuencia: &'a Events,
+}
+
+/// Pistas como máximo para procesar en varios núcleos (más, en un solo hilo).
+const MAX_PISTAS_PARALELO: usize = 512;
+
 pub struct Engine {
     pub graph: ArcSwap<Vec<Node>>,
+    /// Hilos para procesar las pistas en varios núcleos (con prioridad de audio si el sistema lo
+    /// permite) y si se usan.
+    pool: Option<rayon::ThreadPool>,
+    pub multinucleo: AtomicBool,
+    /// Núcleos que usa el procesamiento en paralelo.
+    pub nucleos: usize,
     pub master: Params,
     /// Efectos del master (limitador, EQ…), antes del fader del master.
     pub master_fx: ArcSwap<Vec<Arc<Fx>>>,
@@ -731,6 +777,7 @@ impl Engine {
             config.buffer_size = cpal::BufferSize::Fixed(buffer);
         }
         let mut streams = vec![];
+        let nucleos = nucleos_audio();
         let in_dev = if cfg.input == "-" { None } else { device(&host, true, &cfg.input) };
         let in_cfg = in_dev.as_ref().and_then(|d| d.default_input_config().ok()).map(|c| cpal::StreamConfig { channels: c.channels(), ..config });
         let mut in_ch = in_cfg.map_or(0, |c| c.channels as usize);
@@ -759,6 +806,9 @@ impl Engine {
         }
         let engine = Arc::new(Self {
             graph: Default::default(),
+            pool: crear_hilos(nucleos, config.sample_rate),
+            multinucleo: AtomicBool::new(true),
+            nucleos,
             master: Default::default(),
             master_fx: Default::default(),
             medidor: loudness::Medidor::new(config.sample_rate),
@@ -849,103 +899,66 @@ impl Engine {
         fx_nuevos::POSICION.store(tempo::beats_at(&self.tempo.load(), sr as f64, 4, pos as f64).to_bits(), Relaxed);
         fx_nuevos::SONANDO.store(playing, Relaxed);
         let secuencia = if offline { Events::new() } else { self.eventos_secuencia(out.len() as u64) };
-        for node in graph.iter() {
-            let p = &node.params;
-            tmp.fill([0.0; 2]);
-            // Envíos recibidos de otros canales en este bloque.
-            if let Ok(mut recv) = node.recv.try_lock() {
-                for (t, r) in tmp.iter_mut().zip(recv.iter_mut()) {
-                    *t = [t[0] + r[0], t[1] + r[1]];
-                    *r = [0.0; 2];
+        let ctx = Contexto { pos, end, playing, offline, ich, sr, bpm_now, live: &live, secuencia: &secuencia };
+        // Varios núcleos: las pistas que no reciben nada de otras (ni envíos, ni sidechain, ni
+        // salidas de un sampler; tampoco los buses) se procesan a la vez, cada una en su hilo, hasta
+        // el final de sus efectos. Después se mezclan en orden, como siempre.
+        let n = graph.len();
+        let mut paralelo = [false; MAX_PISTAS_PARALELO];
+        let especial = offline && (self.prefx.load(Relaxed) || self.prefader.load(Relaxed));
+        if let Some(pool) = self.pool.as_ref().filter(|_| self.multinucleo.load(Relaxed) && !especial && n >= 2 && n <= MAX_PISTAS_PARALELO) {
+            let mut recibe = [false; MAX_PISTAS_PARALELO];
+            for node in graph.iter() {
+                for &(t, _) in &node.sends {
+                    if t < n {
+                        recibe[t] = true;
+                    }
                 }
-            }
-            if node.click && playing {
-                self.click(tmp, pos);
-            }
-            // Grabando encima de una pista de audio armada, lo que ya tenía no suena (como en todo DAW):
-            // se oye solo la entrada nueva (con monitoreo) y el resto de las pistas.
-            let grabando_encima = !offline && node.input.is_some() && p.arm.load(Relaxed) && self.recording.load(Relaxed);
-            if playing && !grabando_encima {
-                node.clips.iter().for_each(|c| c.read(pos, tmp));
-            }
-            let listening = p.monitor.load(Relaxed) || p.arm.load(Relaxed);
-            if node.synth.is_some() || node.sampler.is_some() || node.plugin.is_some() {
-                let mut ev = Events::new();
-                if playing {
-                    node.clips.iter().for_each(|c| c.events(pos, end, &mut ev));
-                }
-                if listening {
-                    // Solo lo del teclado que eligió la pista (lo de QUANTUM llega siempre).
-                    for (k, &e) in live.midi.iter().enumerate() {
-                        let o = live.origen.get(k).copied().unwrap_or(255);
-                        if o == 255 || node.midi_puerto.is_none_or(|p| p == o) {
-                            ev.push(0, e);
+                if let Some(m) = &node.salidas {
+                    for &d in &m.destinos {
+                        if d < n {
+                            recibe[d] = true;
                         }
                     }
-                    secuencia.as_slice().iter().for_each(|&(at, e)| ev.push(at, e));
                 }
-                ev.sort();
-                if let Some(plugin) = &node.plugin {
-                    plugin.tocar(tmp, ev.as_slice(), offline);
-                } else {
-                    match (&node.sampler, &node.synth) {
-                        (Some(s), _) => match node.salidas.as_ref().and_then(|m| Some((m, m.buffers.try_lock().ok()?))) {
-                            Some((m, mut b)) => {
-                                b.iter_mut().for_each(|x| x.fill([0.0; 2]));
-                                s.render_salidas(tmp, &mut b, &m.ruta, ev.as_slice(), sr, offline, pos, playing);
-                                // Cada pieza va a su canal (salvo que la pista esté silenciada).
-                                if !p.mute.load(Relaxed) {
-                                    for (x, &d) in b.iter().zip(&m.destinos) {
-                                        if let Some(mut recv) = graph.get(d).and_then(|t| t.recv.try_lock().ok()) {
-                                            recv.iter_mut().zip(&x[..tmp.len()]).for_each(|(r, s)| *r = [r[0] + s[0], r[1] + s[1]]);
-                                        }
-                                    }
-                                }
-                            }
-                            None => s.render(tmp, ev.as_slice(), sr, offline, pos, playing),
-                        },
-                        (None, Some(s)) => s.render(tmp, ev.as_slice(), sr, offline, pos, playing),
-                        _ => {}
+                for fx in &node.fx {
+                    let k = fx.clave.load(Relaxed);
+                    if k > 0 && k - 1 < n {
+                        // La pista clave tiene que estar lista antes: va en orden.
+                        recibe[k - 1] = true;
                     }
                 }
-            } else if let Some((l, r)) = node.input.filter(|&(l, r)| listening && l.max(r) < ich) {
-                // Entrada de la interfaz: medidor si la pista está armada o monitoreando; sonido solo con I.
-                let (g, mon0) = (p.in_gain.get(), p.cur[2].get());
-                let mon1 = if p.monitor.load(Relaxed) { 1.0 } else { 0.0 };
-                p.cur[2].set(mon1);
-                let mut peak = 0f32;
-                for ((i, s), m) in tmp.iter_mut().enumerate().zip(ramp(mon0, mon1, out.len())) {
-                    let (a, b) = (live.audio[i * ich + l] * g, live.audio[i * ich + r] * g);
-                    peak = peak.max(a.abs()).max(b.abs());
-                    *s = [s[0] + a * m, s[1] + b * m];
-                }
-                p.in_meter.max(peak);
             }
-            // Línea de ganancia de la pista: antes de los efectos, punto a punto (sin escalones).
-            if playing && !node.gain_auto.is_empty() {
-                for (k, s) in tmp.iter_mut().enumerate() {
-                    let g = automation_at(&node.gain_auto, pos + k as u64).map_or(1.0, |db| 10f32.powf(db / 20.0));
-                    *s = [s[0] * g, s[1] * g];
-                }
+            for (i, node) in graph.iter().enumerate() {
+                paralelo[i] = !node.bus && !recibe[i] && node.salidas.is_none() && !node.click && node.fx.iter().all(|f| f.clave.load(Relaxed) == 0);
             }
-            // Render previo a los efectos de una pista (congelar los canales de una batería).
-            if offline && self.prefx.load(Relaxed) && elegida(&node.params) {
-                out.iter_mut().zip(tmp.iter()).for_each(|(o, s)| *o = [o[0] + s[0], o[1] + s[1]]);
-                continue;
-            }
-            for fx in &node.fx {
-                // Sidechain: la señal de otra pista (ya procesada en este bloque) como clave.
-                let slot = fx.clave.load(Relaxed);
-                let mut clave = [[0f32; 2]; BLOCK];
-                let con_clave = slot > 0
-                    && graph.get(slot - 1).and_then(|n| n.salida.try_lock().ok()).is_some_and(|s| {
-                        clave[..tmp.len()].copy_from_slice(&s[..tmp.len()]);
-                        true
+            if paralelo[..n].iter().filter(|x| **x).count() >= 2 {
+                let largo = out.len();
+                let (ctx, graph, paralelo) = (&ctx, &graph[..], &paralelo);
+                pool.install(|| {
+                    use rayon::prelude::*;
+                    graph.par_iter().enumerate().filter(|(i, _)| paralelo[*i]).for_each(|(_, node)| {
+                        let mut t = [[0f32; 2]; BLOCK];
+                        self.pista_pre(node, graph, &mut t[..largo], ctx, false);
                     });
-                fx.process_clave(tmp, sr, bpm_now, offline, con_clave.then_some(&clave[..tmp.len()]));
+                });
+            } else {
+                paralelo = [false; MAX_PISTAS_PARALELO];
             }
-            if let Ok(mut s) = node.salida.try_lock() {
-                s[..tmp.len()].copy_from_slice(tmp);
+        }
+        for (i, node) in graph.iter().enumerate() {
+            let p = &node.params;
+            if paralelo[i] {
+                match node.salida.try_lock() {
+                    Ok(s) => tmp.copy_from_slice(&s[..tmp.len()]),
+                    Err(_) => tmp.fill([0.0; 2]),
+                }
+            } else {
+                tmp.fill([0.0; 2]);
+                if !self.pista_pre(node, &graph, tmp, &ctx, elegida(&node.params)) {
+                    out.iter_mut().zip(tmp.iter()).for_each(|(o, s)| *o = [o[0] + s[0], o[1] + s[1]]);
+                    continue;
+                }
             }
             // Render previo al fader de una pista: sin fader, panorama, automatización ni envíos.
             if offline && self.prefader.load(Relaxed) && elegida(&node.params) {
@@ -1021,6 +1034,109 @@ impl Engine {
     }
 
     /// Eventos de la secuencia en escucha que caen en este bloque (y avanza su posición).
+    /// Una pista hasta el final de sus efectos (sin el fader): envíos recibidos, regiones,
+    /// instrumento o entrada, línea de ganancia y la cadena de efectos; deja el resultado en `tmp` y
+    /// en `node.salida`. Devuelve `false` si se exporta su render previo a los efectos (sin efectos).
+    fn pista_pre(&self, node: &Node, graph: &[Node], tmp: &mut [[f32; 2]], cx: &Contexto, prefx_elegida: bool) -> bool {
+        let p = &node.params;
+            // Envíos recibidos de otros canales en este bloque.
+            if let Ok(mut recv) = node.recv.try_lock() {
+                for (t, r) in tmp.iter_mut().zip(recv.iter_mut()) {
+                    *t = [t[0] + r[0], t[1] + r[1]];
+                    *r = [0.0; 2];
+                }
+            }
+            if node.click && cx.playing {
+                self.click(tmp, cx.pos);
+            }
+            // Grabando encima de una pista de audio armada, lo que ya tenía no suena (como en todo DAW):
+            // se oye solo la entrada nueva (con monitoreo) y el resto de las pistas.
+            let grabando_encima = !cx.offline && node.input.is_some() && p.arm.load(Relaxed) && self.recording.load(Relaxed);
+            if cx.playing && !grabando_encima {
+                node.clips.iter().for_each(|c| c.read(cx.pos, tmp));
+            }
+            let listening = p.monitor.load(Relaxed) || p.arm.load(Relaxed);
+            if node.synth.is_some() || node.sampler.is_some() || node.plugin.is_some() {
+                let mut ev = Events::new();
+                if cx.playing {
+                    node.clips.iter().for_each(|c| c.events(cx.pos, cx.end, &mut ev));
+                }
+                if listening {
+                    // Solo lo del teclado que eligió la pista (lo de QUANTUM llega siempre).
+                    for (k, &e) in cx.live.midi.iter().enumerate() {
+                        let o = cx.live.origen.get(k).copied().unwrap_or(255);
+                        if o == 255 || node.midi_puerto.is_none_or(|p| p == o) {
+                            ev.push(0, e);
+                        }
+                    }
+                    cx.secuencia.as_slice().iter().for_each(|&(at, e)| ev.push(at, e));
+                }
+                ev.sort();
+                if let Some(plugin) = &node.plugin {
+                    plugin.tocar(tmp, ev.as_slice(), cx.offline);
+                } else {
+                    match (&node.sampler, &node.synth) {
+                        (Some(s), _) => match node.salidas.as_ref().and_then(|m| Some((m, m.buffers.try_lock().ok()?))) {
+                            Some((m, mut b)) => {
+                                b.iter_mut().for_each(|x| x.fill([0.0; 2]));
+                                s.render_salidas(tmp, &mut b, &m.ruta, ev.as_slice(), cx.sr, cx.offline, cx.pos, cx.playing);
+                                // Cada pieza va a su canal (salvo que la pista esté silenciada).
+                                if !p.mute.load(Relaxed) {
+                                    for (x, &d) in b.iter().zip(&m.destinos) {
+                                        if let Some(mut recv) = graph.get(d).and_then(|t| t.recv.try_lock().ok()) {
+                                            recv.iter_mut().zip(&x[..tmp.len()]).for_each(|(r, s)| *r = [r[0] + s[0], r[1] + s[1]]);
+                                        }
+                                    }
+                                }
+                            }
+                            None => s.render(tmp, ev.as_slice(), cx.sr, cx.offline, cx.pos, cx.playing),
+                        },
+                        (None, Some(s)) => s.render(tmp, ev.as_slice(), cx.sr, cx.offline, cx.pos, cx.playing),
+                        _ => {}
+                    }
+                }
+            } else if let Some((l, r)) = node.input.filter(|&(l, r)| listening && l.max(r) < cx.ich) {
+                // Entrada de la interfaz: medidor si la pista está armada o monitoreando; sonido solo con I.
+                let (g, mon0) = (p.in_gain.get(), p.cur[2].get());
+                let mon1 = if p.monitor.load(Relaxed) { 1.0 } else { 0.0 };
+                p.cur[2].set(mon1);
+                let mut peak = 0f32;
+                let largo = tmp.len();
+                for ((i, s), m) in tmp.iter_mut().enumerate().zip(ramp(mon0, mon1, largo)) {
+                    let (a, b) = (cx.live.audio[i * cx.ich + l] * g, cx.live.audio[i * cx.ich + r] * g);
+                    peak = peak.max(a.abs()).max(b.abs());
+                    *s = [s[0] + a * m, s[1] + b * m];
+                }
+                p.in_meter.max(peak);
+            }
+            // Línea de ganancia de la pista: antes de los efectos, punto a punto (sin escalones).
+            if cx.playing && !node.gain_auto.is_empty() {
+                for (k, s) in tmp.iter_mut().enumerate() {
+                    let g = automation_at(&node.gain_auto, cx.pos + k as u64).map_or(1.0, |db| 10f32.powf(db / 20.0));
+                    *s = [s[0] * g, s[1] * g];
+                }
+            }
+            // Render previo a los efectos de una pista (congelar los canales de una batería).
+            if cx.offline && self.prefx.load(Relaxed) && prefx_elegida {
+                return false;
+            }
+            for fx in &node.fx {
+                // Sidechain: la señal de otra pista (ya procesada en este bloque) como clave.
+                let slot = fx.clave.load(Relaxed);
+                let mut clave = [[0f32; 2]; BLOCK];
+                let con_clave = slot > 0
+                    && graph.get(slot - 1).and_then(|n| n.salida.try_lock().ok()).is_some_and(|s| {
+                        clave[..tmp.len()].copy_from_slice(&s[..tmp.len()]);
+                        true
+                    });
+                fx.process_clave(tmp, cx.sr, cx.bpm_now, cx.offline, con_clave.then_some(&clave[..tmp.len()]));
+            }
+            if let Ok(mut s) = node.salida.try_lock() {
+                s[..tmp.len()].copy_from_slice(tmp);
+            }
+        true
+    }
+
     fn eventos_secuencia(&self, n: u64) -> Events {
         let mut ev = Events::new();
         let guarda = self.secuencia.load();

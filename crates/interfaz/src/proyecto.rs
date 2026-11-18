@@ -54,6 +54,10 @@ pub struct Ajustes {
     pub ver_marca: Option<bool>,
     /// Carpetas propias donde también se buscan plugins (VST3, VST2, LV2).
     pub carpetas_plugins: Vec<PathBuf>,
+    /// Guardado automático cada tantos minutos (0 = apagado; sin ajuste = 5).
+    pub autoguardado: Option<u32>,
+    /// Procesar las pistas en varios núcleos (sin ajuste = sí).
+    pub multinucleo: Option<bool>,
 }
 
 impl Ajustes {

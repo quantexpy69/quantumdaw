@@ -1,7 +1,33 @@
 // Inspector: lo que se puede ver y cambiar de la pista elegida (o del master).
 import { Tema, Escala, Vidrio } from "tema.slint";
-import { Canal, Dispositivo } from "tipos.slint";
+import { Canal, Dispositivo, RegionInspector } from "tipos.slint";
 import { BotonEstado, Perilla } from "controles.slint";
+
+// Fila «nombre: valor» del inspector.
+component Dato inherits HorizontalLayout {
+    in property <string> nombre;
+    in property <string> valor;
+    spacing: 8px;
+    height: 18px;
+    Text { text: nombre; width: 74px; font-size: Tema.texto-chico; color: Tema.tenue; vertical-alignment: center; }
+    Text { text: valor; font-size: Tema.texto-chico; color: Tema.texto; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+}
+
+// Botón chico del inspector.
+component Accion inherits Rectangle {
+    in property <string> texto;
+    in property <bool> activo;
+    in property <color> tono: Tema.acento;
+    callback clic();
+    height: 24px;
+    horizontal-stretch: 1;
+    border-radius: Tema.r-chico;
+    background: activo ? tono.with-alpha(0.8) : (zona.has-hover ? Tema.elevado-hover : Tema.hondo);
+    border-width: 1px;
+    border-color: activo ? tono : Tema.borde-suave;
+    Text { text: texto; font-size: Tema.texto-chico; font-weight: 600; color: activo ? white : Tema.texto; }
+    zona := TouchArea { mouse-cursor: pointer; clicked => { clic(); } }
+}
 
 // Título de sección en mayúsculas con una línea.
 component Seccion inherits Rectangle {
@@ -75,6 +101,24 @@ export component Deslizador inherits Rectangle {
     }
 }
 
+// Fila con un deslizador, su nombre y su valor escrito.
+component FilaDeslizador inherits HorizontalLayout {
+    in property <string> nombre;
+    in property <string> texto;
+    in property <float> valor;
+    in property <float> por-defecto;
+    callback cambio(float);
+    spacing: 8px;
+    Text { text: nombre; width: 74px; font-size: Tema.texto-chico; color: Tema.tenue; vertical-alignment: center; }
+    Deslizador {
+        horizontal-stretch: 1;
+        valor: valor;
+        por-defecto: por-defecto;
+        cambio(v) => { cambio(v); }
+    }
+    Text { text: texto; width: 56px; font-size: Tema.texto-chico; color: Tema.texto; horizontal-alignment: right; vertical-alignment: center; }
+}
+
 export component Inspector inherits Vidrio {
     in property <Canal> canal;
     in property <bool> es-master;
@@ -89,8 +133,17 @@ export component Inspector inherits Vidrio {
     callback ver-dispositivos();
     callback accion(string);
     in property <bool> hay-cadena-copiada;
+    // La región elegida y lo que se le hace; la fase y la ganancia de entrada de la pista.
+    in property <RegionInspector> region;
+    in property <bool> fase;
+    in property <float> ganancia-entrada;
+    callback region-accion(string, float);
+    callback pista-accion(string, float);
     property <bool> apagada: !es-master && (canal.mute || !canal.audible);
 
+    Flickable {
+    // Sin arrastrar para desplazar: el arrastre es de los controles (la rueda desplaza).
+    interactive: false;
     VerticalLayout {
         padding: 12px;
         spacing: 10px;
@@ -127,6 +180,14 @@ export component Inspector inherits Vidrio {
             BotonEstado { ancho: 58px; texto: "● Grabar"; activo: canal.grabar; color-activo: Tema.grabar; color-activo-2: Tema.grabar-2; clic => { boton("grabar"); } }
         }
 
+        if !es-master: Seccion { titulo: "ENTRADA Y SALIDA"; }
+        if !es-master: HorizontalLayout {
+            spacing: 8px;
+            Text { text: "Entrada"; width: 74px; font-size: Tema.texto-chico; color: Tema.tenue; vertical-alignment: center; }
+            Accion { texto: canal.entrada-corta != "" ? canal.entrada-corta + "  ▾" : "Elegir  ▾"; clic => { accion("elegir-entrada"); } }
+        }
+        if !es-master: Dato { nombre: "Salida"; valor: "Master"; }
+
         Seccion { titulo: "MEZCLA"; }
         HorizontalLayout {
             spacing: 8px;
@@ -152,6 +213,60 @@ export component Inspector inherits Vidrio {
                 color: Tema.texto;
                 vertical-alignment: center;
             }
+        }
+
+        if !es-master: FilaDeslizador {
+            nombre: "Ganancia ent.";
+            valor: (ganancia-entrada + 24) / 48;
+            por-defecto: 0.5;
+            texto: (ganancia-entrada >= 0 ? "+" : "") + Math.round(ganancia-entrada * 10) / 10 + " dB";
+            cambio(v) => { pista-accion("ganancia-entrada", v * 48 - 24); }
+        }
+        if !es-master: HorizontalLayout {
+            spacing: 8px;
+            Text { text: "Fase"; width: 74px; font-size: Tema.texto-chico; color: Tema.tenue; vertical-alignment: center; }
+            Accion { texto: fase ? "Ø  Invertida" : "Ø  Normal"; activo: fase; tono: Tema.mute; clic => { pista-accion("fase", 0); } }
+        }
+
+        // La región elegida (como en el inspector de eventos).
+        if region.hay: Seccion { titulo: region.varias > 1 ? "REGIONES (" + region.varias + " ELEGIDAS)" : "REGIÓN"; }
+        if region.hay: Dato { nombre: "Nombre"; valor: region.nombre; }
+        if region.hay: Dato { nombre: "Pista"; valor: region.pista; }
+        if region.hay: Dato { nombre: "Inicio"; valor: region.inicio; }
+        if region.hay: Dato { nombre: "Fin"; valor: region.fin; }
+        if region.hay: Dato { nombre: "Largo"; valor: region.largo; }
+        if region.hay && !region.midi: Dato { nombre: "Desfase"; valor: region.desfase; }
+        if region.hay: FilaDeslizador {
+            nombre: "Ganancia";
+            valor: (Math.clamp(region.ganancia, -24, 24) + 24) / 48;
+            por-defecto: 0.5;
+            texto: region.silenciada ? "silencio" : (region.ganancia >= 0 ? "+" : "") + Math.round(region.ganancia * 10) / 10 + " dB";
+            cambio(v) => { region-accion("ganancia", v * 48 - 24); }
+        }
+        if region.hay && !region.midi: FilaDeslizador {
+            nombre: "Fundido ent.";
+            valor: Math.sqrt(Math.clamp(region.fundido-entrada / 4000, 0, 1));
+            por-defecto: 0;
+            texto: Math.round(region.fundido-entrada) + " ms";
+            cambio(v) => { region-accion("fundido-entrada", v * v * 4000); }
+        }
+        if region.hay && !region.midi: FilaDeslizador {
+            nombre: "Fundido sal.";
+            valor: Math.sqrt(Math.clamp(region.fundido-salida / 4000, 0, 1));
+            por-defecto: 0;
+            texto: Math.round(region.fundido-salida) + " ms";
+            cambio(v) => { region-accion("fundido-salida", v * v * 4000); }
+        }
+        if region.hay: HorizontalLayout {
+            spacing: 4px;
+            Accion { texto: region.silenciada ? "Activar" : "Silenciar"; activo: region.silenciada; tono: Tema.mute; clic => { region-accion("silenciar", 0); } }
+            if !region.midi: Accion { texto: "Normalizar"; clic => { region-accion("normalizar", 0); } }
+            if !region.midi: Accion { texto: "Invertir ⇆"; clic => { region-accion("invertir", 0); } }
+        }
+        if region.hay && !region.midi: HorizontalLayout {
+            spacing: 4px;
+            Text { text: "Transponer"; width: 74px; font-size: Tema.texto-chico; color: Tema.tenue; vertical-alignment: center; }
+            for t[k] in [-12, -1, 1, 12]: Accion { texto: (t > 0 ? "+" : "") + t; clic => { region-accion("transponer", t); } }
         }
 
         if !es-master: Seccion { titulo: "COLOR"; }
@@ -236,5 +351,6 @@ export component Inspector inherits Vidrio {
                 }
             }
         }
+    }
     }
 }

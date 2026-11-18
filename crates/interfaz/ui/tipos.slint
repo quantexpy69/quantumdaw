@@ -266,3 +266,21 @@ export struct ZonaEspectro {
     y1: float,
     tipo: int,
 }
+
+// La región elegida, para el inspector.
+export struct RegionInspector {
+    hay: bool,
+    midi: bool,
+    nombre: string,
+    pista: string,
+    inicio: string,
+    fin: string,
+    largo: string,
+    desfase: string,
+    ganancia: float,
+    silenciada: bool,
+    fundido-entrada: float,
+    fundido-salida: float,
+    // Cuántas regiones hay elegidas (los cambios van a todas).
+    varias: int,
+}

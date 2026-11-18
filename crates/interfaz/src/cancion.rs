@@ -365,6 +365,7 @@ impl Estado {
         self.original = Some(p);
         self.dir = Some(dir.to_path_buf());
         proyecto::agregar_reciente(dir);
+        self.guardado = self.cambios;
         Ok(())
     }
 
@@ -564,6 +565,7 @@ impl Estado {
         self.refrescar_canales();
         self.reconstruir_grafo();
         proyecto::agregar_reciente(dir);
+        self.guardado = self.cambios;
         Ok((librerias_a_cargar, avisos))
     }
 

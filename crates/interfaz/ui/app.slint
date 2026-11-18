@@ -2,7 +2,7 @@
 // panel inferior (dispositivos o mixer), biblioteca y barra de estado.
 import { AboutSlint } from "std-widgets.slint";
 import { Tema, Escala, Vidrio, Iconos, Arrastre } from "tema.slint";
-import { ZonaEspectro, AcordeVista, TempoVista, NotaAfinacion, Canal, Medicion, PistaArreglo, Region, Entrada, Parametro, Dispositivo, TipoEfecto, Libreria, Ficha, DispositivoAudio, NotaRoll, Simbolo, Linea } from "tipos.slint";
+import { RegionInspector, ZonaEspectro, AcordeVista, TempoVista, NotaAfinacion, Canal, Medicion, PistaArreglo, Region, Entrada, Parametro, Dispositivo, TipoEfecto, Libreria, Ficha, DispositivoAudio, NotaRoll, Simbolo, Linea } from "tipos.slint";
 import { BotonIcono, Pestana } from "controles.slint";
 import { VistaMixer } from "mixer.slint";
 import { VistaArreglo } from "arreglo.slint";
@@ -111,6 +111,53 @@ component Dialogo inherits PopupWindow {
             @children
         }
     }
+}
+
+component OpcionAudio inherits Rectangle {
+    in property <string> texto;
+    in property <bool> elegida;
+    callback clic();
+    height: 28px;
+    border-radius: Tema.r-chico;
+    background: elegida ? Tema.seleccion : (zona.has-hover ? Tema.superficie-elevada : transparent);
+    border-width: elegida ? 1px : 0px;
+    border-color: Tema.seleccion-borde;
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 8px;
+        Rectangle { width: 8px; height: 8px; y: 10px; border-radius: 4px; background: elegida ? Tema.acento : Tema.hondo; }
+        Text { text: texto; font-size: Tema.texto-normal; color: Tema.texto; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+    }
+    zona := TouchArea { mouse-cursor: pointer; clicked => { clic(); } }
+}
+
+component ChipAudio inherits Rectangle {
+    in property <string> texto;
+    in property <bool> elegido;
+    callback clic();
+    horizontal-stretch: 1;
+    height: 26px;
+    border-radius: Tema.r-chico;
+    background: elegido ? Tema.superficie-acento : (zona.has-hover ? Tema.superficie-elevada : Tema.hondo);
+    border-width: 1px;
+    border-color: elegido ? Tema.acento : Tema.separador;
+    Text { text: texto; font-size: 10.5px; font-weight: elegido ? 700 : 500; color: elegido ? white : Tema.texto; horizontal-alignment: center; vertical-alignment: center; }
+    zona := TouchArea { mouse-cursor: pointer; clicked => { clic(); } }
+}
+
+component CasillaAudio inherits Rectangle {
+    in property <bool> activa;
+    callback clic();
+    width: 18px;
+    height: 18px;
+    y: 2px;
+    border-radius: 4px;
+    background: activa ? Tema.acento : Tema.hondo;
+    border-width: 1px;
+    border-color: activa ? Tema.acento : Tema.borde;
+    if activa: Text { text: "✓"; font-size: 12px; font-weight: 800; color: white; horizontal-alignment: center; vertical-alignment: center; }
+    TouchArea { mouse-cursor: pointer; clicked => { clic(); } }
 }
 
 export component Ventana inherits Window {
@@ -365,6 +412,25 @@ export component Ventana inherits Window {
     // Bienvenida.
     callback abrir-cancion(string);
     callback accion-bienvenida(string);
+    // Inspector: la región elegida, y la fase y la ganancia de entrada de la pista elegida.
+    in property <RegionInspector> region-inspector;
+    in property <bool> pista-fase;
+    in property <float> pista-ganancia-entrada;
+    callback region-accion(string, float);
+    callback pista-accion(string, float);
+    // Configuración de audio y rendimiento.
+    in property <string> latencia;
+    in property <int> nucleos: 1;
+    in property <bool> multinucleo: true;
+    in property <int> autoguardado: 5;
+    callback elegir-autoguardado(int);
+    callback mostrar-config-audio();
+    mostrar-config-audio => { config-audio.show(); }
+    // Cerrar con cambios sin guardar.
+    in property <string> cerrar-cancion;
+    callback cerrar-respuesta(int);
+    callback mostrar-cerrar();
+    mostrar-cerrar => { cerrar.show(); }
     callback elegir-salida(string);
     callback elegir-entrada(string);
     callback elegir-frecuencia(int);
@@ -492,6 +558,184 @@ export component Ventana inherits Window {
                     zona-op := TouchArea {
                         mouse-cursor: pointer;
                         clicked => { fijar-entrada(k); menu-entrada.close(); teclas.focus(); }
+                    }
+                }
+            }
+        }
+    }
+
+    // ¿Guardar antes de cerrar?
+    cerrar := PopupWindow {
+        x: (root.width - 420px) / 2;
+        y: (root.height - 170px) / 2;
+        width: 420px;
+        close-policy: close-on-click-outside;
+        Rectangle {
+            background: Tema.emergente;
+            border-radius: Tema.r-grande;
+            border-width: 1px;
+            border-color: Tema.borde;
+            drop-shadow-blur: 22px;
+            drop-shadow-offset-y: 8px;
+            drop-shadow-color: #000000b0;
+            VerticalLayout {
+                padding: 18px;
+                spacing: 10px;
+                Text { text: "¿Guardar los cambios de «" + (cerrar-cancion != "" ? cerrar-cancion : "Sin título") + "»?"; font-size: Tema.texto-titulo; font-weight: 700; color: Tema.texto; wrap: word-wrap; }
+                Text { text: "Si no la guardas, se pierde lo que cambiaste desde la última vez que se guardó."; font-size: Tema.texto-normal; color: Tema.tenue; wrap: word-wrap; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: end;
+                    for b[k] in ["Cancelar", "No guardar", "Guardar"]: Rectangle {
+                        width: 110px;
+                        height: 32px;
+                        border-radius: Tema.r-chico;
+                        background: k == 2 ? (zona-c.has-hover ? Tema.acento : Tema.superficie-acento) : (zona-c.has-hover ? Tema.superficie-elevada : Tema.hondo);
+                        border-width: 1px;
+                        border-color: k == 2 ? Tema.acento : (k == 1 ? Tema.grabar.with-alpha(0.6) : Tema.separador);
+                        Text { text: b; font-size: Tema.texto-normal; font-weight: k == 2 ? 700 : 500; color: k == 2 ? white : Tema.texto; }
+                        zona-c := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { cerrar.close(); cerrar-respuesta([2, 1, 0][k]); teclas.focus(); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Configuración de audio: dispositivos, frecuencia, búfer (latencia), protección contra cortes,
+    // núcleos y guardado automático.
+    config-audio := PopupWindow {
+        x: (root.width - 720px) / 2;
+        y: 60px;
+        width: 720px;
+        height: Math.min(root.height - 90px, 640px);
+        close-policy: close-on-click-outside;
+        Rectangle {
+            background: Tema.emergente;
+            border-radius: Tema.r-grande;
+            border-width: 1px;
+            border-color: Tema.borde;
+            drop-shadow-blur: 22px;
+            drop-shadow-offset-y: 8px;
+            drop-shadow-color: #000000b0;
+            VerticalLayout {
+                padding: 18px;
+                spacing: 12px;
+                HorizontalLayout {
+                    Text { text: "Configuración de audio"; font-size: 17px; font-weight: 800; color: Tema.texto; horizontal-stretch: 1; }
+                    Rectangle {
+                        width: 26px;
+                        height: 26px;
+                        border-radius: 13px;
+                        background: zona-x.has-hover ? Tema.superficie-elevada : transparent;
+                        Text { text: "✕"; font-size: 13px; color: Tema.tenue; }
+                        zona-x := TouchArea { mouse-cursor: pointer; clicked => { config-audio.close(); teclas.focus(); } }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 16px;
+                    vertical-stretch: 1;
+                    // Dispositivos.
+                    Flickable {
+                        horizontal-stretch: 1;
+                        interactive: false;
+                        VerticalLayout {
+                            spacing: 6px;
+                            alignment: start;
+                            Text { text: "SALIDA"; font-size: 10px; font-weight: 800; letter-spacing: 1px; color: Tema.tenue; }
+                            for d[k] in [{ id: "", nombre: "Predeterminada del sistema" }]: OpcionAudio { texto: d.nombre; elegida: ajuste-salida == d.id; clic => { elegir-salida(d.id); } }
+                            for d in salidas: OpcionAudio { texto: d.nombre; elegida: ajuste-salida == d.id; clic => { elegir-salida(d.id); } }
+                            Rectangle { height: 6px; }
+                            Text { text: "ENTRADA"; font-size: 10px; font-weight: 800; letter-spacing: 1px; color: Tema.tenue; }
+                            OpcionAudio { texto: "Predeterminada del sistema"; elegida: ajuste-entrada == ""; clic => { elegir-entrada(""); } }
+                            OpcionAudio { texto: "Sin entrada"; elegida: ajuste-entrada == "-"; clic => { elegir-entrada("-"); } }
+                            for d in entradas-audio: OpcionAudio { texto: d.nombre; elegida: ajuste-entrada == d.id; clic => { elegir-entrada(d.id); } }
+                        }
+                    }
+                    Rectangle { width: 1px; background: Tema.separador; }
+                    // Formato, latencia y rendimiento.
+                    VerticalLayout {
+                        width: 330px;
+                        spacing: 8px;
+                        alignment: start;
+                        Text { text: "FRECUENCIA DE MUESTREO"; font-size: 10px; font-weight: 800; letter-spacing: 1px; color: Tema.tenue; }
+                        HorizontalLayout {
+                            spacing: 4px;
+                            for f in [0, 44100, 48000, 88200, 96000]: ChipAudio { texto: f == 0 ? "Auto" : (f / 1000) + " k"; elegido: ajuste-frecuencia == f; clic => { elegir-frecuencia(f); } }
+                        }
+                        Text { text: "TAMAÑO DEL BÚFER"; font-size: 10px; font-weight: 800; letter-spacing: 1px; color: Tema.tenue; }
+                        HorizontalLayout {
+                            spacing: 4px;
+                            for b in [0, 64, 128, 256, 512, 1024, 2048]: ChipAudio { texto: b == 0 ? "Auto" : b; elegido: ajuste-bufer == b; clic => { elegir-bufer(b); } }
+                        }
+                        Text { text: "PROTECCIÓN CONTRA CORTES"; font-size: 10px; font-weight: 800; letter-spacing: 1px; color: Tema.tenue; }
+                        HorizontalLayout {
+                            spacing: 4px;
+                            for n[k] in ["Mínima", "Baja", "Media", "Alta", "Máxima"]: ChipAudio {
+                                texto: n;
+                                elegido: ajuste-bufer == [64, 128, 256, 512, 1024][k];
+                                clic => { elegir-bufer([64, 128, 256, 512, 1024][k]); }
+                            }
+                        }
+                        Text { text: "Más protección = búfer más grande: más margen para muchos plugins, más latencia al grabar o tocar en vivo."; font-size: 10px; color: Tema.apagado; wrap: word-wrap; }
+                        Rectangle {
+                            height: 96px;
+                            border-radius: Tema.r-medio;
+                            background: Tema.hondo;
+                            border-width: 1px;
+                            border-color: Tema.separador;
+                            VerticalLayout {
+                                padding: 10px;
+                                spacing: 6px;
+                                Text { text: formato; font-size: Tema.texto-chico; color: Tema.texto; overflow: elide; }
+                                Text { text: latencia; font-size: Tema.texto-chico; color: Tema.texto; overflow: elide; }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    Text { text: "Carga del procesador"; font-size: Tema.texto-chico; color: Tema.tenue; vertical-alignment: center; }
+                                    Rectangle {
+                                        horizontal-stretch: 1;
+                                        height: 10px;
+                                        y: 3px;
+                                        border-radius: 5px;
+                                        background: #00000060;
+                                        Rectangle {
+                                            x: 0;
+                                            width: parent.width * Math.clamp(carga, 0, 1);
+                                            border-radius: 5px;
+                                            background: carga >= 0.9 ? Tema.medidor-rojo : (carga >= 0.7 ? Tema.medidor-ambar : Tema.play);
+                                        }
+                                    }
+                                    Text { text: Math.round(carga * 100) + " %"; width: 40px; font-size: Tema.texto-chico; font-weight: 700; color: Tema.texto; vertical-alignment: center; horizontal-alignment: right; }
+                                }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            CasillaAudio { activa: multinucleo; clic => { accion("alternar-multinucleo"); } }
+                            Text { text: "Procesar las pistas en varios núcleos (" + nucleos + " disponibles)"; font-size: Tema.texto-normal; color: Tema.texto; vertical-alignment: center; wrap: word-wrap; horizontal-stretch: 1; }
+                        }
+                        Text { text: "GUARDADO AUTOMÁTICO"; font-size: 10px; font-weight: 800; letter-spacing: 1px; color: Tema.tenue; }
+                        HorizontalLayout {
+                            spacing: 4px;
+                            for m in [0, 2, 5, 10, 15]: ChipAudio { texto: m == 0 ? "Apagado" : m + " min"; elegido: autoguardado == m; clic => { elegir-autoguardado(m); } }
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 10px;
+                    alignment: end;
+                    if audio-cambiado: Text { text: "Al aplicar se guarda la canción y el audio se vuelve a abrir."; font-size: Tema.texto-chico; color: Tema.tenue; vertical-alignment: center; }
+                    Rectangle {
+                        width: 190px;
+                        height: 32px;
+                        border-radius: Tema.r-chico;
+                        background: !audio-cambiado ? Tema.hondo : (zona-ap.has-hover ? Tema.acento : Tema.superficie-acento);
+                        border-width: 1px;
+                        border-color: audio-cambiado ? Tema.acento : Tema.separador;
+                        Text { text: "Aplicar"; font-size: Tema.texto-normal; font-weight: 700; color: audio-cambiado ? white : Tema.apagado; }
+                        zona-ap := TouchArea { enabled: audio-cambiado; mouse-cursor: pointer; clicked => { accion-bienvenida("aplicar-audio"); } }
                     }
                 }
             }
@@ -796,6 +1040,7 @@ export component Ventana inherits Window {
                 if e.text == "n" || e.text == "N" { accion("nueva"); return accept; }
                 if e.text == "i" || e.text == "I" { accion(e.modifiers.shift ? "importar-midi" : "importar"); return accept; }
                 if e.text == "q" || e.text == "Q" { accion("salir"); return accept; }
+                if e.text == "," { accion("config-audio"); return accept; }
                 if e.text == "a" || e.text == "A" { accion("elegir-todas"); return accept; }
                 if e.text == "t" || e.text == "T" { accion(e.modifiers.shift ? "nueva-instrumento" : "nueva-audio"); return accept; }
                 if e.text == "+" || e.text == "=" { zoom = Math.min(3000, zoom * 1.4); return accept; }
@@ -1042,6 +1287,11 @@ export component Ventana inherits Window {
                     ver-dispositivos => { ver-efectos(elegido); }
                     accion(id) => { accion-pista(elegido, id); teclas.focus(); }
                     hay-cadena-copiada: hay-cadena-copiada;
+                    region: region-inspector;
+                    fase: pista-fase;
+                    ganancia-entrada: pista-ganancia-entrada;
+                    region-accion(q, v) => { region-accion(q, v); }
+                    pista-accion(q, v) => { pista-accion(q, v); }
                 }
                 VerticalLayout {
                     horizontal-stretch: 1;

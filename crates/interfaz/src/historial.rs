@@ -136,6 +136,7 @@ impl Estado {
 
     /// Antes de un cambio de un solo paso (cortar, borrar, agregar…): se guarda cómo estaba.
     pub fn paso(&mut self) {
+        self.cambios += 1;
         self.cerrar_gesto();
         let f = self.foto();
         self.historial.deshacer.push(f);
@@ -149,6 +150,7 @@ impl Estado {
     /// toma solo al empezar.
     pub fn gesto(&mut self) {
         if self.historial.en_curso.is_none() {
+            self.cambios += 1;
             self.historial.en_curso = Some(self.foto());
             self.historial.rehacer.clear();
         }

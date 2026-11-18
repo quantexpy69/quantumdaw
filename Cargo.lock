@@ -1753,11 +1753,13 @@ version = "0.62.5"
 dependencies = [
  "anyhow",
  "arc-swap",
+ "audio_thread_priority",
  "cpal",
  "libloading 0.9.1",
  "livi",
  "midir",
  "nnnoiseless",
+ "rayon",
  "roxmltree 0.20.0",
  "rtrb 0.4.0",
  "rustfft",

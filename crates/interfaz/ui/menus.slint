@@ -128,7 +128,8 @@ export component BarraMenu inherits Rectangle {
                 { texto: "Exportar mezcla…", atajo: "Ctrl+Mayús+E", id: "exportar", activo: true },
                 { texto: "Exportar para Reaper (.rpp)", atajo: "", id: "exportar-reaper", activo: true },
                 { texto: "Exportar para Ardour (sesión)", atajo: "", id: "exportar-ardour", separado: true, activo: true },
-                { texto: "Pantalla de bienvenida", atajo: "Ctrl+Mayús+H", id: "bienvenida", separado: true, activo: true },
+                { texto: "Configuración de audio…", atajo: "Ctrl+,", id: "config-audio", separado: true, activo: true },
+                { texto: "Pantalla de bienvenida", atajo: "Ctrl+Mayús+H", id: "bienvenida", activo: true },
                 { texto: "Salir", atajo: "Ctrl+Q", id: "salir", separado: true, activo: true },
             ];
             elegir(id) => { accion(id); }
