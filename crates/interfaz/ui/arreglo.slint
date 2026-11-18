@@ -999,6 +999,7 @@ export component VistaArreglo inherits Rectangle {
                         }
                     }
                     MenuSeparator { }
+                    MenuItem { title: "Asistente de acordes: ¿qué sigue aquí?…"; activated => { acorde("asistente", -1, a-tiempo(fondo-acordes.mouse-x), ""); } }
                     MenuItem { title: "Escribir un acorde…"; activated => { acorde("escribir", -1, a-tiempo(fondo-acordes.mouse-x), ""); } }
                     MenuItem { title: "Pasar todos los acordes a notas en la pista elegida"; enabled: acordes.length > 0; activated => { acorde("notas-todos", -1, 0, ""); } }
                 }
@@ -1042,6 +1043,7 @@ export component VistaArreglo inherits Rectangle {
                 ContextMenuArea {
                     Menu {
                         MenuItem { title: "Escribir otro acorde…"; activated => { acorde("editar", i, 0, ""); } }
+                        MenuItem { title: "Asistente: ¿qué sigue después de " + c.nombre + "?…"; activated => { acorde("asistente", i, c.fin, ""); } }
                         for r in ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"]: Menu {
                             title: "Cambiar a " + r;
                             for t in ["", "m", "7", "maj7", "m7", "sus2", "sus4", "dim", "aug", "6", "add9", "9", "m7b5"]: MenuItem {

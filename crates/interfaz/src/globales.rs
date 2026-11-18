@@ -82,7 +82,7 @@ pub fn notas(cifrado: &str) -> Option<Vec<u8>> {
 }
 
 /// Raíz (0 = Do) y lo que sigue. Acepta «C», «C#», «Db» y «Do», «Do#», «Reb», «Sol», «La»…
-fn raiz(s: &str) -> Option<(u32, &str)> {
+pub(crate) fn raiz(s: &str) -> Option<(u32, &str)> {
     const LATINAS: [(&str, u32); 7] = [("Sol", 7), ("Do", 0), ("Re", 2), ("Mi", 4), ("Fa", 5), ("La", 9), ("Si", 11)];
     let (mut n, mut resto) = if let Some((nombre, k)) = LATINAS.iter().find(|(n, _)| s.get(..n.len()).is_some_and(|p| p.eq_ignore_ascii_case(n))) {
         (*k as i32, &s[nombre.len()..])

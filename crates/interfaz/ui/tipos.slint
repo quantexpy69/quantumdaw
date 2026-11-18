@@ -259,6 +259,13 @@ export struct NotaAfinacion {
 }
 
 // Un acorde de la pista de acordes (segundos) y si se entiende su cifrado (para pasarlo a notas).
+// Una sugerencia del asistente de acordes: cifrado, probabilidad (0..1) y función («V», «bVII»…).
+export struct AcordeSugerido {
+    nombre: string,
+    prob: float,
+    funcion: string,
+}
+
 export struct AcordeVista {
     inicio: float,
     fin: float,

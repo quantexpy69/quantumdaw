@@ -2,7 +2,7 @@
 // panel inferior (dispositivos o mixer), biblioteca y barra de estado.
 import { AboutSlint } from "std-widgets.slint";
 import { Tema, Escala, Vidrio, Iconos, Arrastre } from "tema.slint";
-import { BusVista, RegionInspector, ZonaEspectro, AcordeVista, TempoVista, NotaAfinacion, Canal, Medicion, PistaArreglo, Region, Entrada, Parametro, Dispositivo, TipoEfecto, Libreria, Ficha, DispositivoAudio, NotaRoll, Simbolo, Linea, SeccionVista } from "tipos.slint";
+import { BusVista, RegionInspector, ZonaEspectro, AcordeVista, TempoVista, NotaAfinacion, Canal, Medicion, PistaArreglo, Region, Entrada, Parametro, Dispositivo, TipoEfecto, Libreria, Ficha, DispositivoAudio, NotaRoll, Simbolo, Linea, SeccionVista, AcordeSugerido } from "tipos.slint";
 import { BotonIcono, Pestana } from "controles.slint";
 import { VistaMixer } from "mixer.slint";
 import { VistaArreglo } from "arreglo.slint";
@@ -383,6 +383,14 @@ export component Ventana inherits Window {
     in property <[string]> acordes-usados;
     in property <[TempoVista]> tempos;
     callback acorde(string, int, float, string);
+    // Asistente de acordes: sugerencias, tonalidad estimada, después de qué, complejidad.
+    in property <[AcordeSugerido]> asis-sugeridos;
+    in property <string> asis-tonalidad;
+    in property <string> asis-despues;
+    in property <int> asis-complejidad;
+    callback asistente(string, string);
+    callback mostrar-asistente();
+    mostrar-asistente => { asistente-popup.show(); }
     // Pista de arreglo: (qué, sección, tiempo, nombre).
     in property <[SeccionVista]> secciones;
     callback seccion(string, int, float, string);
@@ -403,6 +411,17 @@ export component Ventana inherits Window {
     in property <bool> met-acentuar: true;
     in property <bool> met-solo-grabando;
     in property <int> met-cuenta;
+    // Metrónomo de batería: tipo (0 clic, 1 batería), estilo (15 = propio), variación, nombres de
+    // los estilos y el ritmo actual (6 instrumentos × pasos, por filas) para el editor.
+    in property <bool> dim-solo;
+    in property <float> dim-db: -20;
+    in property <int> met-modo;
+    in property <int> met-estilo;
+    in property <int> met-variacion;
+    in property <[string]> met-estilos;
+    in property <[int]> met-pasos;
+    in property <int> met-n-pasos: 16;
+    in property <int> met-por-tiempo: 4;
     callback metronomo-ajuste(string, float);
     callback mostrar-metronomo();
     mostrar-metronomo => { config-metronomo.show(); }
@@ -627,9 +646,9 @@ export component Ventana inherits Window {
 
     // Metrónomo: sonido, volumen, acento, subdivisión, cuenta previa y solo al grabar.
     config-metronomo := PopupWindow {
-        x: (root.width - 420px) / 2;
-        y: 80px;
-        width: 420px;
+        x: (root.width - 540px) / 2;
+        y: 60px;
+        width: 540px;
         close-policy: close-on-click-outside;
         Rectangle {
             background: Tema.emergente;
@@ -655,15 +674,56 @@ export component Ventana inherits Window {
                         zona-on := TouchArea { mouse-cursor: pointer; clicked => { alternar-metronomo(); } }
                     }
                 }
-                Text { text: "SONIDO"; font-size: 10px; font-weight: 800; letter-spacing: 1px; color: Tema.tenue; }
                 HorizontalLayout {
+                    spacing: 4px;
+                    for n[k] in ["Clic", "Batería (ritmos)"]: ChipAudio { texto: n; elegido: met-modo == k; clic => { metronomo-ajuste("modo", k); } }
+                }
+                if met-modo == 0: Text { text: "SONIDO"; font-size: 10px; font-weight: 800; letter-spacing: 1px; color: Tema.tenue; }
+                if met-modo == 0: HorizontalLayout {
                     spacing: 4px;
                     for n[k] in ["Clásico", "Madera", "Campana", "Electrónico", "Suave"]: ChipAudio { texto: n; elegido: met-sonido == k; clic => { metronomo-ajuste("sonido", k); } }
                 }
-                Text { text: "SUBDIVISIÓN"; font-size: 10px; font-weight: 800; letter-spacing: 1px; color: Tema.tenue; }
-                HorizontalLayout {
+                if met-modo == 0: Text { text: "SUBDIVISIÓN"; font-size: 10px; font-weight: 800; letter-spacing: 1px; color: Tema.tenue; }
+                if met-modo == 0: HorizontalLayout {
                     spacing: 4px;
                     for n[k] in ["Tiempos", "Corcheas", "Tresillos", "Semicorcheas"]: ChipAudio { texto: n; elegido: met-subdivision == k + 1; clic => { metronomo-ajuste("subdivision", k + 1); } }
+                }
+                // ── Batería: estilo, variación y el ritmo (se puede editar: queda como «Propio») ──
+                if met-modo == 1: Text { text: "ESTILO"; font-size: 10px; font-weight: 800; letter-spacing: 1px; color: Tema.tenue; }
+                if met-modo == 1: VerticalLayout {
+                    spacing: 4px;
+                    for fila in 4: HorizontalLayout {
+                        spacing: 4px;
+                        for col in 4: ChipAudio {
+                            property <int> k: fila * 4 + col;
+                            texto: k < met-estilos.length ? met-estilos[k] : "Propio";
+                            elegido: met-estilo == k;
+                            clic => { metronomo-ajuste("estilo", k); }
+                        }
+                    }
+                }
+                if met-modo == 1 && met-estilo < 15: Text { text: "VARIACIÓN"; font-size: 10px; font-weight: 800; letter-spacing: 1px; color: Tema.tenue; }
+                if met-modo == 1 && met-estilo < 15: HorizontalLayout {
+                    spacing: 4px;
+                    for n[k] in ["Básico", "Más hi-hat", "Bombo movido", "Abierto", "Suave"]: ChipAudio { texto: n; elegido: met-variacion == k; clic => { metronomo-ajuste("variacion", k); } }
+                }
+                if met-modo == 1: Text { text: "RITMO  ·  clic en un paso: poner, acentuar, suave o quitar (queda como «Propio»)"; font-size: 10px; font-weight: 800; color: Tema.tenue; }
+                if met-modo == 1: VerticalLayout {
+                    spacing: 2px;
+                    for inst[i] in ["Bombo", "Caja", "Hi-hat", "Hi-hat ab.", "Aro", "Palmas"]: HorizontalLayout {
+                        spacing: 2px;
+                        height: 18px;
+                        Text { text: inst; width: 64px; font-size: 10px; color: Tema.tenue; vertical-alignment: center; }
+                        for p in met-n-pasos: Rectangle {
+                            property <int> g: i * met-n-pasos + p < met-pasos.length ? met-pasos[i * met-n-pasos + p] : 0;
+                            horizontal-stretch: 1;
+                            border-radius: 2px;
+                            background: g == 3 ? Tema.mute : (g == 2 ? Tema.mute.with-alpha(0.7) : (g == 1 ? Tema.mute.with-alpha(0.35) : (Math.mod(p, met-por-tiempo) == 0 ? #ffffff1c : #ffffff0c)));
+                            border-width: zona-golpe.has-hover ? 1px : 0;
+                            border-color: white;
+                            zona-golpe := TouchArea { mouse-cursor: pointer; clicked => { metronomo-ajuste("paso", i * 64 + p); } }
+                        }
+                    }
                 }
                 // Volumen y acento.
                 for f[k] in [{ n: "Volumen", v: met-nivel, min: -40, max: 6, q: "nivel" }, { n: "Acento", v: met-acento, min: 0, max: 12, q: "acento" }]: HorizontalLayout {
@@ -700,12 +760,23 @@ export component Ventana inherits Window {
                 }
                 HorizontalLayout {
                     alignment: end;
+                    spacing: 8px;
+                    if met-modo == 1: Rectangle {
+                        width: 190px;
+                        height: 30px;
+                        border-radius: Tema.r-chico;
+                        background: zona-render.has-hover ? Tema.superficie-elevada : Tema.hondo;
+                        border-width: 1px;
+                        border-color: Tema.separador;
+                        Text { text: "Renderizar a una pista de audio"; font-size: Tema.texto-normal; font-weight: 600; color: Tema.texto; }
+                        zona-render := TouchArea { mouse-cursor: pointer; clicked => { metronomo-ajuste("renderizar", 0); config-metronomo.close(); } }
+                    }
                     Rectangle {
                         width: 150px;
                         height: 30px;
                         border-radius: Tema.r-chico;
                         background: zona-probar.has-hover ? Tema.acento : Tema.superficie-acento;
-                        Text { text: "▶  Probar un compás"; font-size: Tema.texto-normal; font-weight: 700; color: white; }
+                        Text { text: met-modo == 1 ? "▶  Probar el ritmo" : "▶  Probar un compás"; font-size: Tema.texto-normal; font-weight: 700; color: white; }
                         zona-probar := TouchArea { mouse-cursor: pointer; clicked => { metronomo-ajuste("probar", 0); } }
                     }
                 }
@@ -1123,6 +1194,61 @@ export component Ventana inherits Window {
         }
     }
 
+    // Asistente de acordes: qué puede venir después (clic: ponerlo y seguir; ▶: escucharlo).
+    asistente-popup := PopupWindow {
+        x: (root.width - 460px) / 2;
+        y: 120px;
+        width: 460px;
+        close-policy: close-on-click-outside;
+        Rectangle {
+            background: Tema.emergente;
+            border-radius: Tema.r-grande;
+            border-width: 1px;
+            border-color: Tema.borde;
+            drop-shadow-blur: 20px;
+            drop-shadow-offset-y: 6px;
+            drop-shadow-color: #000000b0;
+            VerticalLayout {
+                padding: 14px;
+                spacing: 8px;
+                Text { text: "Asistente de acordes"; font-size: 16px; font-weight: 800; color: Tema.texto; }
+                Text { text: "Tonalidad estimada: " + asis-tonalidad + "  ·  " + asis-despues; font-size: Tema.texto-chico; color: Tema.tenue; wrap: word-wrap; }
+                HorizontalLayout {
+                    spacing: 4px;
+                    for n[k] in ["Tríadas", "Con séptimas", "Con colores"]: ChipAudio { texto: n; elegido: asis-complejidad == k; clic => { asistente("complejidad", k); } }
+                }
+                for a in asis-sugeridos: Rectangle {
+                    height: 34px;
+                    border-radius: Tema.r-chico;
+                    background: zona-sug.has-hover ? Tema.superficie-elevada : Tema.hondo;
+                    border-width: 1px;
+                    border-color: Tema.separador;
+                    // Barra de probabilidad de fondo.
+                    Rectangle { x: 0; width: parent.width * a.prob; border-radius: Tema.r-chico; background: #8f7bff.with-alpha(0.25); }
+                    zona-sug := TouchArea { mouse-cursor: pointer; clicked => { asistente("poner", a.nombre); } }
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 6px;
+                        spacing: 10px;
+                        Text { text: a.nombre; width: 70px; font-size: 14px; font-weight: 800; color: Tema.texto; vertical-alignment: center; }
+                        Text { text: a.funcion; font-size: Tema.texto-chico; color: Tema.tenue; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                        Text { text: Math.round(a.prob * 100) + " %"; width: 44px; font-size: Tema.texto-normal; font-weight: 700; color: Tema.texto; vertical-alignment: center; horizontal-alignment: right; }
+                        Rectangle {
+                            width: 26px;
+                            height: 26px;
+                            y: 4px;
+                            border-radius: 13px;
+                            background: zona-oir-ac.has-hover ? Tema.acento : #ffffff1a;
+                            Text { text: "▶"; font-size: 10px; color: white; }
+                            zona-oir-ac := TouchArea { mouse-cursor: pointer; clicked => { asistente("escuchar", a.nombre); } }
+                        }
+                    }
+                }
+                Text { text: "Clic en una sugerencia: se pone en el compás siguiente y el asistente sigue desde ahí."; font-size: 9.5px; color: Tema.apagado; wrap: word-wrap; }
+            }
+        }
+    }
+
     // Importar audio: cómo repartir los archivos y desde dónde.
     importar := PopupWindow {
         x: (root.width - 420px) / 2;
@@ -1342,6 +1468,8 @@ export component Ventana inherits Window {
                 vista: vista;
                 loop: loop;
                 metronomo: metronomo;
+                dim-solo: dim-solo;
+                dim-db: dim-db;
                 sonando: sonando;
                 hay-region: hay-region;
                 hay-pista: elegido >= 0 && canales.length > 0;

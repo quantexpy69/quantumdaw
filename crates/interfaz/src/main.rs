@@ -5,6 +5,7 @@
 //! mueven el motor en vivo, y los medidores leen el nivel real de cada canal.
 mod afinar;
 mod arranque;
+mod asistente;
 mod biblioteca;
 mod cancion;
 mod captura;
@@ -443,6 +444,9 @@ struct Estado {
     acordes: Vec<globales::Acorde>,
     /// Pista de arreglo: secciones (Intro, Verso, Coro…).
     secciones: Vec<secciones::Seccion>,
+    /// Asistente de acordes: dónde se pone el próximo acorde y la complejidad.
+    asis_t: f64,
+    asis_complejidad: u32,
     /// Qué se está escribiendo en el cuadro de texto (un acorde o un tempo).
     pedido: Option<Pedido>,
     /// Cambios hechos (sube con cada paso para deshacer) y los que había al guardar o abrir: si
@@ -1263,6 +1267,20 @@ impl Estado {
         m.clic_subdivision.store(a.clic_subdivision.unwrap_or(1) as usize, Relaxed);
         m.clic_acentuar.store(a.clic_acentuar.unwrap_or(true), Relaxed);
         m.clic_solo_grabando.store(a.clic_solo_grabando.unwrap_or(false), Relaxed);
+        m.clic_bateria.store((a.clic_modo == Some(1)).then(|| Arc::new(self.ritmo_metronomo())));
+        m.dim_solo.store(a.dim_solo.unwrap_or(false), Relaxed);
+        m.dim_db.set(a.dim_db.unwrap_or(-20.0));
+    }
+
+    /// El ritmo elegido para el metrónomo de batería (el propio si es el estilo 15).
+    fn ritmo_metronomo(&self) -> engine::bateria::Ritmo {
+        let a = &self.ajustes;
+        let estilo = a.clic_estilo.unwrap_or(0) as usize;
+        if estilo >= 15 && a.clic_propio.len() == 6 {
+            let l: Vec<&str> = a.clic_propio.iter().map(String::as_str).collect();
+            return engine::bateria::Ritmo::de_texto(a.clic_propio_por_tiempo.unwrap_or(4), &[l[0], l[1], l[2], l[3], l[4], l[5]]);
+        }
+        engine::bateria::ritmo(estilo.min(14), a.clic_variacion.unwrap_or(0) as usize)
     }
 
     /// Muestra los ajustes del metrónomo en su ventana.
@@ -1275,6 +1293,18 @@ impl Estado {
         w.set_met_acentuar(a.clic_acentuar.unwrap_or(true));
         w.set_met_solo_grabando(a.clic_solo_grabando.unwrap_or(false));
         w.set_met_cuenta(a.clic_cuenta.unwrap_or(0) as i32);
+        w.set_met_modo(a.clic_modo.unwrap_or(0) as i32);
+        w.set_met_estilo(a.clic_estilo.unwrap_or(0) as i32);
+        w.set_met_variacion(a.clic_variacion.unwrap_or(0) as i32);
+        w.set_met_estilos(ModelRc::new(VecModel::from(engine::bateria::estilos().into_iter().map(SharedString::from).collect::<Vec<_>>())));
+        let r = self.ritmo_metronomo();
+        let n = r.pasos.len();
+        let pasos: Vec<i32> = (0..6).flat_map(|i| r.pasos.iter().map(move |p| p[i] as i32)).collect();
+        w.set_met_n_pasos(n as i32);
+        w.set_met_por_tiempo(r.por_tiempo as i32);
+        w.set_met_pasos(ModelRc::new(VecModel::from(pasos)));
+        w.set_dim_solo(a.dim_solo.unwrap_or(false));
+        w.set_dim_db(a.dim_db.unwrap_or(-20.0));
     }
 
     /// Pista bus nueva (sin entrada); devuelve su índice.
@@ -1932,6 +1962,8 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
         tempos: Vec::new(),
         acordes: Vec::new(),
         secciones: Vec::new(),
+        asis_t: 0.0,
+        asis_complejidad: 0,
         pedido: None,
         globales_version: 1,
         cambios: 0,
@@ -3305,6 +3337,21 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
                         w.invoke_auto_alternar(i);
                     }
                 }
+                "dim-solo" | "dim-10" | "dim-20" | "dim-30" => {
+                    let a = &mut e.ajustes;
+                    match id {
+                        "dim-solo" => a.dim_solo = Some(!a.dim_solo.unwrap_or(false)),
+                        _ => {
+                            a.dim_solo = Some(true);
+                            a.dim_db = Some(-(id[4..].parse::<f32>().unwrap_or(20.0)));
+                        }
+                    }
+                    e.ajustes.guardar();
+                    e.aplicar_metronomo();
+                    e.vista_metronomo(&w);
+                    let a = &e.ajustes;
+                    w.set_estado(if a.dim_solo.unwrap_or(false) { format!("Dim Solo: con una pista en solo, las demás bajan {:.0} dB", -a.dim_db.unwrap_or(-20.0)) } else { "Dim Solo apagado: el solo calla a las demás".to_string() }.into());
+                }
                 "config-metronomo" => {
                     e.vista_metronomo(&w);
                     w.invoke_mostrar_metronomo();
@@ -4201,6 +4248,7 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
     // ── Metrónomo ──
     {
         let (estado, debil) = (estado.clone(), ventana.as_weak());
+        let enviar_audio_met = enviar_audio.clone();
         ventana.on_metronomo_ajuste(move |que, v| {
             let mut e = estado.borrow_mut();
             {
@@ -4213,12 +4261,47 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
                     "acentuar" => a.clic_acentuar = Some(!a.clic_acentuar.unwrap_or(true)),
                     "solo-grabando" => a.clic_solo_grabando = Some(!a.clic_solo_grabando.unwrap_or(false)),
                     "cuenta" => a.clic_cuenta = Some((v.max(0.0) as u32).min(4)),
+                    "modo" => a.clic_modo = Some((v as u32).min(1)),
+                    "estilo" => a.clic_estilo = Some((v.max(0.0) as u32).min(15)),
+                    "variacion" => a.clic_variacion = Some((v.max(0.0) as u32).min(4)),
                     _ => {}
                 }
             }
+            // Editar un paso del ritmo: parte del que suena y queda como «Propio».
+            if que == "paso" {
+                let mut r = e.ritmo_metronomo();
+                let (i, p) = ((v as usize) / 64, (v as usize) % 64);
+                if i < 6 && p < r.pasos.len() {
+                    let g = &mut r.pasos[p][i];
+                    // Nada → normal → acento → suave → nada.
+                    *g = match *g { 0 => 2, 2 => 3, 3 => 1, _ => 0 };
+                    e.ajustes.clic_propio = r.a_texto();
+                    e.ajustes.clic_propio_por_tiempo = Some(r.por_tiempo);
+                    e.ajustes.clic_estilo = Some(15);
+                }
+            }
+            // El metrónomo como audio en una pista nueva: del loop si está activo, si no de toda la canción.
+            if que == "renderizar" {
+                let sr = e.motor.sample_rate as u64;
+                let (a, b) = if e.motor.looping.load(Relaxed) && e.motor.loop_end.load(Relaxed) > e.motor.loop_start.load(Relaxed) {
+                    (e.motor.loop_start.load(Relaxed), e.motor.loop_end.load(Relaxed))
+                } else {
+                    (0, ((e.total() as f64).max(e.inicio_compas(8)) * sr as f64) as u64)
+                };
+                let estilo = e.ajustes.clic_estilo.unwrap_or(0) as usize;
+                let nombre = if estilo >= 15 { "Batería (ritmo propio)".to_string() } else { format!("Batería ({})", engine::bateria::estilos()[estilo.min(14)]) };
+                let (motor, enviar) = (e.motor.clone(), enviar_audio_met.clone());
+                if let Some(w) = debil.upgrade() {
+                    w.set_estado("Renderizando el ritmo…".into());
+                }
+                std::thread::spawn(move || {
+                    let audio = motor.renderizar_metronomo(a, b);
+                    let _ = enviar.send(importar::AudioImportado { modo: 0, pista: None, inicio: a, archivos: vec![(nombre, Ok(audio))] });
+                });
+            }
             e.ajustes.guardar();
             e.aplicar_metronomo();
-            if que == "probar" || matches!(que.as_str(), "sonido" | "subdivision" | "acentuar" | "acento") {
+            if que == "probar" || matches!(que.as_str(), "sonido" | "subdivision" | "acentuar" | "acento" | "estilo" | "variacion" | "modo") {
                 // Un compás de prueba, solo (sin la canción).
                 let compas = e.motor.compas_de_prueba(bpm());
                 e.motor.preview_loop.store(false, Relaxed);
@@ -4890,6 +4973,13 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
                     e.poner_acorde(t, &nombre, zona);
                     w.set_estado(format!("Acorde {nombre} puesto (si está dentro del loop, ocupa toda la zona)").into());
                 }
+                ("asistente", _) => {
+                    // Con un acorde: después de él; en un lugar vacío: en ese compás.
+                    e.asis_t = match i.and_then(|i| e.acordes.get(i)) { Some(c) => c.fin, None => { let (k, _) = e.compas_en(t); e.inicio_compas(k) } };
+                    e.vista_asistente(&w);
+                    w.invoke_mostrar_asistente();
+                    return;
+                }
                 ("escribir", _) => {
                     e.pedido = Some(Pedido::AcordeNuevo(t));
                     w.set_pedir_titulo("Escribir un acorde".into());
@@ -4940,6 +5030,38 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
                 _ => return,
             }
             e.globales_version += 1;
+        });
+    }
+    // ── Asistente de acordes ──
+    {
+        let (estado, debil) = (estado.clone(), ventana.as_weak());
+        ventana.on_asistente(move |que, valor| {
+            let Some(w) = debil.upgrade() else { return };
+            let mut e = estado.borrow_mut();
+            match que.as_str() {
+                "complejidad" => e.asis_complejidad = valor.parse().unwrap_or(0),
+                "poner" => {
+                    e.paso();
+                    let t = e.asis_t;
+                    e.poner_acorde(t + 1e-4, &valor, None);
+                    // El próximo, en el compás siguiente.
+                    let (k, _) = e.compas_en(t + 1e-4);
+                    e.asis_t = e.inicio_compas(k + 1);
+                    e.globales_version += 1;
+                    w.set_estado(format!("Acorde {valor} puesto en el compás {}", k + 1).into());
+                }
+                "escuchar" => {
+                    if let Some(notas) = globales::notas(&valor) {
+                        let audio = asistente::sonar(&notas, e.sr());
+                        e.motor.preview_loop.store(false, Relaxed);
+                        e.motor.preview_pos.store(0, Relaxed);
+                        e.motor.preview.store(Some(Arc::new(audio)));
+                    }
+                    return;
+                }
+                _ => return,
+            }
+            e.vista_asistente(&w);
         });
     }
     // ── Pista de arreglo: secciones ──
@@ -5862,6 +5984,13 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
                 e.pistas[1].salida = Some(b);
                 e.reconstruir_grafo();
                 e.refrescar_canales();
+            }
+            Ok("metronomo") => {
+                let mut e = estado.borrow_mut();
+                e.ajustes.clic_modo = Some(1);
+                e.ajustes.clic_estilo = Some(3);
+                e.vista_metronomo(&ventana);
+                ventana.invoke_mostrar_metronomo();
             }
             Ok("secciones") => {
                 // Pista de arreglo: tres secciones, duplicar el verso y llevar la intro al final.

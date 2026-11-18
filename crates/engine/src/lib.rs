@@ -1,5 +1,6 @@
 //! Motor de audio en tiempo real. El hilo de audio solo lee atómicos, un `ArcSwap`
 //! con el grafo de pistas y ring buffers sin locks: no bloquea ni reserva memoria.
+pub mod bateria;
 mod caja;
 mod devices;
 pub mod loudness;
@@ -546,6 +547,11 @@ pub struct Engine {
     pub clic_subdivision: std::sync::atomic::AtomicUsize,
     pub clic_acentuar: AtomicBool,
     pub clic_solo_grabando: AtomicBool,
+    /// Metrónomo de batería: el ritmo que suena en vez del clic (`None`: el clic de siempre).
+    pub clic_bateria: ArcSwapOption<bateria::Ritmo>,
+    /// Dim Solo: con alguna pista en solo, las demás no se callan sino que bajan `dim_db` dB.
+    pub dim_solo: AtomicBool,
+    pub dim_db: AtomicF32,
     /// Cuenta previa en curso: frames que faltan y los que dura (el transporte espera parado y suena
     /// solo el clic; al terminar arranca, y graba si `grabar_tras_cuenta`).
     pub cuenta: AtomicU64,
@@ -845,6 +851,9 @@ impl Engine {
             clic_subdivision: std::sync::atomic::AtomicUsize::new(1),
             clic_acentuar: AtomicBool::new(true),
             clic_solo_grabando: AtomicBool::new(false),
+            clic_bateria: ArcSwapOption::empty(),
+            dim_solo: AtomicBool::new(false),
+            dim_db: AtomicF32::new(-20.0),
             cuenta: AtomicU64::new(0),
             cuenta_total: AtomicU64::new(0),
             grabar_tras_cuenta: AtomicBool::new(false),
@@ -1002,8 +1011,14 @@ impl Engine {
             }
             // Exportando stems, solo las pistas elegidas van a la salida (los envíos se siguen calculando).
             let to_out = if only.is_some() { elegida(&node.params) } else { node.to_master };
-            let audible = !p.mute.load(Relaxed) && (!any_solo || p.solo.load(Relaxed) || node.bus || only.is_some());
-            if p.apply(tmp, p.gain.get(), audible) {
+            let mut audible = !p.mute.load(Relaxed) && (!any_solo || p.solo.load(Relaxed) || node.bus || only.is_some());
+            // Dim Solo: las que no están en solo se oyen bajitas (las silenciadas siguen calladas).
+            let mut ganancia = p.gain.get();
+            if !audible && !p.mute.load(Relaxed) && any_solo && self.dim_solo.load(Relaxed) && only.is_none() {
+                audible = true;
+                ganancia *= fx::db(self.dim_db.get().clamp(-60.0, 0.0));
+            }
+            if p.apply(tmp, ganancia, audible) {
                 if to_out {
                     out.iter_mut().zip(tmp.iter()).for_each(|(o, s)| *o = [o[0] + s[0], o[1] + s[1]]);
                 }
@@ -1044,14 +1059,36 @@ impl Engine {
 
     /// Clic del metrónomo siguiendo el mapa de tempo; acento en el primer tiempo del compás.
     fn click(&self, out: &mut [[f32; 2]], pos: u64) {
-        let (sr, unit) = (self.sample_rate as f64, self.unit.load(Relaxed));
-        let map = self.tempo.load();
+        let ritmo = self.clic_bateria.load_full();
         for (i, o) in out.iter_mut().enumerate() {
-            let f = (pos + i as u64) as f64;
-            let b = beats_at(&map, sr, unit, f);
-            let v = self.muestra_clic(b, beat_len(sr, bpm_at(&map, f), unit) / sr);
+            let v = self.clic_en(pos + i as u64, ritmo.as_deref());
             *o = [o[0] + v, o[1] + v];
         }
+    }
+
+    /// El metrónomo (clic o batería) en el frame `f` de la canción.
+    fn clic_en(&self, f: u64, ritmo: Option<&bateria::Ritmo>) -> f32 {
+        let (sr, unit) = (self.sample_rate as f64, self.unit.load(Relaxed));
+        let map = self.tempo.load();
+        let f = f as f64;
+        let b = beats_at(&map, sr, unit, f);
+        let dur = beat_len(sr, bpm_at(&map, f), unit) / sr;
+        match ritmo {
+            Some(r) => (bateria::muestra(r, b, self.beats.load(Relaxed).max(1) as u64, dur) * fx::db(self.clic_nivel.get()) as f64) as f32,
+            None => self.muestra_clic(b, dur),
+        }
+    }
+
+    /// El metrónomo (clic o batería) de `desde` a `hasta` (frames), como audio: para «renderizar a
+    /// audio» el ritmo de batería en una pista.
+    pub fn renderizar_metronomo(&self, desde: u64, hasta: u64) -> Vec<[f32; 2]> {
+        let ritmo = self.clic_bateria.load_full();
+        (desde..hasta)
+            .map(|f| {
+                let v = self.clic_en(f, ritmo.as_deref());
+                [v, v]
+            })
+            .collect()
     }
 
     /// Una muestra del metrónomo en el tiempo `b` (en tiempos desde el compás 1, con decimales);
@@ -1090,9 +1127,16 @@ impl Engine {
         let sr = self.sample_rate as f64;
         let beats = self.beats.load(Relaxed).max(1) as f64;
         let dur = 60.0 / bpm.max(20.0) as f64 * 4.0 / self.unit.load(Relaxed).max(1) as f64;
-        (0..(beats * dur * sr) as usize)
+        let ritmo = self.clic_bateria.load_full();
+        // La batería se escucha dos compases (para oír el ritmo entero y cómo vuelve).
+        let compases = if ritmo.is_some() { 2.0 } else { 1.0 };
+        (0..(compases * beats * dur * sr) as usize)
             .map(|i| {
-                let v = self.muestra_clic(i as f64 / sr / dur, dur);
+                let b = i as f64 / sr / dur;
+                let v = match ritmo.as_deref() {
+                    Some(r) => (bateria::muestra(r, b, beats as u64, dur) * fx::db(self.clic_nivel.get()) as f64) as f32,
+                    None => self.muestra_clic(b, dur),
+                };
                 [v, v]
             })
             .collect()

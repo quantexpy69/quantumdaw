@@ -97,6 +97,9 @@ export component BarraMenu inherits Rectangle {
     in property <int> vista;
     in property <bool> loop;
     in property <bool> metronomo;
+    // Dim Solo: las demás pistas bajan (no se callan) cuando hay alguna en solo, y cuánto.
+    in property <bool> dim-solo;
+    in property <float> dim-db: -20;
     in property <bool> sonando;
     in property <bool> hay-region;
     in property <bool> hay-pista;
@@ -148,6 +151,10 @@ export component BarraMenu inherits Rectangle {
                 { texto: "Eliminar región", atajo: "Supr", id: "borrar-region", activo: hay-region },
                 { texto: "Copiar cadena de efectos", atajo: "", id: "copiar-cadena", separado: true, activo: true },
                 { texto: "Pegar cadena de efectos", atajo: "", id: "pegar-cadena", activo: hay-cadena-copiada },
+                { texto: "Dim Solo: las demás bajan en vez de callarse", atajo: "", id: "dim-solo", marcado: dim-solo, separado: true, activo: true },
+                { texto: "    Dim: bajar 10 dB", atajo: "", id: "dim-10", marcado: dim-solo && dim-db > -15, activo: true },
+                { texto: "    Dim: bajar 20 dB", atajo: "", id: "dim-20", marcado: dim-solo && dim-db <= -15 && dim-db > -25, activo: true },
+                { texto: "    Dim: bajar 30 dB", atajo: "", id: "dim-30", marcado: dim-solo && dim-db <= -25, activo: true },
                 { texto: "Eliminar pista", atajo: "", id: "borrar-pista", separado: true, activo: hay-pista },
             ];
             elegir(id) => { accion(id); }

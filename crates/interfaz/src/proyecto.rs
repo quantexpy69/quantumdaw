@@ -67,6 +67,16 @@ pub struct Ajustes {
     pub clic_acentuar: Option<bool>,
     pub clic_solo_grabando: Option<bool>,
     pub clic_cuenta: Option<u32>,
+    /// Metrónomo de batería: tipo (0 clic, 1 batería), estilo (15 = el propio), variación y el
+    /// ritmo propio (una cadena por instrumento, con sus pasos por tiempo).
+    pub clic_modo: Option<u32>,
+    pub clic_estilo: Option<u32>,
+    pub clic_variacion: Option<u32>,
+    pub clic_propio: Vec<String>,
+    pub clic_propio_por_tiempo: Option<u32>,
+    /// Dim Solo y cuánto bajan las demás (dB).
+    pub dim_solo: Option<bool>,
+    pub dim_db: Option<f32>,
     /// Carpetas favoritas del navegador de archivos.
     pub favoritas: Vec<PathBuf>,
     /// Escuchar el archivo al elegirlo en el navegador (sin ajuste = sí).
