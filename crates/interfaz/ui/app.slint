@@ -390,10 +390,21 @@ export component Ventana inherits Window {
     in property <int> asis-complejidad;
     callback asistente(string, string);
     callback mostrar-asistente();
-    // Separar en pistas con IA: si está instalado, el comando para instalarlo y empezar (modo).
-    in property <bool> separador-instalado;
-    in property <string> separador-comando;
-    callback separar-iniciar(int);
+    // Separar en pistas con IA: motores instalados, qué pistas (bits: voz, batería, bajo,
+    // guitarra, piano, otros), «Resto», motor elegido, avance e instalación.
+    in property <bool> separador-cpu;
+    in property <bool> separador-gpu;
+    in-out property <int> sep-mascara: 63;
+    in-out property <bool> sep-resto: true;
+    in-out property <bool> sep-usar-gpu: true;
+    in property <bool> sep-activo;
+    in property <float> sep-progreso;
+    in property <string> sep-texto;
+    in property <bool> sep-instalando;
+    in property <string> sep-log;
+    callback separar-iniciar(int, bool, bool);
+    callback separar-cancelar();
+    callback separar-instalar(string);
     callback mostrar-separar();
     mostrar-separar => { separar-popup.show(); }
     mostrar-asistente => { asistente-popup.show(); }
@@ -1204,48 +1215,168 @@ export component Ventana inherits Window {
     }
 
     separar-popup := PopupWindow {
-        x: (root.width - 460px) / 2;
-        y: 140px;
-        width: 460px;
-        close-policy: close-on-click-outside;
+        x: (root.width - 560px) / 2;
+        y: 90px;
+        width: 560px;
+        // No se cierra sola: mientras separa o instala, el avance queda a la vista (se cierra con la ✕).
+        close-policy: no-auto-close;
         Rectangle {
             background: Tema.emergente;
             border-radius: Tema.r-grande;
             border-width: 1px;
             border-color: Tema.borde;
-            drop-shadow-blur: 20px;
-            drop-shadow-offset-y: 6px;
-            drop-shadow-color: #000000b0;
+            drop-shadow-blur: 24px;
+            drop-shadow-offset-y: 8px;
+            drop-shadow-color: #000000b8;
             VerticalLayout {
-                padding: 16px;
-                spacing: 10px;
-                Text { text: "Separar en pistas con IA"; font-size: 16px; font-weight: 800; color: Tema.texto; }
-                Text {
-                    text: separador-instalado
-                        ? "Separa la región en voz, batería, bajo, guitarra, piano y otros con un modelo que corre en tu computadora (sin internet). Las pistas nuevas quedan alineadas debajo y la región original se silencia."
-                        : "El separador todavía no está instalado. Es libre (demucs.cpp y el modelo htdemucs de 6 pistas, licencia MIT), funciona sin internet y ocupa unos 60 MB. Para instalarlo, ejecuta una vez en una terminal:";
-                    font-size: Tema.texto-normal;
-                    color: Tema.tenue;
-                    wrap: word-wrap;
+                padding: 18px;
+                spacing: 12px;
+                HorizontalLayout {
+                    Text { text: "Separar en pistas con IA"; font-size: 17px; font-weight: 800; color: Tema.texto; horizontal-stretch: 1; }
+                    Rectangle {
+                        width: 26px;
+                        height: 26px;
+                        border-radius: 13px;
+                        background: zona-cerrar-sep.has-hover ? Tema.superficie-elevada : transparent;
+                        Text { text: "✕"; font-size: 12px; color: Tema.tenue; }
+                        zona-cerrar-sep := TouchArea { mouse-cursor: pointer; clicked => { separar-popup.close(); teclas.focus(); } }
+                    }
                 }
-                if !separador-instalado: Rectangle {
-                    height: 30px;
-                    border-radius: Tema.r-chico;
-                    background: Tema.hondo;
-                    border-width: 1px;
-                    border-color: Tema.separador;
-                    TextInput { x: 8px; width: parent.width - 16px; text: separador-comando; read-only: true; font-size: Tema.texto-chico; color: Tema.texto; vertical-alignment: center; single-line: true; }
+                Text { text: "Elige los instrumentos que quieres en pistas separadas. Todo corre en tu computadora, sin internet."; font-size: Tema.texto-normal; color: Tema.tenue; wrap: word-wrap; }
+                // Los seis instrumentos, con su color y su dibujo (clic: elegir o no).
+                for fila in 2: HorizontalLayout {
+                    spacing: 8px;
+                    for col in 3: Rectangle {
+                        property <int> k: fila * 3 + col;
+                        property <bool> on: Math.mod(Math.floor(sep-mascara / Math.pow(2, k)), 2) == 1;
+                        property <color> c: [#e5534b, #e0a020, #3f8fe0, #4cb860, #a070e0, #8a93a3][k];
+                        height: 86px;
+                        horizontal-stretch: 1;
+                        border-radius: Tema.r-medio;
+                        background: on ? c.with-alpha(0.22) : (zona-fuente.has-hover ? Tema.superficie-elevada : Tema.hondo);
+                        border-width: on ? 2px : 1px;
+                        border-color: on ? c : Tema.separador;
+                        animate background, border-color { duration: 120ms; }
+                        Path {
+                            x: (parent.width - 34px) / 2;
+                            y: 12px;
+                            width: 34px;
+                            height: 34px;
+                            viewbox-width: 24;
+                            viewbox-height: 24;
+                            stroke: on ? c.brighter(0.25) : Tema.tenue;
+                            stroke-width: 1.8px;
+                            fill: transparent;
+                            commands: [
+                                "M 9 4 A 3 3 0 0 1 15 4 L 15 11 A 3 3 0 0 1 9 11 Z M 5 11 A 7 7 0 0 0 19 11 M 12 18 L 12 22 M 8 22 L 16 22",
+                                "M 3 9 A 9 3 0 0 0 21 9 A 9 3 0 0 0 3 9 Z M 3 9 L 3 16 A 9 3 0 0 0 21 16 L 21 9 M 7 3 L 11 7 M 17 3 L 13 7",
+                                "M 12 12 L 22 2 M 20 1 L 23 4 M 8 10 A 4 4 0 1 0 14 16 A 2.5 2.5 0 0 0 12 13 A 2.5 2.5 0 0 0 8 10 Z M 7 15 L 9 17",
+                                "M 13 11 L 20 4 M 18 2 L 22 6 M 9 9 A 5 5 0 1 0 15 15 A 3 3 0 0 0 13 12 A 3 3 0 0 0 9 9 Z M 9 14 A 1 1 0 1 0 10 15",
+                                "M 2 6 L 22 6 L 22 19 L 2 19 Z M 6 6 L 6 19 M 10 6 L 10 19 M 14 6 L 14 19 M 18 6 L 18 19 M 5 6 L 5 13 L 7 13 L 7 6 M 13 6 L 13 13 L 15 13 L 15 6",
+                                "M 9 18 L 9 5 L 20 3 L 20 16 M 9 18 A 2.5 2 0 1 1 4 18 A 2.5 2 0 1 1 9 18 M 20 16 A 2.5 2 0 1 1 15 16 A 2.5 2 0 1 1 20 16"
+                            ][k];
+                        }
+                        Text { y: 54px; width: parent.width; text: ["Voz", "Batería", "Bajo", "Guitarra", "Piano", "Otros"][k]; font-size: 13px; font-weight: 700; color: on ? Tema.texto : Tema.tenue; horizontal-alignment: center; }
+                        if on: Rectangle {
+                            x: parent.width - 22px;
+                            y: 6px;
+                            width: 16px;
+                            height: 16px;
+                            border-radius: 8px;
+                            background: c;
+                            Text { text: "✓"; font-size: 10px; font-weight: 800; color: white; }
+                        }
+                        zona-fuente := TouchArea {
+                            enabled: !sep-activo;
+                            mouse-cursor: pointer;
+                            clicked => { sep-mascara = on ? sep-mascara - Math.pow(2, k) : sep-mascara + Math.pow(2, k); }
+                        }
+                    }
                 }
-                if !separador-instalado: Text { text: "Después vuelve a elegir «Separar en pistas con IA…»."; font-size: Tema.texto-chico; color: Tema.apagado; }
-                for m[k] in ["Voz y acompañamiento (2 pistas)", "Voz, batería, bajo y otros (4 pistas)", "Voz, batería, bajo, guitarra, piano y otros (6 pistas)"]: Rectangle {
-                    visible: separador-instalado;
-                    height: separador-instalado ? 34px : 0px;
-                    border-radius: Tema.r-chico;
-                    background: zona-modo-sep.has-hover ? Tema.superficie-acento : Tema.hondo;
-                    border-width: 1px;
-                    border-color: Tema.separador;
-                    Text { x: 12px; text: m; font-size: Tema.texto-normal; font-weight: 600; color: Tema.texto; vertical-alignment: center; }
-                    zona-modo-sep := TouchArea { mouse-cursor: pointer; clicked => { separar-iniciar(k); separar-popup.close(); teclas.focus(); } }
+                HorizontalLayout {
+                    spacing: 8px;
+                    CasillaAudio { activa: sep-resto; clic => { sep-resto = !sep-resto; } }
+                    Text { text: "Lo que no elijas, junto en una pista «Resto»"; font-size: Tema.texto-normal; color: Tema.texto; vertical-alignment: center; horizontal-stretch: 1; }
+                    for t[k] in ["Todo", "Voz + música"]: Rectangle {
+                        width: 92px;
+                        border-radius: Tema.r-chico;
+                        background: zona-rapido.has-hover ? Tema.superficie-elevada : Tema.hondo;
+                        border-width: 1px;
+                        border-color: Tema.separador;
+                        Text { text: t; font-size: Tema.texto-chico; color: Tema.texto; }
+                        zona-rapido := TouchArea { mouse-cursor: pointer; clicked => { if k == 0 { sep-mascara = 63; } else { sep-mascara = 1; sep-resto = true; } } }
+                    }
+                }
+                // Motor: procesador o GPU (cada uno se instala desde aquí).
+                Text { text: "MOTOR"; font-size: 10px; font-weight: 800; letter-spacing: 1px; color: Tema.tenue; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    for m[k] in [{ t: "Procesador", d: "demucs.cpp · 60 MB", ok: separador-cpu }, { t: "GPU NVIDIA", d: "PyTorch CUDA · 2,5 GB · mucho más rápido", ok: separador-gpu }]: Rectangle {
+                        height: 54px;
+                        horizontal-stretch: 1;
+                        border-radius: Tema.r-medio;
+                        property <bool> elegido: (k == 1) == sep-usar-gpu;
+                        background: elegido && m.ok ? Tema.superficie-acento : Tema.hondo;
+                        border-width: 1px;
+                        border-color: elegido && m.ok ? Tema.acento : Tema.separador;
+                        VerticalLayout {
+                            padding: 8px;
+                            spacing: 2px;
+                            Text { text: m.t + (m.ok ? "" : "  (sin instalar)"); font-size: Tema.texto-normal; font-weight: 700; color: elegido && m.ok ? white : Tema.texto; }
+                            Text { text: m.d; font-size: 9.5px; color: elegido && m.ok ? #ffffffc0 : Tema.apagado; overflow: elide; }
+                        }
+                        TouchArea { enabled: m.ok && !sep-activo; mouse-cursor: pointer; clicked => { sep-usar-gpu = k == 1; } }
+                        if !m.ok: Rectangle {
+                            x: parent.width - 86px;
+                            y: (parent.height - 26px) / 2;
+                            width: 78px;
+                            height: 26px;
+                            border-radius: Tema.r-chico;
+                            background: sep-instalando ? Tema.hondo : (zona-inst.has-hover ? Tema.acento : Tema.superficie-acento);
+                            Text { text: sep-instalando ? "…" : "Instalar"; font-size: Tema.texto-chico; font-weight: 700; color: white; }
+                            zona-inst := TouchArea { enabled: !sep-instalando && !sep-activo; mouse-cursor: pointer; clicked => { separar-instalar(k == 1 ? "gpu" : "cpu"); } }
+                        }
+                    }
+                }
+                if sep-instalando: Text { text: "Instalando: " + sep-log; font-size: 9.5px; color: Tema.tenue; overflow: elide; }
+                // Avance, con los colores de los instrumentos.
+                if sep-activo: Rectangle {
+                    height: 10px;
+                    border-radius: 5px;
+                    background: #ffffff12;
+                    clip: true;
+                    Rectangle {
+                        x: 0;
+                        width: parent.width * sep-progreso;
+                        border-radius: 5px;
+                        background: @linear-gradient(90deg, #e5534b 0%, #e0a020 25%, #3f8fe0 50%, #4cb860 75%, #a070e0 100%);
+                        animate width { duration: 300ms; }
+                    }
+                }
+                if sep-activo: Text { text: sep-texto; font-size: Tema.texto-chico; color: Tema.texto; overflow: elide; }
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 8px;
+                    if sep-activo: Rectangle {
+                        width: 110px;
+                        height: 32px;
+                        border-radius: Tema.r-chico;
+                        background: zona-cancelar-sep.has-hover ? Tema.grabar : Tema.hondo;
+                        border-width: 1px;
+                        border-color: Tema.grabar;
+                        Text { text: "Cancelar"; font-size: Tema.texto-normal; font-weight: 700; color: Tema.texto; }
+                        zona-cancelar-sep := TouchArea { mouse-cursor: pointer; clicked => { separar-cancelar(); } }
+                    }
+                    if !sep-activo: Rectangle {
+                        width: 180px;
+                        height: 32px;
+                        property <bool> puede: (separador-cpu || separador-gpu) && (sep-mascara > 0 || sep-resto);
+                        border-radius: Tema.r-chico;
+                        opacity: puede ? 1 : 0.45;
+                        background: zona-separar.has-hover && puede ? Tema.acento : Tema.superficie-acento;
+                        Text { text: "Separar"; font-size: Tema.texto-normal; font-weight: 800; color: white; }
+                        zona-separar := TouchArea { enabled: puede; mouse-cursor: pointer; clicked => { separar-iniciar(sep-mascara, sep-resto, sep-usar-gpu && separador-gpu); } }
+                    }
                 }
             }
         }

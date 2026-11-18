@@ -482,6 +482,8 @@ struct Estado {
     ondas_region: Vec<(usize, usize)>,
     /// Regiones que se están procesando con la curva de tono (por su clave).
     tono_en_curso: Vec<u64>,
+    /// Separación con IA en curso: su aviso para cancelarla.
+    sep_cancelar: Option<Arc<std::sync::atomic::AtomicBool>>,
     /// Notas del piano roll (se actualizan en su lugar para no cortar el arrastre).
     roll_modelo: Rc<VecModel<NotaRoll>>,
 }
@@ -1995,6 +1997,7 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
         previa_pedida: String::new(),
         ondas_region: vec![],
         tono_en_curso: vec![],
+        sep_cancelar: None,
         roll_modelo: Rc::new(VecModel::default()),
     }));
     // Teclados y controladores MIDI: tocan las pistas de instrumento armadas o en monitoreo.
@@ -2957,10 +2960,38 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
     {
         let (estado, debil) = (estado.clone(), ventana.as_weak());
         let enviar = enviar_sep.clone();
-        ventana.on_separar_iniciar(move |modo| {
+        ventana.on_separar_iniciar(move |mascara, resto, gpu| {
             let Some(w) = debil.upgrade() else { return };
-            let e = estado.borrow();
-            w.set_estado(match e.separar_region(modo.max(0) as u32, &enviar) { Ok(t) | Err(t) => t }.into());
+            let mut e = estado.borrow_mut();
+            let cancelar = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            match e.separar_region(mascara.max(0) as u32, resto, gpu, &enviar, cancelar.clone()) {
+                Ok(t) => {
+                    e.sep_cancelar = Some(cancelar);
+                    w.set_sep_activo(true);
+                    w.set_sep_progreso(0.0);
+                    w.set_sep_texto(t.clone().into());
+                    w.set_estado(t.into());
+                }
+                Err(t) => w.set_estado(t.into()),
+            }
+        });
+    }
+    {
+        let estado = estado.clone();
+        ventana.on_separar_cancelar(move || {
+            if let Some(c) = &estado.borrow().sep_cancelar {
+                c.store(true, Relaxed);
+            }
+        });
+    }
+    {
+        let debil = ventana.as_weak();
+        let enviar = enviar_sep.clone();
+        ventana.on_separar_instalar(move |cual| {
+            let Some(w) = debil.upgrade() else { return };
+            w.set_sep_instalando(true);
+            w.set_sep_log(if cual == "gpu" { "preparando (la descarga es grande, puede tardar)…" } else { "descargando y compilando (unos minutos)…" }.into());
+            separar::instalar(&cual, &enviar);
         });
     }
     // Navegador: favoritas, búsqueda y escucha previa (se lee en otro hilo).
@@ -3385,10 +3416,11 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
                         w.set_estado("Elige una región de audio para separarla".into());
                         return;
                     }
-                    w.set_separador_instalado(separar::instalado().is_some());
-                    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/instalar-separador.sh");
-                    let script = script.canonicalize().unwrap_or(script);
-                    w.set_separador_comando(format!("bash \"{}\"", script.display()).into());
+                    w.set_separador_cpu(separar::instalado_cpu().is_some());
+                    w.set_separador_gpu(separar::instalado_gpu().is_some());
+                    if separar::instalado_gpu().is_none() {
+                        w.set_sep_usar_gpu(false);
+                    }
                     w.invoke_mostrar_separar();
                 }
                 "config-metronomo" => {
@@ -5764,8 +5796,29 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
             // Separación con IA: avance y pistas listas.
             while let Ok(m) = recibir_sep.try_recv() {
                 match m {
-                    separar::Separacion::Progreso(t) | separar::Separacion::Error(t) => w.set_estado(t.into()),
+                    separar::Separacion::Progreso(p, t) => {
+                        w.set_sep_progreso(p);
+                        w.set_sep_texto(t.clone().into());
+                        w.set_estado(t.into());
+                    }
+                    separar::Separacion::Error(t) => {
+                        w.set_sep_activo(false);
+                        e.sep_cancelar = None;
+                        w.set_estado(t.into());
+                    }
+                    separar::Separacion::Instalando(l) => w.set_sep_log(l.into()),
+                    separar::Separacion::Instalado(ok, t) => {
+                        w.set_sep_instalando(false);
+                        w.set_separador_cpu(separar::instalado_cpu().is_some());
+                        w.set_separador_gpu(separar::instalado_gpu().is_some());
+                        if ok && separar::instalado_gpu().is_some() {
+                            w.set_sep_usar_gpu(true);
+                        }
+                        w.set_estado(t.into());
+                    }
                     separar::Separacion::Listo { nombre, inicio, region, pistas } => {
+                        w.set_sep_activo(false);
+                        e.sep_cancelar = None;
                         let aviso = e.colocar_separadas(&nombre, inicio, region, pistas);
                         w.set_total(e.total());
                         e.refrescar_dispositivos();
@@ -6082,6 +6135,16 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
                 e.pistas[1].salida = Some(b);
                 e.reconstruir_grafo();
                 e.refrescar_canales();
+            }
+            Ok("separar") => {
+                ventana.set_separador_cpu(true);
+                ventana.set_separador_gpu(false);
+                ventana.set_sep_usar_gpu(false);
+                ventana.set_sep_mascara(0b001011);
+                ventana.set_sep_activo(true);
+                ventana.set_sep_progreso(0.42);
+                ventana.set_sep_texto("Separando «Canción» con el procesador… 42 % · faltan unos 75 s".into());
+                ventana.invoke_mostrar_separar();
             }
             Ok("metronomo") => {
                 let mut e = estado.borrow_mut();
