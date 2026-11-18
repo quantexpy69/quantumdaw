@@ -2,7 +2,7 @@
 // panel inferior (dispositivos o mixer), biblioteca y barra de estado.
 import { AboutSlint } from "std-widgets.slint";
 import { Tema, Escala, Vidrio, Iconos, Arrastre } from "tema.slint";
-import { AcordeVista, TempoVista, NotaAfinacion, Canal, Medicion, PistaArreglo, Region, Entrada, Parametro, Dispositivo, TipoEfecto, Libreria, Ficha, DispositivoAudio, NotaRoll, Simbolo, Linea } from "tipos.slint";
+import { ZonaEspectro, AcordeVista, TempoVista, NotaAfinacion, Canal, Medicion, PistaArreglo, Region, Entrada, Parametro, Dispositivo, TipoEfecto, Libreria, Ficha, DispositivoAudio, NotaRoll, Simbolo, Linea } from "tipos.slint";
 import { BotonIcono, Pestana } from "controles.slint";
 import { VistaMixer } from "mixer.slint";
 import { VistaArreglo } from "arreglo.slint";
@@ -13,6 +13,7 @@ import { BarraMenu } from "menus.slint";
 import { PianoRoll } from "pianoroll.slint";
 import { Partitura } from "partitura.slint";
 import { EditorAfinacion } from "afinacion.slint";
+import { EditorEspectro } from "espectro.slint";
 import { Bienvenida } from "bienvenida.slint";
 import { Arranque } from "arranque.slint";
 
@@ -240,6 +241,22 @@ export component Ventana inherits Window {
     callback afinacion-auto(string, float);
     callback afinacion-dibujar(float, float, bool);
     callback afinacion-borrar-dibujo();
+    // Editor espectral.
+    in property <bool> espectro-activo;
+    in property <image> espectro-imagen;
+    in property <float> espectro-largo;
+    in property <float> espectro-fmax: 24000;
+    in property <float> espectro-px: 120;
+    in property <[ZonaEspectro]> espectro-zonas;
+    in property <string> espectro-estado;
+    in property <float> espectro-cursor: -1;
+    in property <float> espectro-posicion;
+    callback espectro-zona(float, float, float, float, string, float);
+    callback espectro-deshacer();
+    callback espectro-restablecer();
+    callback espectro-escuchar(float, float);
+    callback espectro-cambiar-posicion(float);
+    callback espectro-zoom(float);
     in property <[color]> colores;
     in property <string> detalle;
     // Canción abierta (título para la ventana) y pantalla de bienvenida.
@@ -787,6 +804,7 @@ export component Ventana inherits Window {
             }
             // En la pestaña Afinación, Espacio toca (o para) la frase sola desde su posición.
             if e.text == " " && ver-mixer && pestana-panel == 4 && afinacion-activa && !grabando { afinacion-escuchar(-3); return accept; }
+            if e.text == " " && ver-mixer && pestana-panel == 5 && espectro-activo && !grabando { espectro-escuchar(-1, -1); return accept; }
             if e.text == " " { if grabando { accion("grabar"); } else { reproducir(); } return accept; }
             if e.text == Key.Home { ir-al-inicio(); return accept; }
             if e.text == Key.End { ir-al-final(); return accept; }
@@ -1133,6 +1151,7 @@ export component Ventana inherits Window {
                                     Pestana { texto: "Piano roll"; activa: pestana-panel == 2; clic => { pestana-panel = 2; teclas.focus(); } }
                                     Pestana { texto: "Partitura"; activa: pestana-panel == 3; clic => { pestana-panel = 3; teclas.focus(); } }
                                     Pestana { texto: "Afinación"; activa: pestana-panel == 4; clic => { pestana-panel = 4; accion("afinar"); teclas.focus(); } }
+                                    Pestana { texto: "Espectro"; activa: pestana-panel == 5; clic => { pestana-panel = 5; accion("espectro"); teclas.focus(); } }
                                     Pestana { texto: "Mixer"; activa: pestana-panel == 1; clic => { pestana-panel = 1; teclas.focus(); } }
                                     Rectangle { width: 14px; }
                                     Text {
@@ -1160,6 +1179,24 @@ export component Ventana inherits Window {
                                 eq(d, b, c, a, v) => { eq-banda(d, b, c, a, v); }
                                 hay-cadena-copiada: hay-cadena-copiada;
                                 hay-instrumento-plugin: hay-instrumento-plugin;
+                            }
+                            if pestana-panel == 5: EditorEspectro {
+                                vertical-stretch: 1;
+                                activo: espectro-activo;
+                                imagen: espectro-imagen;
+                                largo: espectro-largo;
+                                fmax: espectro-fmax;
+                                px-seg: espectro-px;
+                                zonas: espectro-zonas;
+                                estado: espectro-estado;
+                                cursor: espectro-cursor;
+                                posicion: espectro-posicion;
+                                zona(a, b, c, d, m, g) => { espectro-zona(a, b, c, d, m, g); teclas.focus(); }
+                                deshacer => { espectro-deshacer(); teclas.focus(); }
+                                restablecer => { espectro-restablecer(); teclas.focus(); }
+                                escuchar(a, b) => { espectro-escuchar(a, b); teclas.focus(); }
+                                cambiar-posicion(t) => { espectro-cambiar-posicion(t); teclas.focus(); }
+                                zoom(px) => { espectro-zoom(px); }
                             }
                             if pestana-panel == 2: PianoRoll {
                                 vertical-stretch: 1;

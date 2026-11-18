@@ -13,6 +13,7 @@ mod demo;
 mod dialogo;
 mod efectos;
 mod entradas;
+mod espectro;
 mod globales;
 mod grabacion;
 mod historial;
@@ -348,6 +349,7 @@ struct Estado {
     plugins_sumados: bool,
     /// Región abierta en el editor de afinación de voz.
     afinacion: Option<afinar::Sesion>,
+    espectro: Option<espectro::Sesion>,
     /// Regiones de cada pista tal como las ve el arreglo, y la región elegida (pista, región).
     regiones: Vec<Rc<VecModel<Region>>>,
     seleccion: Option<(usize, usize)>,
@@ -1666,6 +1668,7 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
         filtro_efectos: String::new(),
         plugins_sumados: false,
         afinacion: None,
+        espectro: None,
         ventanas: plugins::Ventanas::default(),
         regiones: vec![],
         seleccion: None,
@@ -3408,6 +3411,21 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
                         }
                     }
                 }
+                "espectro" => {
+                    let r = e.abrir_espectro();
+                    w.set_pestana_panel(5);
+                    w.set_ver_mixer(true);
+                    match r {
+                        Ok(t) => w.set_estado(t.into()),
+                        Err(t) => {
+                            if e.espectro.is_none() {
+                                w.set_espectro_estado(t.clone().into());
+                            }
+                            w.set_estado(t.into());
+                        }
+                    }
+                    e.vista_espectro(&w);
+                }
                 "copiar-cadena" => {
                     let copia: Vec<CopiaFx> =
                         e.fx_elegidos().iter().map(|f| CopiaFx::de(f)).collect();
@@ -3739,6 +3757,68 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
             e.reconstruir_grafo();
             e.refrescar_dispositivos();
             refrescar_efectos_canal(&e, &w);
+        });
+    }
+
+    // ── Editor espectral ──
+    {
+        let hacer = {
+            let (estado, debil) = (estado.clone(), ventana.as_weak());
+            Rc::new(move |f: &dyn Fn(&mut Estado) -> Option<String>| {
+                let Some(w) = debil.upgrade() else { return };
+                let mut e = estado.borrow_mut();
+                if let Some(t) = f(&mut e) {
+                    w.set_estado(t.into());
+                }
+                e.vista_espectro(&w);
+                w.set_total(e.total());
+            })
+        };
+        let h = hacer.clone();
+        ventana.on_espectro_zona(move |a, b, c, d, modo, db| {
+            h(&|e| {
+                e.paso();
+                e.espectro_zona(a, b, c, d, &modo, db)
+            })
+        });
+        let h = hacer.clone();
+        ventana.on_espectro_deshacer(move || {
+            h(&|e| {
+                e.paso();
+                e.espectro_deshacer();
+                Some("Última zona quitada".into())
+            })
+        });
+        let h = hacer.clone();
+        ventana.on_espectro_restablecer(move || {
+            h(&|e| {
+                e.paso();
+                e.espectro_restablecer();
+                Some("Región como estaba (sin zonas)".into())
+            })
+        });
+        let h = hacer.clone();
+        ventana.on_espectro_escuchar(move |a, b| {
+            h(&|e| {
+                e.espectro_escuchar(a, b);
+                None
+            })
+        });
+        let h = hacer.clone();
+        ventana.on_espectro_cambiar_posicion(move |t| {
+            h(&|e| {
+                e.espectro_posicion(t);
+                None
+            })
+        });
+        let h = hacer.clone();
+        ventana.on_espectro_zoom(move |px| {
+            h(&|e| {
+                if let Some(s) = e.espectro.as_mut() {
+                    s.px_seg = px.clamp(10.0, 2000.0);
+                }
+                None
+            })
         });
     }
 
@@ -4723,10 +4803,14 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
             }
             w.set_sonando(motor.playing.load(Relaxed));
             w.set_alto_total(e.alto_total);
-            // Cursor del editor de afinación.
+            // Cursor del editor de afinación y del espectral.
             let c = e.afinacion_cursor();
             if (w.get_afinacion_cursor() - c).abs() > 1e-4 {
                 w.set_afinacion_cursor(c);
+            }
+            let c = e.espectro_cursor();
+            if (w.get_espectro_cursor() - c).abs() > 1e-4 {
+                w.set_espectro_cursor(c);
             }
             // Pistas globales (acordes, tempo y compases) cuando cambian.
             let clave = (e.globales_version, bpm().to_bits(), METRICA.load(Relaxed), (e.total() / 10.0) as u32);

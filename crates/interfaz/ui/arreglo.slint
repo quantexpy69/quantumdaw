@@ -235,6 +235,7 @@ component VistaRegion inherits Rectangle {
     callback borrar();
     callback duplicar();
     callback afinar();
+    callback espectro();
     callback dividir-cursor();
     callback copiar();
     callback abrir();
@@ -527,6 +528,7 @@ component VistaRegion inherits Rectangle {
             MenuItem { title: "Quitar fundidos"; activated => { fundidos(0, 0); } }
             MenuItem { title: "Ganancia a 0 dB"; activated => { ganancia(0); } }
             if !region.midi: MenuItem { title: "Afinar la voz…"; activated => { presionar(0); afinar(); } }
+            if !region.midi: MenuItem { title: "Reparar el espectro…"; activated => { presionar(0); espectro(); } }
             MenuSeparator { }
             MenuItem { title: "Eliminar"; activated => { borrar(); } }
         }
@@ -1180,6 +1182,7 @@ export component VistaArreglo inherits Rectangle {
                 borrar => { root.region-borrar(i, j); }
                 duplicar => { root.region-duplicar(i, j); }
                 afinar => { root.accion-pista(i, "afinar"); }
+                espectro => { root.accion-pista(i, "espectro"); }
                 dividir-cursor => { root.dividir-cursor(); }
                 copiar => { root.accion-pista(i, "copiar"); }
                 abrir => { root.region-abrir(i, j); }

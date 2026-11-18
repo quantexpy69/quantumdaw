@@ -256,3 +256,13 @@ export struct TempoVista {
     bpm: float,
     compas: int,
 }
+
+// Una zona del editor espectral: de t0 a t1 segundos y de y0 a y1 (0..1, de arriba abajo); tipo:
+// 0 bajada, 1 borrada, 2 reparada.
+export struct ZonaEspectro {
+    t0: float,
+    t1: float,
+    y0: float,
+    y1: float,
+    tipo: int,
+}
