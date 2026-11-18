@@ -296,6 +296,18 @@ fn conservar_perillas(viejo: Dispositivo, nuevo: &mut Dispositivo) {
         }
     }
     nuevo.parametros = viejo.parametros;
+    // Las bandas del EQ, igual: su punto se está arrastrando.
+    if viejo.eq_bandas.row_count() == nuevo.eq_bandas.row_count() && nuevo.eq_bandas.row_count() > 0 {
+        for k in 0..nuevo.eq_bandas.row_count() {
+            if let Some(b) = nuevo.eq_bandas.row_data(k)
+                && viejo.eq_bandas.row_data(k).as_ref() != Some(&b)
+            {
+                viejo.eq_bandas.set_row_data(k, b);
+            }
+        }
+        nuevo.eq_bandas = viejo.eq_bandas;
+    }
+    (nuevo.eq_espectro, nuevo.eq_espectro_pre) = (viejo.eq_espectro, viejo.eq_espectro_pre);
     (nuevo.vivo_entrada, nuevo.vivo_salida, nuevo.vivo_reduccion) = (viejo.vivo_entrada, viejo.vivo_salida, viejo.vivo_reduccion);
     (nuevo.nivel_entrada, nuevo.nivel_salida) = (viejo.nivel_entrada, viejo.nivel_salida);
 }
@@ -367,6 +379,8 @@ struct Estado {
     midi_revisado: Instant,
     /// Último preset elegido de cada efecto (por la dirección de su `Arc`).
     presets_elegidos: std::collections::HashMap<usize, String>,
+    /// Banda elegida en el editor de cada QUANTUM EQ (por la dirección de su `Arc`).
+    eq_elegidas: std::collections::HashMap<usize, i32>,
     /// Efecto de la vista previa del panel lateral: se puede probar y ajustar antes de agregarlo.
     fx_previa: Option<(usize, Arc<Fx>)>,
     rec_contados: usize,
@@ -1009,11 +1023,10 @@ impl Estado {
 
     /// Vuelve a armar las tarjetas de la cadena de la pista elegida.
     fn refrescar_dispositivos(&self) {
-        let sr = self.sr();
         self.dispositivos.set_vec(
             self.fx_elegidos()
                 .iter()
-                .map(|f| Dispositivo { preset: self.preset_de(f), ..efectos::vista(f, sr) })
+                .map(|f| self.vista_de(f))
                 .collect::<Vec<_>>(),
         );
     }
@@ -1023,12 +1036,25 @@ impl Estado {
     /// arrastre se cortaría.
     fn refrescar_dispositivo(&self, d: usize) {
         let Some(f) = self.fx_elegidos().get(d) else { return };
-        let mut nuevo = efectos::vista(f, self.sr());
-        nuevo.preset = self.preset_de(f);
+        let mut nuevo = self.vista_de(f);
         if let Some(viejo) = self.dispositivos.row_data(d) {
             conservar_perillas(viejo, &mut nuevo);
         }
         self.dispositivos.set_row_data(d, nuevo);
+    }
+
+    /// Tarjeta de un efecto de la cadena: su vista, el preset elegido y la banda elegida del EQ.
+    fn vista_de(&self, f: &Arc<Fx>) -> Dispositivo {
+        let mut v = efectos::vista(f, self.sr());
+        v.preset = self.preset_de(f);
+        if v.editor_eq {
+            let activa = |k: i32| usize::try_from(k).ok().and_then(|k| v.eq_bandas.row_data(k)).is_some_and(|b| b.activa);
+            v.eq_elegida = match self.eq_elegidas.get(&(Arc::as_ptr(f) as usize)) {
+                Some(&k) if activa(k) => k,
+                _ => (0..8).find(|&k| activa(k)).unwrap_or(-1),
+            };
+        }
+        v
     }
 
     /// Último preset elegido de un efecto («» si no se eligió ninguno o se tocó después).
@@ -1625,6 +1651,7 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
         midi_teclados: vec![],
         midi_revisado: Instant::now(),
         presets_elegidos: Default::default(),
+        eq_elegidas: Default::default(),
         fx_previa: None,
         rec_contados: 0,
         rec_vista: vec![],
@@ -1904,6 +1931,28 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
             {
                 p.set(efectos::de_perilla(t, min, max));
                 e.refrescar_dispositivo(d as usize);
+            }
+        });
+    }
+    // Editor gráfico de QUANTUM EQ: mover, agregar, borrar o cambiar una banda (ver `efectos::eq_cambiar`).
+    {
+        let (estado, debil) = (estado.clone(), ventana.as_weak());
+        ventana.on_eq_banda(move |d, b, campo, a, c| {
+            let mut e = estado.borrow_mut();
+            let Some(f) = e.fx_elegidos().get(d as usize).cloned() else { return };
+            // Un paso para deshacer al empezar cada gesto (al agarrar una banda) y en cada cambio
+            // que no es un arrastre.
+            if !matches!(campo.as_str(), "mover" | "q" | "q-abs" | "escala") {
+                e.paso();
+            }
+            let Some(elegida) = efectos::eq_cambiar(&f, b, &campo, a, c) else { return };
+            e.eq_elegidas.insert(Arc::as_ptr(&f) as usize, elegida);
+            e.presets_elegidos.remove(&(Arc::as_ptr(&f) as usize));
+            e.refrescar_dispositivo(d as usize);
+            if campo.starts_with("agregar")
+                && let Some(w) = debil.upgrade()
+            {
+                w.set_estado(format!("Banda {} agregada: arrástrala; rueda = Q, doble clic = quitarla", elegida + 1).into());
             }
         });
     }

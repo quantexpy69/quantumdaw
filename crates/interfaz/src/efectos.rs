@@ -1,5 +1,6 @@
 //! Efectos: catálogo para agregar, escala de las perillas, valores escritos y gráficas.
-use crate::{Dispositivo, Parametro, TipoEfecto};
+use crate::{BandaEq, Dispositivo, Parametro, TipoEfecto};
+use engine::eq_pro::{self, BANDAS_EQ, P_ANALIZADOR, P_AUTO, P_CANAL, P_ESCALA, P_SOLO, POR_BANDA, Tipo};
 use engine::{Fx, FxKind};
 use slint::{ModelRc, SharedString, VecModel};
 use std::sync::{Arc, atomic::Ordering::Relaxed};
@@ -295,15 +296,234 @@ pub fn vista(fx: &Fx, sr: f32) -> Dispositivo {
         formato: crate::plugins::formato(fx).into(),
         ventana: crate::plugins::tiene_ventana(fx),
         presets: ModelRc::new(VecModel::from(crate::presets::nombres(fx).into_iter().map(SharedString::from).collect::<Vec<_>>())),
-        vivo: true,
+        vivo: fx.kind != FxKind::EqPro,
+        ..eq_vista(fx, sr)
+    }
+}
+
+// ── QUANTUM EQ ──
+// Gráfica: frecuencia logarítmica de 10 Hz a 20 kHz a lo ancho y ±24 dB a lo alto.
+const EQ_RANGO: f32 = 24.0;
+
+/// Posición horizontal (0..1) de una frecuencia y su inversa.
+pub fn eq_x(f: f32) -> f32 {
+    ((f / 10.0).log10() / 2000f32.log10()).clamp(0.0, 1.0)
+}
+pub fn eq_hz(x: f32) -> f32 {
+    10.0 * 2000f32.powf(x.clamp(0.0, 1.0))
+}
+/// Posición vertical (0..1, desde arriba) de una ganancia y su inversa.
+pub fn eq_y(db: f32) -> f32 {
+    (EQ_RANGO - db) / (2.0 * EQ_RANGO)
+}
+pub fn eq_db(y: f32) -> f32 {
+    EQ_RANGO - y * 2.0 * EQ_RANGO
+}
+
+/// Color de cada banda.
+const COLORES_EQ: [(u8, u8, u8); BANDAS_EQ] = [(0xFF, 0x6B, 0x6B), (0xFF, 0xA9, 0x4D), (0xF5, 0xD5, 0x47), (0x5F, 0xD0, 0x7A), (0x3F, 0xD2, 0xC7), (0x4F, 0x9D, 0xFF), (0x9B, 0x7B, 0xFF), (0xF0, 0x6B, 0xD6)];
+
+const NOTAS: [&str; 12] = ["Do", "Do♯", "Re", "Re♯", "Mi", "Fa", "Fa♯", "Sol", "Sol♯", "La", "La♯", "Si"];
+
+fn texto_hz(f: f32) -> String {
+    if f >= 1000.0 { format!("{:.2} kHz", f / 1000.0) } else if f >= 100.0 { format!("{f:.0} Hz") } else { format!("{f:.1} Hz") }
+}
+
+fn valores_eq(fx: &Fx) -> Vec<f32> {
+    (0..eq_pro::N_PARAMS).map(|k| fx.params.get(k).map_or(eq_pro::PARAMS[k].3, |a| a.get())).collect()
+}
+
+/// Vista del editor gráfico de QUANTUM EQ (vacía para los demás efectos).
+fn eq_vista(fx: &Fx, sr: f32) -> Dispositivo {
+    if fx.kind != FxKind::EqPro {
+        return Dispositivo::default();
+    }
+    let p = valores_eq(fx);
+    const N: usize = 240;
+    let xs: Vec<f32> = (0..N).map(|k| k as f32 / (N - 1) as f32).collect();
+    let mut suma = vec![p[eq_pro::P_SALIDA] + eq_pro::compensacion(&p, sr); N];
+    let trazo = |ys: &[f32]| {
+        let mut t = String::with_capacity(N * 14);
+        for (k, (&x, &y)) in xs.iter().zip(ys).enumerate() {
+            t.push_str(&format!("{} {:.1} {:.1} ", if k == 0 { "M" } else { "L" }, x * 1000.0, (eq_y(y) * 400.0).clamp(-20.0, 420.0)));
+        }
+        t
+    };
+    let bandas: Vec<BandaEq> = (0..BANDAS_EQ)
+        .map(|b| {
+            let bd = eq_pro::banda(&p, b);
+            let (c, n) = eq_pro::secciones(&bd, sr);
+            let ys: Vec<f32> = xs.iter().map(|&x| c[..n].iter().map(|c| eq_pro::magnitud_db(c, eq_hz(x) as f64, sr as f64)).sum::<f64>() as f32).collect();
+            if bd.on {
+                for (s, y) in suma.iter_mut().zip(&ys) {
+                    *s += y;
+                }
+            }
+            let curva = trazo(&ys);
+            let relleno = format!("{curva}L 1000 200 L 0 200 Z");
+            let db_banda = p[b * POR_BANDA + 3];
+            let tecla = (12.0 * (bd.freq / 440.0).log2() + 69.0).round() as i32;
+            let (r, g, bl) = COLORES_EQ[b];
+            BandaEq {
+                activa: bd.on,
+                tipo: Tipo::TODOS.iter().position(|t| *t == bd.tipo).unwrap_or(0) as i32,
+                canal: bd.canal as i32,
+                pendiente: bd.pendiente as i32,
+                usa_ganancia: bd.tipo.usa_ganancia(),
+                es_corte: bd.tipo.es_corte(),
+                x: eq_x(bd.freq),
+                // Los cortes, el notch y el paso banda se agarran sobre la línea de 0 dB.
+                y: eq_y(if bd.tipo.usa_ganancia() { bd.gain } else { 0.0 }),
+                hz: bd.freq,
+                db: db_banda,
+                q: bd.q,
+                color: slint::Color::from_rgb_u8(r, g, bl),
+                curva: curva.into(),
+                relleno: relleno.into(),
+                nombre: bd.tipo.nombre().into(),
+                texto_hz: texto_hz(bd.freq).into(),
+                texto_db: if bd.tipo.usa_ganancia() { format!("{db_banda:+.1} dB") } else { "—".into() }.into(),
+                texto_q: if bd.tipo.es_corte() { format!("{} dB/oct", (bd.pendiente + 1) * 12) } else { format!("{:.2}", bd.q) }.into(),
+                tecla,
+                nota: format!("{}{}", NOTAS[tecla.rem_euclid(12) as usize], tecla.div_euclid(12) - 1).into(),
+            }
+        })
+        .collect();
+    let comp = eq_pro::compensacion(&p, sr);
+    Dispositivo {
+        editor_eq: true,
+        eq_bandas: ModelRc::new(VecModel::from(bandas)),
+        eq_suma: trazo(&suma).into(),
+        eq_analizador: p[P_ANALIZADOR].round() as i32,
+        eq_auto: p[P_AUTO] >= 0.5,
+        eq_escala: p[P_ESCALA],
+        eq_solo: p[P_SOLO].round() as i32,
+        eq_compensacion: if p[P_AUTO] >= 0.5 { format!("Auto {comp:+.1} dB") } else { String::new() }.into(),
+        eq_elegida: -1,
         ..Default::default()
     }
 }
+
+/// Espectro del analizador como trazo relleno (1000 × 400): -96..+6 dB de abajo arriba.
+fn eq_espectro(v: &[engine::AtomicF32], cerrado: bool) -> String {
+    if v.iter().all(|a| a.get() <= -119.0) {
+        return String::new();
+    }
+    let n = v.len();
+    let mut t = String::with_capacity(n * 14 + 20);
+    if cerrado {
+        t.push_str(&format!("M {:.1} 400 ", eq_x(engine::frecuencia_banda(0)) * 1000.0));
+    }
+    for (k, a) in v.iter().enumerate() {
+        let x = eq_x(engine::frecuencia_banda(k)) * 1000.0;
+        let y = ((6.0 - a.get()) / 102.0 * 400.0).clamp(0.0, 400.0);
+        t.push_str(&format!("{} {x:.1} {y:.1} ", if k == 0 && !cerrado { "M" } else { "L" }));
+    }
+    if cerrado {
+        t.push_str(&format!("L {:.1} 400 Z", eq_x(engine::frecuencia_banda(n - 1)) * 1000.0));
+    }
+    t
+}
+
+/// Cambia el EQ desde su editor. `campo`: «elegir», «mover» (x, y de 0..1), «q» (factor), «q-abs»,
+/// «activa», «borrar», «solo», «tipo», «canal», «pendiente», «agregar» o «agregar:T» (en x, y),
+/// «analizador», «auto», «escala». Devuelve la banda que queda elegida.
+pub fn eq_cambiar(fx: &Fx, b: i32, campo: &str, a: f32, c: f32) -> Option<i32> {
+    if fx.kind != FxKind::EqPro {
+        return None;
+    }
+    let fijar = |k: usize, v: f32| {
+        if let (Some(p), Some(&(_, min, max, _))) = (fx.params.get(k), eq_pro::PARAMS.get(k)) {
+            p.set(v.clamp(min, max));
+        }
+    };
+    let leer = |k: usize| fx.params.get(k).map_or(eq_pro::PARAMS[k].3, |p| p.get());
+    match campo {
+        "analizador" => fijar(P_ANALIZADOR, a),
+        "auto" => fijar(P_AUTO, if leer(P_AUTO) >= 0.5 { 0.0 } else { 1.0 }),
+        "escala" => fijar(P_ESCALA, a),
+        _ if campo == "agregar" || campo.starts_with("agregar:") => {
+            let libre = (0..BANDAS_EQ).find(|&k| leer(k * POR_BANDA) < 0.5)?;
+            let tipo = match campo.strip_prefix("agregar:").and_then(|t| t.parse::<usize>().ok()) {
+                Some(t) => Tipo::TODOS[t.min(Tipo::TODOS.len() - 1)],
+                None if a < 0.05 => Tipo::CorteGraves,
+                None if a > 0.96 => Tipo::CorteAgudos,
+                None => Tipo::Campana,
+            };
+            let k = libre * POR_BANDA;
+            fijar(k, 1.0);
+            fijar(k + 1, tipo.valor());
+            fijar(k + 2, eq_hz(a));
+            fijar(k + 3, if tipo.usa_ganancia() && tipo != Tipo::Inclinacion { eq_db(c) } else { 0.0 });
+            fijar(k + 4, if tipo.es_corte() { 0.707 } else { 1.0 });
+            fijar(k + 5, 1.0);
+            fijar(P_CANAL + libre, 0.0);
+            return Some(libre as i32);
+        }
+        _ => {
+            let bu = usize::try_from(b).ok().filter(|&b| b < BANDAS_EQ)?;
+            let k = bu * POR_BANDA;
+            let tipo = Tipo::desde(leer(k + 1));
+            match campo {
+                "elegir" => {}
+                // Banda activa anterior o siguiente.
+                "paso" => {
+                    let paso = if a < 0.0 { BANDAS_EQ - 1 } else { 1 };
+                    return (1..=BANDAS_EQ).map(|n| (bu + n * paso) % BANDAS_EQ).find(|&k| leer(k * POR_BANDA) >= 0.5).map(|k| k as i32).or(Some(b));
+                }
+                "mover" => {
+                    fijar(k + 2, eq_hz(a));
+                    if tipo.usa_ganancia() {
+                        fijar(k + 3, eq_db(c));
+                    }
+                }
+                "q" if tipo.es_corte() => fijar(k + 5, leer(k + 5) + if a > 1.0 { 1.0 } else { -1.0 }),
+                "q" => fijar(k + 4, leer(k + 4) * a),
+                "q-abs" => fijar(k + 4, a),
+                "activa" => fijar(k, if leer(k) >= 0.5 { 0.0 } else { 1.0 }),
+                "borrar" => {
+                    fijar(k, 0.0);
+                    if leer(P_SOLO).round() as i32 == b + 1 {
+                        fijar(P_SOLO, 0.0);
+                    }
+                    return Some(-1);
+                }
+                "solo" => fijar(P_SOLO, if leer(P_SOLO).round() as i32 == b + 1 { 0.0 } else { (b + 1) as f32 }),
+                "tipo" => {
+                    let nuevo = Tipo::TODOS[(a.max(0.0) as usize).min(Tipo::TODOS.len() - 1)];
+                    fijar(k + 1, nuevo.valor());
+                    if nuevo.es_corte() && !tipo.es_corte() {
+                        fijar(k + 4, 0.707);
+                    }
+                }
+                "canal" => fijar(P_CANAL + bu, a),
+                "pendiente" => fijar(k + 5, a),
+                _ => return None,
+            }
+        }
+    }
+    Some(b)
+}
+
 
 /// Visor en vivo de la tarjeta: entrada, salida y reducción de los últimos segundos (comandos de
 /// trazo en 160 × 40) y los niveles actuales. Devuelve si cambió algo.
 pub fn vivo(fx: &Fx, d: &mut Dispositivo) -> bool {
     let v = &fx.vivo;
+    if fx.kind == FxKind::EqPro {
+        // Analizador del EQ (después y, si se pidió, antes) y los medidores de entrada y salida.
+        let nivel = |x: f32| ((20.0 * x.max(1e-6).log10() + 60.0) / 60.0).clamp(0.0, 1.0);
+        let modo = fx.params.get(P_ANALIZADOR).map_or(3.0, |p| p.get()).round() as i32;
+        let post = if modo >= 1 { eq_espectro(&fx.espectro, true) } else { String::new() };
+        let pre = if modo == 3 { eq_espectro(&fx.promedio, false) } else { String::new() };
+        let (ne, ns) = (nivel(v.nivel[0].get()), nivel(v.nivel[1].get()));
+        let cambio = d.eq_espectro.as_str() != post || d.eq_espectro_pre.as_str() != pre || (d.nivel_entrada - ne).abs() > 0.004 || (d.nivel_salida - ns).abs() > 0.004;
+        if cambio {
+            (d.eq_espectro, d.eq_espectro_pre) = (post.into(), pre.into());
+            (d.nivel_entrada, d.nivel_salida) = (ne, ns);
+        }
+        return cambio;
+    }
     // Pico lineal → alto (-60..0 dB de abajo arriba).
     let alto = |x: f32| 40.0 * (1.0 - ((20.0 * x.max(1e-6).log10() + 60.0) / 60.0).clamp(0.0, 1.0));
     let nivel = |x: f32| ((20.0 * x.max(1e-6).log10() + 60.0) / 60.0).clamp(0.0, 1.0);

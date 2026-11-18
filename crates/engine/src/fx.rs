@@ -642,7 +642,7 @@ impl Fx {
         }
         if let Some(eq) = st.eqpro.as_mut() {
             let p: [f32; crate::eq_pro::N_PARAMS] = std::array::from_fn(|i| self.params.get(i).map_or(crate::eq_pro::PARAMS[i].3, |a| a.get()));
-            eq.procesar(buf, &p, sr, &self.espectro);
+            eq.procesar(buf, &p, sr, &self.espectro, &self.promedio);
             return;
         }
         let p: [f32; 32] = std::array::from_fn(|i| self.params.get(i).map_or(0.0, |a| a.get()));

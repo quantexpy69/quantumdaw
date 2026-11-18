@@ -301,6 +301,8 @@ export component Ventana inherits Window {
     callback accion-pista(int, string);
     // Acción sobre un dispositivo de la cadena elegida (-1 = la cadena entera).
     callback accion-dispositivo(string, int);
+    // Editor de QUANTUM EQ: (tarjeta, banda, qué, valor, valor).
+    callback eq-banda(int, int, string, float, float);
     // Elegir pistas (0 solo esta, 1 sumar/quitar, 2 rango) y cambiar su alto (+1 / -1).
     callback elegir-pistas(int, int);
     callback cambiar-alto(int, int);
@@ -1049,6 +1051,7 @@ export component Ventana inherits Window {
                                 quitar(d) => { quitar-dispositivo(d); }
                                 pedir-selector => { buscar-efecto(""); selector.show(); }
                                 accion(id, d) => { accion-dispositivo(id, d); teclas.focus(); }
+                                eq(d, b, c, a, v) => { eq-banda(d, b, c, a, v); }
                                 hay-cadena-copiada: hay-cadena-copiada;
                                 hay-instrumento-plugin: hay-instrumento-plugin;
                             }

@@ -1,7 +1,7 @@
 // Cadena de dispositivos de la pista elegida: una tarjeta por efecto, en el orden en que procesan,
 // con encendido, quitar, gráfica (EQ o compresión) y una perilla por parámetro.
 import { Tema } from "tema.slint";
-import { Dispositivo, Parametro, TipoEfecto } from "tipos.slint";
+import { Dispositivo, Parametro, TipoEfecto, BandaEq } from "tipos.slint";
 
 // Perilla de parámetro: arco del mínimo al valor (o desde el centro si es centrado), nombre abajo y
 // el valor escrito. Arrastrar arriba o abajo (Mayús: fino); doble clic vuelve al valor por defecto.
@@ -266,6 +266,540 @@ component Visor inherits Rectangle {
     }
 }
 
+
+// ── Editor de QUANTUM EQ ──
+
+component ChipEq inherits Rectangle {
+    in property <string> texto;
+    in property <bool> activo;
+    in property <color> tono: Tema.acento;
+    callback clic();
+    width: chip-texto.preferred-width + 14px;
+    height: 20px;
+    border-radius: Tema.r-chico;
+    background: activo ? tono.with-alpha(0.85) : (zona.has-hover ? Tema.superficie-elevada : Tema.hondo);
+    border-width: 1px;
+    border-color: activo ? tono : Tema.separador;
+    chip-texto := Text { text: texto; font-size: 9.5px; font-weight: 700; color: activo ? white : Tema.texto; horizontal-alignment: center; vertical-alignment: center; }
+    zona := TouchArea { mouse-cursor: pointer; clicked => { clic(); } }
+}
+
+// Medidor vertical (nivel de -60 a 0 dB, 0..1) con su lectura en dB y la luz de saturación.
+component MedidorEq inherits Rectangle {
+    in property <float> nivel;
+    in property <string> etiqueta;
+    width: 22px;
+    Text { y: 0; height: 12px; width: parent.width; text: etiqueta; font-size: 8px; font-weight: 700; color: Tema.tenue; horizontal-alignment: center; }
+    Rectangle {
+        x: 7px;
+        y: 14px;
+        width: 8px;
+        height: parent.height - 44px;
+        border-radius: 3px;
+        background: #00000070;
+        Rectangle {
+            y: parent.height * (1 - Math.clamp(nivel, 0, 1));
+            height: parent.height * Math.clamp(nivel, 0, 1);
+            border-radius: 3px;
+            background: @linear-gradient(0deg, Tema.play 0%, Tema.play 70%, Tema.medidor-ambar 88%, Tema.medidor-rojo 100%);
+        }
+    }
+    // Luz de saturación.
+    Rectangle {
+        x: 6px;
+        y: parent.height - 28px;
+        width: 10px;
+        height: 5px;
+        border-radius: 2px;
+        background: nivel >= 0.999 ? Tema.medidor-rojo : #ffffff14;
+    }
+    Text {
+        y: parent.height - 20px;
+        width: parent.width;
+        text: nivel <= 0.001 ? "-∞" : Math.round(nivel * 60 - 60);
+        font-size: 8.5px;
+        color: Tema.texto;
+        horizontal-alignment: center;
+    }
+}
+
+// Punto de una banda: arrastrar mueve frecuencia (a lo ancho) y ganancia (a lo alto); Mayús: fino;
+// Ctrl: un solo eje; Alt: arriba/abajo cambia la Q. Rueda: Q (o pendiente en los cortes). Doble
+// clic: quitar. Clic derecho: tipo, canal, pendiente, solo.
+component NodoEq inherits Rectangle {
+    in property <BandaEq> banda;
+    in property <int> numero;
+    in property <bool> elegida;
+    in property <bool> en-solo;
+    in property <length> ancho;
+    in property <length> alto;
+    callback eq(string, float, float);
+    property <float> x0;
+    property <float> y0;
+    property <float> q0;
+    property <length> ax0;
+    property <length> ay0;
+    property <bool> fino;
+    property <bool> eje;
+    property <bool> modo-q;
+    // Cuánto se movió el puntero desde que se agarró (en la ventana: el punto se mueve al arrastrar).
+    property <length> dx: zona.absolute-position.x + zona.mouse-x - ax0;
+    property <length> dy: zona.absolute-position.y + zona.mouse-y - ay0;
+    property <float> f: fino ? 0.2 : 1;
+    x: banda.x * ancho - self.width / 2;
+    y: banda.y * alto - self.height / 2;
+    width: 18px;
+    height: 18px;
+    border-radius: 9px;
+    background: banda.color;
+    border-width: elegida ? 2px : 1px;
+    border-color: elegida ? white : banda.color.darker(0.4);
+    drop-shadow-blur: elegida ? 10px : 3px;
+    drop-shadow-color: elegida ? banda.color : #000000a0;
+    Text { text: numero; font-size: 10px; font-weight: 800; color: #101114; horizontal-alignment: center; vertical-alignment: center; }
+    // Canal: M, S, L o R.
+    if banda.canal > 0: Rectangle {
+        x: 12px;
+        y: -6px;
+        width: 12px;
+        height: 12px;
+        border-radius: 6px;
+        background: [#00000000, #e3a33b, #9b7bff, #ff7f6b, #3fd2c7][banda.canal];
+        Text { text: ["", "M", "S", "L", "R"][banda.canal]; font-size: 8px; font-weight: 800; color: #101114; horizontal-alignment: center; vertical-alignment: center; }
+    }
+    if en-solo: Rectangle {
+        x: -7px;
+        y: -7px;
+        width: 32px;
+        height: 32px;
+        border-radius: 16px;
+        border-width: 1.5px;
+        border-color: Tema.medidor-ambar;
+        background: transparent;
+    }
+    zona := TouchArea {
+        x: -5px;
+        y: -5px;
+        width: 28px;
+        height: 28px;
+        mouse-cursor: self.pressed ? MouseCursor.grabbing : MouseCursor.grab;
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                x0 = banda.x;
+                y0 = banda.y;
+                q0 = banda.q;
+                ax0 = self.absolute-position.x + self.mouse-x;
+                ay0 = self.absolute-position.y + self.mouse-y;
+                fino = e.modifiers.shift;
+                eje = e.modifiers.control || e.modifiers.meta;
+                modo-q = e.modifiers.alt;
+                eq("elegir", 0, 0);
+            }
+        }
+        moved => {
+            if self.pressed {
+                if modo-q {
+                    eq("q-abs", Math.clamp(q0 * Math.pow(2, - dy / 40px * f), 0.1, 40), 0);
+                } else {
+                    eq("mover",
+                        Math.clamp(eje && abs(dy) > abs(dx) ? x0 : x0 + dx / ancho * f, 0, 1),
+                        Math.clamp(eje && abs(dx) >= abs(dy) ? y0 : y0 + dy / alto * f, 0, 1));
+                }
+            }
+        }
+        scroll-event(e) => {
+            if e.delta-y == 0 { return reject; }
+            eq("q", e.delta-y > 0 ? (e.modifiers.shift ? 1.03 : 1.15) : (e.modifiers.shift ? 1 / 1.03 : 1 / 1.15), 0);
+            return accept;
+        }
+        double-clicked => { eq("borrar", 0, 0); }
+    }
+    ContextMenuArea {
+        x: -5px;
+        y: -5px;
+        width: 28px;
+        height: 28px;
+        Menu {
+            Menu {
+                title: "Tipo";
+                MenuItem { title: "Campana"; activated => { eq("tipo", 0, 0); } }
+                MenuItem { title: "Estante de graves"; activated => { eq("tipo", 1, 0); } }
+                MenuItem { title: "Estante de agudos"; activated => { eq("tipo", 2, 0); } }
+                MenuItem { title: "Corte de graves"; activated => { eq("tipo", 3, 0); } }
+                MenuItem { title: "Corte de agudos"; activated => { eq("tipo", 4, 0); } }
+                MenuItem { title: "Notch"; activated => { eq("tipo", 5, 0); } }
+                MenuItem { title: "Paso banda"; activated => { eq("tipo", 6, 0); } }
+                MenuItem { title: "Inclinación"; activated => { eq("tipo", 7, 0); } }
+            }
+            Menu {
+                title: "Canal";
+                MenuItem { title: "Estéreo"; activated => { eq("canal", 0, 0); } }
+                MenuItem { title: "Mid (centro)"; activated => { eq("canal", 1, 0); } }
+                MenuItem { title: "Side (lados)"; activated => { eq("canal", 2, 0); } }
+                MenuItem { title: "Izquierdo"; activated => { eq("canal", 3, 0); } }
+                MenuItem { title: "Derecho"; activated => { eq("canal", 4, 0); } }
+            }
+            if banda.es-corte: Menu {
+                title: "Pendiente";
+                MenuItem { title: "12 dB/oct"; activated => { eq("pendiente", 0, 0); } }
+                MenuItem { title: "24 dB/oct"; activated => { eq("pendiente", 1, 0); } }
+                MenuItem { title: "36 dB/oct"; activated => { eq("pendiente", 2, 0); } }
+                MenuItem { title: "48 dB/oct"; activated => { eq("pendiente", 3, 0); } }
+            }
+            MenuSeparator { }
+            MenuItem { title: en-solo ? "Quitar el solo" : "Escuchar sola (solo)"; activated => { eq("solo", 0, 0); } }
+            MenuItem { title: "Apagar la banda"; activated => { eq("activa", 0, 0); } }
+            MenuItem { title: "Quitar la banda"; activated => { eq("borrar", 0, 0); } }
+        }
+    }
+}
+
+component EditorEq inherits Rectangle {
+    in property <Dispositivo> dispositivo;
+    in property <bool> apagado;
+    callback eq(int, string, float, float);
+    callback parametro(int, float);
+    callback reiniciar(int);
+    property <int> elegida: dispositivo.eq-elegida;
+    property <bool> hay-elegida: elegida >= 0 && elegida < dispositivo.eq-bandas.length;
+    property <BandaEq> banda: hay-elegida ? dispositivo.eq-bandas[elegida] : { };
+    property <bool> piano: true;
+    property <float> escala-al-tocar;
+    property <[string]> tipos: ["Campana", "Estante de graves", "Estante de agudos", "Corte de graves", "Corte de agudos", "Notch", "Paso banda", "Inclinación"];
+    property <[string]> notas: ["Do", "Do♯", "Re", "Re♯", "Mi", "Fa", "Fa♯", "Sol", "Sol♯", "La", "La♯", "Si"];
+    // x (0..1) de una frecuencia, como en el motor: 10 Hz a 20 kHz.
+    pure function x-de(f: float) -> float { return Math.log(f / 10, 10) / Math.log(2000, 10); }
+
+    tipos-popup := PopupWindow {
+        x: 60px;
+        y: parent.height - 78px - 8 * 24px - 14px;
+        width: 170px;
+        close-policy: close-on-click-outside;
+        Rectangle {
+            background: Tema.emergente;
+            border-radius: Tema.r-medio;
+            border-width: 1px;
+            border-color: Tema.borde;
+            drop-shadow-blur: 14px;
+            drop-shadow-color: #000000a0;
+            VerticalLayout {
+                padding: 4px;
+                for t[k] in tipos: Rectangle {
+                    height: 24px;
+                    border-radius: Tema.r-chico;
+                    background: zona-t.has-hover ? Tema.superficie-acento : (k == banda.tipo ? Tema.seleccion : transparent);
+                    Text { x: 8px; text: t; font-size: Tema.texto-normal; color: zona-t.has-hover ? white : Tema.texto; vertical-alignment: center; }
+                    zona-t := TouchArea { mouse-cursor: pointer; clicked => { eq(elegida, "tipo", k, 0); tipos-popup.close(); } }
+                }
+            }
+        }
+    }
+
+    VerticalLayout {
+        spacing: 6px;
+        // Analizador, piano, ganancia automática y escala.
+        HorizontalLayout {
+            height: 20px;
+            spacing: 5px;
+            Text { text: "Analizador"; font-size: 9.5px; color: Tema.tenue; vertical-alignment: center; }
+            for t[k] in ["Apagado", "Después", "Antes y después"]: ChipEq {
+                texto: t;
+                activo: dispositivo.eq-analizador == [0, 2, 3][k];
+                clic => { eq(-1, "analizador", [0, 2, 3][k], 0); }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            if dispositivo.eq-compensacion != "": Text { text: dispositivo.eq-compensacion; font-size: 9.5px; color: Tema.medidor-ambar; vertical-alignment: center; }
+            ChipEq { texto: "Ganancia automática"; activo: dispositivo.eq-auto; clic => { eq(-1, "auto", 0, 0); } }
+            // Escala de todas las ganancias: arrastrar; doble clic vuelve a 100 %.
+            Rectangle {
+                width: 92px;
+                height: 20px;
+                border-radius: Tema.r-chico;
+                background: zona-escala.pressed || zona-escala.has-hover ? Tema.superficie-elevada : Tema.hondo;
+                border-width: 1px;
+                border-color: Tema.separador;
+                Rectangle {
+                    x: 0;
+                    width: parent.width * dispositivo.eq-escala / 200;
+                    border-radius: Tema.r-chico;
+                    background: Tema.acento.with-alpha(0.35);
+                }
+                Text { text: "Escala " + Math.round(dispositivo.eq-escala) + " %"; font-size: 9.5px; font-weight: 700; color: Tema.texto; horizontal-alignment: center; vertical-alignment: center; }
+                zona-escala := TouchArea {
+                    mouse-cursor: ew-resize;
+                    pointer-event(e) => { if e.kind == PointerEventKind.down { escala-al-tocar = dispositivo.eq-escala; } }
+                    moved => { if self.pressed { eq(-1, "escala", Math.clamp(escala-al-tocar + (self.mouse-x - self.pressed-x + self.pressed-y - self.mouse-y) / 1px, 0, 200), 0); } }
+                    double-clicked => { eq(-1, "escala", 100, 0); }
+                }
+            }
+            ChipEq { texto: "Piano"; activo: piano; clic => { piano = !piano; } }
+        }
+        HorizontalLayout {
+            vertical-stretch: 1;
+            spacing: 4px;
+            MedidorEq { nivel: dispositivo.nivel-entrada; etiqueta: "IN"; }
+            grafica := Rectangle {
+                horizontal-stretch: 1;
+                border-radius: Tema.r-chico;
+                background: #0d0e11;
+                border-width: 1px;
+                border-color: Tema.separador;
+                clip: true;
+                property <length> alto-piano: piano ? 16px : 0px;
+                property <length> alto-curva: self.height - alto-piano;
+                // Rejilla: frecuencias y dB.
+                for f[k] in [20, 50, 100, 200, 500, 1000, 2000, 5000, 10000]: Rectangle {
+                    x: x-de(f) * parent.width;
+                    width: 1px;
+                    height: alto-curva;
+                    background: f == 100 || f == 1000 || f == 10000 ? #ffffff16 : #ffffff0a;
+                    Text {
+                        x: 3px;
+                        y: alto-curva - 13px;
+                        text: ["20", "50", "100", "200", "500", "1k", "2k", "5k", "10k"][k];
+                        font-size: 8.5px;
+                        color: Tema.apagado;
+                    }
+                }
+                for d in [18, 12, 6, 0, -6, -12, -18]: Rectangle {
+                    y: (24 - d) / 48 * alto-curva;
+                    height: 1px;
+                    background: d == 0 ? #ffffff26 : #ffffff0a;
+                    Text {
+                        x: 4px;
+                        y: -11px;
+                        text: (d > 0 ? "+" : "") + d;
+                        font-size: 8.5px;
+                        color: Tema.apagado;
+                    }
+                }
+                // Espectro: lo que entra (línea tenue) y lo que sale (relleno).
+                Path {
+                    width: 100%;
+                    height: alto-curva;
+                    viewbox-width: 1000;
+                    viewbox-height: 400;
+                    stroke: #ffffff38;
+                    stroke-width: 1px;
+                    commands: dispositivo.eq-espectro-pre;
+                }
+                Path {
+                    width: 100%;
+                    height: alto-curva;
+                    viewbox-width: 1000;
+                    viewbox-height: 400;
+                    fill: Tema.acento.with-alpha(0.16);
+                    stroke: Tema.acento.with-alpha(0.38);
+                    stroke-width: 1px;
+                    commands: dispositivo.eq-espectro;
+                }
+                // Lo que mueve la banda elegida, relleno con su color.
+                if hay-elegida && banda.activa: Path {
+                    width: 100%;
+                    height: alto-curva;
+                    viewbox-width: 1000;
+                    viewbox-height: 400;
+                    fill: banda.color.with-alpha(0.16);
+                    commands: banda.relleno;
+                }
+                // Curva propia de cada banda y la suma.
+                for b[i] in dispositivo.eq-bandas: Path {
+                    visible: b.activa;
+                    width: 100%;
+                    height: alto-curva;
+                    viewbox-width: 1000;
+                    viewbox-height: 400;
+                    stroke: i == elegida ? b.color : b.color.with-alpha(0.45);
+                    stroke-width: i == elegida ? 1.5px : 1px;
+                    commands: b.curva;
+                }
+                Path {
+                    width: 100%;
+                    height: alto-curva;
+                    viewbox-width: 1000;
+                    viewbox-height: 400;
+                    stroke: apagado ? Tema.apagado : white;
+                    stroke-width: 2px;
+                    commands: dispositivo.eq-suma;
+                }
+                // Piano a lo largo de las frecuencias: la tecla de la banda elegida, con su color.
+                if piano: Rectangle {
+                    y: alto-curva;
+                    height: alto-piano;
+                    background: #d9dde4;
+                    for k in 112: Rectangle {
+                        property <int> tecla: k + 16;
+                        property <int> clase: Math.mod(tecla, 12);
+                        property <bool> negra: clase == 1 || clase == 3 || clase == 6 || clase == 8 || clase == 10;
+                        property <float> f0: 440 * Math.pow(2, (tecla - 69.5) / 12);
+                        property <float> f1: 440 * Math.pow(2, (tecla - 68.5) / 12);
+                        x: x-de(f0) * parent.width;
+                        width: Math.max(1px, (x-de(f1) - x-de(f0)) * parent.width);
+                        height: negra ? parent.height * 0.62 : parent.height;
+                        background: hay-elegida && banda.activa && tecla == banda.tecla ? banda.color : (negra ? #1a1c20 : (clase == 0 ? #c8ccd4 : transparent));
+                        border-width: negra || clase == 0 || clase == 5 ? 0px : 0px;
+                    }
+                    for k in 10: Rectangle {
+                        // Separación entre Si y Do, y entre Mi y Fa.
+                        x: x-de(440 * Math.pow(2, (k * 12 + 23.5 - 69) / 12)) * parent.width;
+                        width: 1px;
+                        background: #00000050;
+                    }
+                    if hay-elegida && banda.activa: Text {
+                        x: parent.width - self.preferred-width - 6px;
+                        text: banda.nota;
+                        font-size: 9px;
+                        font-weight: 800;
+                        color: #202228;
+                        vertical-alignment: center;
+                    }
+                }
+                // Fondo: doble clic agrega una banda; clic derecho, elegir qué agregar.
+                fondo := TouchArea {
+                    height: alto-curva;
+                    double-clicked => { eq(-1, "agregar", self.mouse-x / self.width, self.mouse-y / self.height); }
+                }
+                ContextMenuArea {
+                    height: alto-curva;
+                    Menu {
+                        MenuItem { title: "Agregar campana aquí"; activated => { eq(-1, "agregar:0", fondo.mouse-x / fondo.width, fondo.mouse-y / fondo.height); } }
+                        MenuItem { title: "Agregar estante de graves"; activated => { eq(-1, "agregar:1", fondo.mouse-x / fondo.width, fondo.mouse-y / fondo.height); } }
+                        MenuItem { title: "Agregar estante de agudos"; activated => { eq(-1, "agregar:2", fondo.mouse-x / fondo.width, fondo.mouse-y / fondo.height); } }
+                        MenuItem { title: "Agregar corte de graves"; activated => { eq(-1, "agregar:3", fondo.mouse-x / fondo.width, 0.5); } }
+                        MenuItem { title: "Agregar corte de agudos"; activated => { eq(-1, "agregar:4", fondo.mouse-x / fondo.width, 0.5); } }
+                        MenuItem { title: "Agregar notch"; activated => { eq(-1, "agregar:5", fondo.mouse-x / fondo.width, 0.5); } }
+                        MenuItem { title: "Agregar inclinación"; activated => { eq(-1, "agregar:7", fondo.mouse-x / fondo.width, 0.5); } }
+                    }
+                }
+                // Lectura bajo el puntero: frecuencia, nota y ganancia.
+                if fondo.has-hover: Rectangle {
+                    x: fondo.mouse-x;
+                    width: 1px;
+                    height: alto-curva;
+                    background: #ffffff22;
+                }
+                if fondo.has-hover: Text {
+                    property <float> f: 10 * Math.pow(2000, fondo.mouse-x / fondo.width);
+                    property <int> nota: Math.round(12 * Math.log(f / 440, 2) + 69);
+                    x: parent.width - self.preferred-width - 8px;
+                    y: 6px;
+                    text: (f >= 1000 ? Math.round(f / 10) / 100 + " kHz" : Math.round(f) + " Hz") + "  ·  " + notas[Math.mod(nota, 12)] + (Math.floor(nota / 12) - 1)
+                        + "  ·  " + Math.round((24 - fondo.mouse-y / fondo.height * 48) * 10) / 10 + " dB";
+                    font-size: 9.5px;
+                    font-weight: 600;
+                    color: Tema.texto;
+                }
+                for b[i] in dispositivo.eq-bandas: NodoEq {
+                    visible: b.activa;
+                    banda: b;
+                    numero: i + 1;
+                    elegida: i == elegida;
+                    en-solo: dispositivo.eq-solo == i + 1;
+                    ancho: grafica.width;
+                    alto: grafica.alto-curva;
+                    eq(c, a, v) => { root.eq(i, c, a, v); }
+                }
+                if dispositivo.eq-bandas.length > 0 && !hay-elegida: Text {
+                    y: 10px;
+                    width: parent.width;
+                    text: "Doble clic en la gráfica para agregar una banda";
+                    font-size: Tema.texto-normal;
+                    color: Tema.tenue;
+                    horizontal-alignment: center;
+                }
+            }
+            MedidorEq { nivel: dispositivo.nivel-salida; etiqueta: "OUT"; }
+        }
+        // Tira de controles: la banda elegida, entrada y salida.
+        HorizontalLayout {
+            height: 74px;
+            spacing: 6px;
+            if hay-elegida: VerticalLayout {
+                spacing: 5px;
+                alignment: center;
+                width: 168px;
+                HorizontalLayout {
+                    spacing: 4px;
+                    ChipEq { texto: "◀"; clic => { eq(elegida, "paso", -1, 0); } }
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        height: 20px;
+                        border-radius: Tema.r-chico;
+                        background: zona-tipo.has-hover ? Tema.superficie-elevada : Tema.hondo;
+                        border-width: 1px;
+                        border-color: banda.color;
+                        Rectangle { x: 6px; width: 8px; height: 8px; border-radius: 4px; background: banda.color; }
+                        Text { x: 19px; width: parent.width - 30px; text: (elegida + 1) + " · " + banda.nombre; font-size: 9.5px; font-weight: 700; color: Tema.texto; vertical-alignment: center; overflow: elide; }
+                        Text { x: parent.width - 11px; text: "▾"; font-size: 9px; color: Tema.tenue; vertical-alignment: center; }
+                        zona-tipo := TouchArea { mouse-cursor: pointer; clicked => { tipos-popup.show(); } }
+                    }
+                    ChipEq { texto: "▶"; clic => { eq(elegida, "paso", 1, 0); } }
+                }
+                HorizontalLayout {
+                    spacing: 4px;
+                    ChipEq { texto: "ON"; activo: banda.activa; tono: Tema.play; clic => { eq(elegida, "activa", 0, 0); } }
+                    ChipEq { texto: "SOLO"; activo: dispositivo.eq-solo == elegida + 1; tono: Tema.medidor-ambar; clic => { eq(elegida, "solo", 0, 0); } }
+                    for c[k] in ["E", "M", "S", "L", "R"]: ChipEq {
+                        texto: c;
+                        activo: banda.canal == k;
+                        tono: [Tema.acento, #e3a33b, #9b7bff, #ff7f6b, #3fd2c7][k];
+                        clic => { eq(elegida, "canal", k, 0); }
+                    }
+                }
+            }
+            if hay-elegida: PerillaParam {
+                parametro: dispositivo.parametros[elegida * 6 + 2];
+                apagado: apagado;
+                cambio(v) => { parametro(elegida * 6 + 2, v); }
+                reiniciar => { reiniciar(elegida * 6 + 2); }
+            }
+            if hay-elegida && banda.usa-ganancia: PerillaParam {
+                parametro: dispositivo.parametros[elegida * 6 + 3];
+                apagado: apagado;
+                cambio(v) => { parametro(elegida * 6 + 3, v); }
+                reiniciar => { reiniciar(elegida * 6 + 3); }
+            }
+            if hay-elegida && !banda.es-corte: PerillaParam {
+                parametro: dispositivo.parametros[elegida * 6 + 4];
+                apagado: apagado;
+                cambio(v) => { parametro(elegida * 6 + 4, v); }
+                reiniciar => { reiniciar(elegida * 6 + 4); }
+            }
+            if hay-elegida && banda.es-corte: VerticalLayout {
+                alignment: center;
+                spacing: 4px;
+                Text { text: "Pendiente"; font-size: 9.5px; color: Tema.tenue; horizontal-alignment: center; }
+                HorizontalLayout {
+                    spacing: 3px;
+                    for p[k] in ["12", "24", "36", "48"]: ChipEq { texto: p; activo: banda.pendiente == k; clic => { eq(elegida, "pendiente", k, 0); } }
+                }
+            }
+            if !hay-elegida: Text {
+                text: "Doble clic en la gráfica: banda nueva · arrastrar: frecuencia y ganancia · rueda: Q · Alt: Q arrastrando · Mayús: fino · Ctrl: un eje · doble clic en un punto: quitarlo";
+                font-size: 9.5px;
+                color: Tema.tenue;
+                wrap: word-wrap;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+            Rectangle { horizontal-stretch: 1; }
+            Rectangle { width: 1px; background: Tema.separador; }
+            PerillaParam {
+                parametro: dispositivo.parametros[50];
+                apagado: apagado;
+                cambio(v) => { parametro(50, v); }
+                reiniciar => { reiniciar(50); }
+            }
+            PerillaParam {
+                parametro: dispositivo.parametros[48];
+                apagado: apagado;
+                cambio(v) => { parametro(48, v); }
+                reiniciar => { reiniciar(48); }
+            }
+        }
+    }
+}
+
 export component Tarjeta inherits Rectangle {
     in property <Dispositivo> dispositivo;
     in property <int> numero;
@@ -277,9 +811,13 @@ export component Tarjeta inherits Rectangle {
     callback accion(string);
     in property <bool> primero;
     in property <bool> ultimo;
+    // QUANTUM EQ: su editor gráfico (en la vista previa del panel lateral, solo la curva).
+    callback eq(int, string, float, float);
+    in property <bool> compacta;
+    property <bool> editor: dispositivo.editor-eq && !compacta;
     property <int> columnas: dispositivo.grafica > 0 ? 4 : Math.max(2, Math.min(5, Math.ceil(dispositivo.parametros.length / 2)));
     property <bool> apagado: !dispositivo.activo;
-    width: Math.max(dispositivo.grafica > 0 ? 268px : 0px, columnas * 62px + 20px);
+    width: editor ? 800px : Math.max(dispositivo.grafica > 0 ? 268px : 0px, columnas * 62px + 20px);
     border-radius: Tema.r-chico;
     background: apagado ? Tema.tira-callada : Tema.tira;
     border-width: 1px;
@@ -455,7 +993,15 @@ export component Tarjeta inherits Rectangle {
                 }
             }
         }
-        if dispositivo.grafica > 0: Grafica {
+        if editor: EditorEq {
+            vertical-stretch: 1;
+            dispositivo: dispositivo;
+            apagado: apagado;
+            eq(b, c, a, v) => { root.eq(b, c, a, v); }
+            parametro(k, v) => { root.parametro(k, v); }
+            reiniciar(k) => { root.reiniciar(k); }
+        }
+        if dispositivo.grafica > 0 && !editor: Grafica {
             tipo: dispositivo.grafica;
             trazo: dispositivo.trazo;
             reduccion: dispositivo.reduccion;
@@ -466,7 +1012,7 @@ export component Tarjeta inherits Rectangle {
             apagado: apagado;
         }
         // Perillas en filas; si no entran, se desplazan.
-        Flickable {
+        if !dispositivo.editor-eq: Flickable {
             // Sin arrastrar para desplazar: el arrastre es de los controles (la rueda desplaza).
             interactive: false;
             vertical-stretch: 1;
@@ -493,6 +1039,7 @@ export component CadenaDispositivos inherits Rectangle {
     callback alternar(int);
     callback quitar(int);
     callback restablecer(int);
+    callback eq(int, int, string, float, float);
     callback pedir-selector();
     // Acciones sobre un dispositivo («copiar-efecto», «duplicar-efecto», «mover-izquierda»…) o sobre
     // la cadena entera (índice -1: «copiar-cadena», «pegar-cadena», «vaciar-cadena»).
@@ -549,6 +1096,7 @@ export component CadenaDispositivos inherits Rectangle {
                 quitar => { root.quitar(i); }
                 restablecer => { root.restablecer(i); }
                 accion(id) => { root.accion(id, i); }
+                eq(b, c, a, v) => { root.eq(i, b, c, a, v); }
                 primero: i == 0;
                 ultimo: i == dispositivos.length - 1;
             }

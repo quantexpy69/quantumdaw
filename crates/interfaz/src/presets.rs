@@ -28,6 +28,16 @@ fn lista(k: FxKind) -> &'static [Preset] {
             ("Teléfono", &[("Graves dB", -15.0), ("Frec. graves", 400.0), ("Medios dB", 8.0), ("Frec. medios", 1500.0), ("Q medios", 1.2), ("Agudos dB", -15.0), ("Frec. agudos", 3500.0)]),
             ("Quitar barro", &[("Medios dB", -4.0), ("Frec. medios", 350.0), ("Q medios", 1.2)]),
         ],
+        EqPro => &[
+            ("Corte de graves 80 Hz", &[("B1 activa", 1.0), ("B1 tipo", 3.0), ("B1 Hz", 80.0), ("B1 pendiente", 1.0)]),
+            ("Voz clara", &[("B1 activa", 1.0), ("B1 tipo", 3.0), ("B1 Hz", 90.0), ("B3 activa", 1.0), ("B3 Hz", 300.0), ("B3 dB", -3.0), ("B3 Q", 1.2), ("B6 activa", 1.0), ("B6 Hz", 3500.0), ("B6 dB", 3.0), ("B7 activa", 1.0), ("B7 Hz", 10000.0), ("B7 dB", 2.0)]),
+            ("Bombo con golpe", &[("B1 activa", 1.0), ("B1 tipo", 3.0), ("B1 Hz", 30.0), ("B2 activa", 1.0), ("B2 tipo", 0.0), ("B2 Hz", 60.0), ("B2 dB", 4.0), ("B2 Q", 1.2), ("B4 activa", 1.0), ("B4 Hz", 400.0), ("B4 dB", -5.0), ("B4 Q", 1.5), ("B6 activa", 1.0), ("B6 Hz", 4000.0), ("B6 dB", 3.0)]),
+            ("Guitarra acústica", &[("B1 activa", 1.0), ("B1 tipo", 3.0), ("B1 Hz", 80.0), ("B3 activa", 1.0), ("B3 Hz", 250.0), ("B3 dB", -2.5), ("B3 Q", 1.4), ("B6 activa", 1.0), ("B6 Hz", 5000.0), ("B6 dB", 2.0), ("B7 activa", 1.0), ("B7 Hz", 12000.0), ("B7 dB", 2.5)]),
+            ("Más brillo (inclinación)", &[("B5 activa", 1.0), ("B5 tipo", 7.0), ("B5 Hz", 1000.0), ("B5 dB", 4.0)]),
+            ("Más calidez (inclinación)", &[("B5 activa", 1.0), ("B5 tipo", 7.0), ("B5 Hz", 800.0), ("B5 dB", -4.0)]),
+            ("Teléfono", &[("B1 activa", 1.0), ("B1 tipo", 3.0), ("B1 Hz", 400.0), ("B1 pendiente", 2.0), ("B8 activa", 1.0), ("B8 tipo", 4.0), ("B8 Hz", 3500.0), ("B8 pendiente", 2.0), ("B5 activa", 1.0), ("B5 Hz", 1500.0), ("B5 dB", 6.0)]),
+            ("Lados abiertos (M/S)", &[("B7 activa", 1.0), ("B7 Hz", 8000.0), ("B7 dB", 3.0), ("B7 canal", 2.0), ("B1 activa", 1.0), ("B1 tipo", 3.0), ("B1 Hz", 150.0), ("B1 canal", 2.0)]),
+        ],
         Compressor => &[
             ("Voz suave", &[("Umbral dB", -20.0), ("Ratio", 3.0), ("Ataque ms", 10.0), ("Release ms", 120.0), ("Ganancia dB", 4.0), ("Rodilla dB", 6.0)]),
             ("Voz al frente", &[("Umbral dB", -26.0), ("Ratio", 6.0), ("Ataque ms", 3.0), ("Release ms", 80.0), ("Ganancia dB", 8.0), ("Rodilla dB", 4.0)]),

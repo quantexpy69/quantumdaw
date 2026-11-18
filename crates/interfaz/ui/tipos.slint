@@ -83,6 +83,32 @@ export struct Parametro {
     centrado: bool,
 }
 
+// Una banda del editor de QUANTUM EQ: su lugar en la gráfica (0..1), su curva propia (en 1000 × 400),
+// sus valores y los textos que se muestran.
+export struct BandaEq {
+    activa: bool,
+    tipo: int,
+    canal: int,
+    pendiente: int,
+    usa-ganancia: bool,
+    es-corte: bool,
+    x: float,
+    y: float,
+    hz: float,
+    db: float,
+    q: float,
+    color: color,
+    curva: string,
+    relleno: string,
+    nombre: string,
+    texto-hz: string,
+    texto-db: string,
+    texto-q: string,
+    // Tecla del piano más cercana a su frecuencia (MIDI) y su nombre.
+    tecla: int,
+    nota: string,
+}
+
 // Un dispositivo (efecto) de la cadena de la pista elegida.
 export struct Dispositivo {
     nombre: string,
@@ -107,6 +133,18 @@ export struct Dispositivo {
     vivo-reduccion: string,
     nivel-entrada: float,
     nivel-salida: float,
+    // QUANTUM EQ: editor gráfico en lugar de perillas.
+    editor-eq: bool,
+    eq-bandas: [BandaEq],
+    eq-elegida: int,
+    eq-suma: string,
+    eq-espectro: string,
+    eq-espectro-pre: string,
+    eq-analizador: int,
+    eq-auto: bool,
+    eq-escala: float,
+    eq-solo: int,
+    eq-compensacion: string,
 }
 
 // Un efecto que se puede agregar, con su categoría.

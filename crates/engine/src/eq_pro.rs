@@ -15,9 +15,19 @@ pub const BANDAS_EQ: usize = 8;
 /// Parámetros de cada banda: activa, tipo, frecuencia, ganancia, Q y pendiente.
 pub const POR_BANDA: usize = 6;
 pub const P_SALIDA: usize = BANDAS_EQ * POR_BANDA;
-/// Analizador: 0 apagado, 1 antes del EQ, 2 después del EQ.
+/// Analizador: 0 apagado, 1 antes del EQ, 2 después del EQ, 3 antes y después.
 pub const P_ANALIZADOR: usize = P_SALIDA + 1;
-pub const N_PARAMS: usize = P_SALIDA + 2;
+/// Ganancia de entrada (dB), antes del EQ.
+pub const P_ENTRADA: usize = P_SALIDA + 2;
+/// Escala de las ganancias de campanas, estantes e inclinación (0–200 %).
+pub const P_ESCALA: usize = P_SALIDA + 3;
+/// Ganancia automática: compensa el cambio de volumen que produce la curva.
+pub const P_AUTO: usize = P_SALIDA + 4;
+/// Banda que se escucha sola (1..=8; 0 ninguna).
+pub const P_SOLO: usize = P_SALIDA + 5;
+/// Canal de cada banda (8 parámetros): 0 estéreo, 1 mid, 2 side, 3 izquierdo, 4 derecho.
+pub const P_CANAL: usize = P_SALIDA + 6;
+pub const N_PARAMS: usize = P_CANAL + BANDAS_EQ;
 /// Secciones de segundo orden como máximo por banda (48 dB/octava).
 const SECCIONES: usize = 4;
 
@@ -25,7 +35,7 @@ macro_rules! banda {
     ($n:literal, $tipo:expr, $hz:expr) => {
         [
             (concat!("B", $n, " activa"), 0.0, 1.0, 0.0),
-            (concat!("B", $n, " tipo"), 0.0, 6.0, $tipo),
+            (concat!("B", $n, " tipo"), 0.0, 7.0, $tipo),
             (concat!("B", $n, " Hz"), 10.0, 22000.0, $hz),
             (concat!("B", $n, " dB"), -30.0, 30.0, 0.0),
             (concat!("B", $n, " Q"), 0.1, 40.0, 1.0),
@@ -42,11 +52,21 @@ const fn juntar(b: [[(&'static str, f32, f32, f32); POR_BANDA]; BANDAS_EQ]) -> [
         i += 1;
     }
     out[P_SALIDA] = ("Salida dB", -24.0, 24.0, 0.0);
-    out[P_ANALIZADOR] = ("Analizador", 0.0, 2.0, 2.0);
+    out[P_ANALIZADOR] = ("Analizador", 0.0, 3.0, 3.0);
+    out[P_ENTRADA] = ("Entrada dB", -24.0, 24.0, 0.0);
+    out[P_ESCALA] = ("Escala %", 0.0, 200.0, 100.0);
+    out[P_AUTO] = ("Auto ganancia", 0.0, 1.0, 0.0);
+    out[P_SOLO] = ("Solo", 0.0, 8.0, 0.0);
+    const CANALES: [&str; BANDAS_EQ] = ["B1 canal", "B2 canal", "B3 canal", "B4 canal", "B5 canal", "B6 canal", "B7 canal", "B8 canal"];
+    let mut b = 0;
+    while b < BANDAS_EQ {
+        out[P_CANAL + b] = (CANALES[b], 0.0, 4.0, 0.0);
+        b += 1;
+    }
     out
 }
 
-/// (nombre, mínimo, máximo, por defecto) de los 50 parámetros. Por defecto ninguna banda está
+/// (nombre, mínimo, máximo, por defecto) de los parámetros. Por defecto ninguna banda está
 /// activa: la 1 es un corte de graves y la 8 un corte de agudos; el resto, campanas repartidas.
 pub static PARAMS: [(&str, f32, f32, f32); N_PARAMS] = juntar([
     banda!("1", 3.0, 40.0),
@@ -68,10 +88,12 @@ pub enum Tipo {
     CorteAgudos,
     Notch,
     PasoBanda,
+    /// Inclinación: baja un lado y sube el otro alrededor de la frecuencia (pivote).
+    Inclinacion,
 }
 
 impl Tipo {
-    pub const TODOS: [Tipo; 7] = [Tipo::Campana, Tipo::EstanteGraves, Tipo::EstanteAgudos, Tipo::CorteGraves, Tipo::CorteAgudos, Tipo::Notch, Tipo::PasoBanda];
+    pub const TODOS: [Tipo; 8] = [Tipo::Campana, Tipo::EstanteGraves, Tipo::EstanteAgudos, Tipo::CorteGraves, Tipo::CorteAgudos, Tipo::Notch, Tipo::PasoBanda, Tipo::Inclinacion];
 
     pub fn desde(v: f32) -> Self {
         Self::TODOS[(v.round().max(0.0) as usize).min(Self::TODOS.len() - 1)]
@@ -88,11 +110,12 @@ impl Tipo {
             Tipo::CorteAgudos => "Corte de agudos",
             Tipo::Notch => "Notch",
             Tipo::PasoBanda => "Paso banda",
+            Tipo::Inclinacion => "Inclinación",
         }
     }
     /// La ganancia solo cambia algo en campanas y estantes.
     pub fn usa_ganancia(self) -> bool {
-        matches!(self, Tipo::Campana | Tipo::EstanteGraves | Tipo::EstanteAgudos)
+        matches!(self, Tipo::Campana | Tipo::EstanteGraves | Tipo::EstanteAgudos | Tipo::Inclinacion)
     }
     pub fn es_corte(self) -> bool {
         matches!(self, Tipo::CorteGraves | Tipo::CorteAgudos)
@@ -109,11 +132,42 @@ pub struct Banda {
     pub q: f32,
     /// 0..=3: 12, 24, 36 o 48 dB/octava (solo los cortes).
     pub pendiente: usize,
+    /// 0 estéreo, 1 mid, 2 side, 3 izquierdo, 4 derecho.
+    pub canal: usize,
 }
 
+/// La banda `b` como suena: con la escala de ganancias aplicada.
 pub fn banda(p: &[f32], b: usize) -> Banda {
-    let v = |k: usize| p.get(b * POR_BANDA + k).copied().unwrap_or(PARAMS[b * POR_BANDA + k].3);
-    Banda { on: v(0) >= 0.5, tipo: Tipo::desde(v(1)), freq: v(2), gain: v(3), q: v(4), pendiente: (v(5).round().max(0.0) as usize).min(SECCIONES - 1) }
+    let v = |k: usize| p.get(k).copied().unwrap_or(PARAMS[k].3);
+    let tipo = Tipo::desde(v(b * POR_BANDA + 1));
+    let escala = if tipo.usa_ganancia() { v(P_ESCALA) / 100.0 } else { 1.0 };
+    Banda {
+        on: v(b * POR_BANDA) >= 0.5,
+        tipo,
+        freq: v(b * POR_BANDA + 2),
+        gain: v(b * POR_BANDA + 3) * escala,
+        q: v(b * POR_BANDA + 4),
+        pendiente: (v(b * POR_BANDA + 5).round().max(0.0) as usize).min(SECCIONES - 1),
+        canal: (v(P_CANAL + b).round().max(0.0) as usize).min(4),
+    }
+}
+
+/// Ganancia automática (dB): lo contrario del cambio medio de la curva entre 20 Hz y 20 kHz (con
+/// más peso en los medios, donde el oído juzga el volumen). 0 si está apagada.
+pub fn compensacion(p: &[f32], sr: f32) -> f32 {
+    if p.get(P_AUTO).copied().unwrap_or(0.0) < 0.5 {
+        return 0.0;
+    }
+    let bandas: Vec<_> = (0..BANDAS_EQ).map(|b| secciones(&banda(p, b), sr)).collect();
+    let (mut suma, mut peso) = (0.0f64, 0.0f64);
+    for k in 0..40 {
+        let f = 20.0 * 1000f64.powf(k as f64 / 39.0);
+        let w = (-(f / 1500.0).log2().powi(2) / 8.0).exp();
+        let db: f64 = bandas.iter().map(|(c, n)| c[..*n].iter().map(|c| magnitud_db(c, f, sr as f64)).sum::<f64>()).sum();
+        suma += db * w;
+        peso += w;
+    }
+    (-suma / peso).clamp(-24.0, 24.0) as f32
 }
 
 /// Biquad normalizado: [b0, b1, b2, a1, a2] (a0 = 1).
@@ -133,6 +187,8 @@ fn prototipo(tipo: Tipo, gain_db: f64, q: f64) -> ([f64; 3], [f64; 3]) {
         Tipo::CorteAgudos => ([0.0, 0.0, 1.0], [1.0, 1.0 / q, 1.0]),
         Tipo::Notch => ([1.0, 0.0, 1.0], [1.0, 1.0 / q, 1.0]),
         Tipo::PasoBanda => ([0.0, 1.0 / q, 0.0], [1.0, 1.0 / q, 1.0]),
+        // La inclinación se arma con dos estantes (ver `secciones`).
+        Tipo::Inclinacion => ([1.0, 1.0, 1.0], [1.0, 1.0, 1.0]),
     }
 }
 
@@ -195,6 +251,12 @@ pub fn secciones(b: &Banda, sr: f32) -> ([Coefs; SECCIONES], usize) {
         return (out, 0);
     }
     let (f, g, q, sr) = (b.freq as f64, b.gain as f64, (b.q as f64).clamp(0.05, 60.0), sr as f64);
+    if b.tipo == Tipo::Inclinacion {
+        // Dos estantes suaves y opuestos con el mismo pivote: la mitad de la ganancia a cada lado.
+        out[0] = emparejado(prototipo(Tipo::EstanteGraves, -g / 2.0, 0.5), f, sr, false);
+        out[1] = emparejado(prototipo(Tipo::EstanteAgudos, g / 2.0, 0.5), f, sr, false);
+        return (out, 2);
+    }
     if !b.tipo.es_corte() {
         out[0] = emparejado(prototipo(b.tipo, g, q), f, sr, false);
         return (out, 1);
@@ -295,15 +357,35 @@ pub struct EqPro {
     z: [[[[f64; 2]; 2]; SECCIONES]; BANDAS_EQ],
     temp: Vec<[f64; 2]>,
     analizador: Box<Analizador>,
+    analizador_pre: Box<Analizador>,
+    /// Ganancia automática vigente (dB).
+    auto_db: f32,
+    /// Filtro de escucha de la banda en solo y su memoria.
+    solo: (Coefs, usize),
+    z_solo: [[f64; 2]; 2],
+    copia: Vec<[f64; 2]>,
 }
 
 impl EqPro {
     pub fn new(sr: f32) -> Self {
-        Self { ultimos: [f32::NAN; N_PARAMS], sr, coefs: [([NEUTRO; SECCIONES], 0); BANDAS_EQ], z: Default::default(), temp: Vec::new(), analizador: Box::new(Analizador::new()) }
+        Self {
+            ultimos: [f32::NAN; N_PARAMS],
+            sr,
+            coefs: [([NEUTRO; SECCIONES], 0); BANDAS_EQ],
+            z: Default::default(),
+            temp: Vec::new(),
+            analizador: Box::new(Analizador::new()),
+            analizador_pre: Box::new(Analizador::new()),
+            auto_db: 0.0,
+            solo: (NEUTRO, 0),
+            z_solo: Default::default(),
+            copia: Vec::new(),
+        }
     }
 
-    /// Filtra `buf` con los parámetros `p` y, si el analizador está encendido, escribe el espectro.
-    pub fn procesar(&mut self, buf: &mut [[f32; 2]], p: &[f32; N_PARAMS], sr: f32, espectro: &[AtomicF32]) {
+    /// Filtra `buf` con los parámetros `p` y, si el analizador está encendido, escribe el espectro
+    /// de lo que sale (`espectro`) y de lo que entra (`espectro_pre`).
+    pub fn procesar(&mut self, buf: &mut [[f32; 2]], p: &[f32; N_PARAMS], sr: f32, espectro: &[AtomicF32], espectro_pre: &[AtomicF32]) {
         if *p != self.ultimos || sr != self.sr {
             for b in 0..BANDAS_EQ {
                 let nueva = secciones(&banda(p, b), sr);
@@ -313,6 +395,16 @@ impl EqPro {
                 }
                 self.coefs[b] = nueva;
             }
+            self.auto_db = compensacion(p, sr);
+            // Solo: un paso banda en la frecuencia y la Q de la banda (los cortes y estantes, más ancho).
+            let solo = p[P_SOLO].round() as usize;
+            self.solo = match solo.checked_sub(1).map(|b| banda(p, b)) {
+                Some(b) if b.on => {
+                    let q = if matches!(b.tipo, Tipo::Campana | Tipo::Notch | Tipo::PasoBanda) { b.q.clamp(0.3, 20.0) } else { 0.7 };
+                    (emparejado(prototipo(Tipo::PasoBanda, 0.0, q as f64), b.freq as f64, sr as f64, false), 1)
+                }
+                _ => (NEUTRO, 0),
+            };
             (self.ultimos, self.sr) = (*p, sr);
         }
         let modo = p[P_ANALIZADOR].round() as i32;
@@ -320,16 +412,39 @@ impl EqPro {
             self.temp.resize(buf.len(), [0.0; 2]);
         }
         let x = &mut self.temp[..buf.len()];
+        let entrada = 10f64.powf(p[P_ENTRADA] as f64 / 20.0);
         for (d, s) in x.iter_mut().zip(buf.iter()) {
-            *d = [s[0] as f64, s[1] as f64];
+            *d = [s[0] as f64 * entrada, s[1] as f64 * entrada];
         }
         if modo == 1 {
             self.analizador.alimentar(x.iter().map(|s| ((s[0] + s[1]) * 0.5) as f32), espectro, sr);
         }
+        if modo == 3 {
+            self.analizador_pre.alimentar(x.iter().map(|s| ((s[0] + s[1]) * 0.5) as f32), espectro_pre, sr);
+        }
+        if self.solo.1 > 0 {
+            self.copia.clear();
+            self.copia.extend_from_slice(x);
+        }
         for b in 0..BANDAS_EQ {
             let (c, n) = &self.coefs[b];
+            if *n == 0 {
+                continue;
+            }
+            // Mid/side: se pasa a M/S, se filtra un solo canal y se vuelve a izquierdo/derecho.
+            let canal = banda(p, b).canal;
+            if matches!(canal, 1 | 2) {
+                for s in x.iter_mut() {
+                    *s = [(s[0] + s[1]) * 0.5, (s[0] - s[1]) * 0.5];
+                }
+            }
+            let canales: &[usize] = match canal {
+                1 | 3 => &[0],
+                2 | 4 => &[1],
+                _ => &[0, 1],
+            };
             for (k, c) in c.iter().enumerate().take(*n) {
-                for ch in 0..2 {
+                for &ch in canales {
                     let z = &mut self.z[b][k][ch];
                     for s in x.iter_mut() {
                         // Forma directa transpuesta II.
@@ -345,13 +460,35 @@ impl EqPro {
                     }
                 }
             }
+            if matches!(canal, 1 | 2) {
+                for s in x.iter_mut() {
+                    *s = [s[0] + s[1], s[0] - s[1]];
+                }
+            }
         }
-        let g = 10f64.powf(p[P_SALIDA] as f64 / 20.0);
+        // Solo: se escucha solo la zona de la banda (de la señal de entrada).
+        if self.solo.1 > 0 {
+            let c = self.solo.0;
+            for ch in 0..2 {
+                let z = &mut self.z_solo[ch];
+                for (s, o) in x.iter_mut().zip(&self.copia) {
+                    let v = o[ch];
+                    let y = c[0] * v + z[0];
+                    z[0] = c[1] * v - c[3] * y + z[1];
+                    z[1] = c[2] * v - c[4] * y;
+                    s[ch] = y;
+                }
+                if !z[0].is_finite() || !z[1].is_finite() {
+                    *z = [0.0; 2];
+                }
+            }
+        }
+        let g = 10f64.powf((p[P_SALIDA] + self.auto_db) as f64 / 20.0);
         for (d, s) in buf.iter_mut().zip(x.iter()) {
             *d = [(s[0] * g) as f32, (s[1] * g) as f32];
         }
         // Después del EQ: lo que sale, con la ganancia final incluida.
-        if modo == 2 {
+        if modo >= 2 {
             self.analizador.alimentar(buf.iter().map(|s| (s[0] + s[1]) * 0.5), espectro, sr);
         }
     }
@@ -441,7 +578,7 @@ mod pruebas {
         for b in 0..BANDAS_EQ {
             for tipo in Tipo::TODOS {
                 for f in [20.0, 1000.0, 20_000.0] {
-                    let (c, n) = secciones(&Banda { on: true, tipo, freq: f, gain: 18.0, q: 10.0, pendiente: 3 }, sr);
+                    let (c, n) = secciones(&Banda { on: true, tipo, freq: f, gain: 18.0, q: 10.0, pendiente: 3, canal: 0 }, sr);
                     for c in &c[..n] {
                         // Polos dentro del círculo unidad: |a2| < 1 y |a1| < 1 + a2.
                         assert!(c[4].abs() < 1.0 && c[3].abs() < 1.0 + c[4], "{tipo:?} {f} Hz banda {b}: inestable {c:?}");
@@ -455,7 +592,7 @@ mod pruebas {
         let n = 48_000;
         let mut buf: Vec<[f32; 2]> = (0..n).map(|i| [((2.0 * std::f32::consts::PI * 3000.0 * i as f32 / sr).sin()) * 0.1; 2]).collect();
         for trozo in buf.chunks_mut(512) {
-            eq.procesar(trozo, &p, sr, &espectro);
+            eq.procesar(trozo, &p, sr, &espectro, &espectro);
         }
         let pico = buf[n / 2..].iter().fold(0f32, |m, s| m.max(s[0].abs()));
         let g = 20.0 * (pico / 0.1).log10();
