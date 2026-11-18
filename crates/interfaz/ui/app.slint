@@ -414,6 +414,15 @@ export component Ventana inherits Window {
     callback cambiar-tempo(float);
     callback cambiar-metrica();
     callback poner-metrica(int);
+    // Importar audio: cuántos archivos, sus nombres y la pista elegida (de audio) como destino.
+    in property <int> importar-cuantos;
+    in property <string> importar-nombres;
+    in property <string> importar-pista;
+    property <int> importar-modo;
+    property <bool> importar-cursor;
+    callback importar-como(int, bool);
+    callback mostrar-importar();
+    mostrar-importar => { importar-modo = importar-cuantos > 1 ? 0 : 0; importar.show(); }
     // Escribir el tempo de la canción (abre «pedir»).
     callback pedir-tempo();
     // Acción sobre una pista concreta (-1 = master): se elige y se aplica en el mismo paso.
@@ -710,7 +719,7 @@ export component Ventana inherits Window {
                         Text { text: b; font-size: Tema.texto-normal; font-weight: k == 2 ? 700 : 500; color: k == 2 ? white : Tema.texto; }
                         zona-c := TouchArea {
                             mouse-cursor: pointer;
-                            clicked => { cerrar.close(); cerrar-respuesta([2, 1, 0][k]); teclas.focus(); }
+                            clicked => { cerrar-respuesta([2, 1, 0][k]); cerrar.close(); teclas.focus(); }
                         }
                     }
                 }
@@ -1057,6 +1066,80 @@ export component Ventana inherits Window {
                                 teclas.focus();
                             }
                         }
+                    }
+                }
+            }
+        }
+    }
+
+    // Importar audio: cómo repartir los archivos y desde dónde.
+    importar := PopupWindow {
+        x: (root.width - 420px) / 2;
+        y: 110px;
+        width: 420px;
+        close-policy: close-on-click-outside;
+        Rectangle {
+            background: Tema.emergente;
+            border-radius: Tema.r-grande;
+            border-width: 1px;
+            border-color: Tema.borde;
+            drop-shadow-blur: 18px;
+            drop-shadow-offset-y: 6px;
+            drop-shadow-color: #000000a0;
+            VerticalLayout {
+                padding: 14px;
+                spacing: 10px;
+                Text { text: importar-cuantos == 1 ? "Importar 1 archivo" : "Importar " + importar-cuantos + " archivos"; font-size: Tema.texto-titulo; font-weight: 700; color: Tema.texto; }
+                Text { text: importar-nombres; font-size: Tema.texto-chico; color: Tema.tenue; wrap: word-wrap; }
+                Text { text: "Dónde"; font-size: Tema.texto-chico; color: Tema.tenue; }
+                for t[k] in [
+                    importar-cuantos == 1 ? "En una pista nueva" : "Una pista nueva por archivo (con su nombre)",
+                    importar-cuantos == 1 ? "" : "Todos en una pista nueva, uno detrás de otro",
+                    importar-pista == "" ? "" : "En la pista «" + importar-pista + "»" + (importar-cuantos == 1 ? "" : ", uno detrás de otro"),
+                ]: Rectangle {
+                    visible: t != "";
+                    height: t != "" ? 32px : 0;
+                    border-radius: Tema.r-chico;
+                    background: k == importar-modo ? Tema.superficie-acento : (zona-im.has-hover ? Tema.superficie-elevada : Tema.hondo);
+                    border-width: 1px;
+                    border-color: k == importar-modo ? Tema.seleccion-borde : Tema.separador;
+                    Text { x: 12px; width: parent.width - 24px; text: t; font-size: Tema.texto-normal; font-weight: k == importar-modo ? 700 : 500; color: k == importar-modo ? white : Tema.texto; vertical-alignment: center; overflow: elide; }
+                    zona-im := TouchArea { mouse-cursor: pointer; clicked => { importar-modo = k; } }
+                }
+                Text { text: "Desde"; font-size: Tema.texto-chico; color: Tema.tenue; }
+                HorizontalLayout {
+                    spacing: 6px;
+                    for t[k] in ["El inicio de la canción", "El cursor"]: Rectangle {
+                        height: 30px;
+                        horizontal-stretch: 1;
+                        border-radius: Tema.r-chico;
+                        background: (k == 1) == importar-cursor ? Tema.superficie-acento : (zona-desde.has-hover ? Tema.superficie-elevada : Tema.hondo);
+                        border-width: 1px;
+                        border-color: (k == 1) == importar-cursor ? Tema.seleccion-borde : Tema.separador;
+                        Text { text: t; font-size: Tema.texto-normal; font-weight: (k == 1) == importar-cursor ? 700 : 500; color: (k == 1) == importar-cursor ? white : Tema.texto; }
+                        zona-desde := TouchArea { mouse-cursor: pointer; clicked => { importar-cursor = k == 1; } }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: end;
+                    Rectangle {
+                        width: 96px;
+                        height: 30px;
+                        border-radius: Tema.r-chico;
+                        background: zona-ic.has-hover ? Tema.superficie-elevada : Tema.hondo;
+                        border-width: 1px;
+                        border-color: Tema.separador;
+                        Text { text: "Cancelar"; font-size: Tema.texto-normal; color: Tema.texto; }
+                        zona-ic := TouchArea { mouse-cursor: pointer; clicked => { importar.close(); teclas.focus(); } }
+                    }
+                    Rectangle {
+                        width: 120px;
+                        height: 30px;
+                        border-radius: Tema.r-chico;
+                        background: zona-ia.has-hover ? Tema.acento : Tema.superficie-acento;
+                        Text { text: "Importar"; font-size: Tema.texto-normal; font-weight: 700; color: white; }
+                        zona-ia := TouchArea { mouse-cursor: pointer; clicked => { importar-como(importar-modo, importar-cursor); importar.close(); teclas.focus(); } }
                     }
                 }
             }

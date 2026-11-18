@@ -17,6 +17,7 @@ mod espectro;
 mod globales;
 mod grabacion;
 mod historial;
+mod importar;
 mod informe;
 mod inspector;
 mod intercambio;
@@ -351,6 +352,8 @@ enum Pedido {
     Tempo(u32),
     /// El tempo de la canción (el del compás 1, en la barra de arriba).
     TempoCancion,
+    /// El nombre de esa pista.
+    NombrePista(usize),
 }
 
 struct Estado {
@@ -451,6 +454,8 @@ struct Estado {
     /// Cambios en vivo (arrastres): el grafo de audio y las ondas tocadas se rehacen una vez por
     /// cuadro, no en cada movimiento del mouse.
     grafo_pendiente: bool,
+    /// Archivos elegidos para importar, mientras se elige cómo repartirlos.
+    importar_rutas: Vec<PathBuf>,
     ondas_region: Vec<(usize, usize)>,
     /// Notas del piano roll (se actualizan en su lugar para no cortar el arrastre).
     roll_modelo: Rc<VecModel<NotaRoll>>,
@@ -1909,6 +1914,7 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
         rec_contados: 0,
         rec_vista: vec![],
         grafo_pendiente: false,
+        importar_rutas: Vec::new(),
         ondas_region: vec![],
         roll_modelo: Rc::new(VecModel::default()),
     }));
@@ -2874,6 +2880,7 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
 
     // Importación de proyectos anteriores en otro hilo.
     let (enviar_importacion, recibir_importacion) = mpsc::channel::<Importacion>();
+    let (enviar_audio, recibir_audio) = mpsc::channel::<importar::AudioImportado>();
 
     // Exportación de la mezcla en otro hilo: vuelve la ruta escrita o el error.
     let (enviar_exportacion, recibir_exportacion) = mpsc::channel::<Result<String, String>>();
@@ -2999,8 +3006,7 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
     // ── Acciones de los menús, atajos y clics derechos (una sola función para todos) ──
     let ejecutar: Rc<dyn Fn(&str)> = {
         let (estado, debil, motor) = (estado.clone(), ventana.as_weak(), motor.clone());
-        let (enviar, enviar_video, abrir_cancion, enviar_exportacion, enviar_importacion) = (
-            enviar.clone(),
+        let (enviar_video, abrir_cancion, enviar_exportacion, enviar_importacion) = (
             enviar_video.clone(),
             abrir_cancion.clone(),
             enviar_exportacion.clone(),
@@ -3101,27 +3107,31 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
                     drop(e);
                     let elegidos = dialogo::Dialogo::new(id)
                         .set_title("Importar audio")
-                        .add_filter(
-                            "Audio",
-                            &[
-                                "wav", "flac", "ogg", "mp3", "m4a", "aac", "aif", "aiff", "caf",
-                            ],
-                        )
+                        .add_filter("Audio", importar::EXTENSIONES)
                         .set_directory(biblioteca::carpeta_inicial())
                         .pick_files()
                         .unwrap_or_default();
-                    for ruta in elegidos {
-                        let nombre = ruta
-                            .file_stem()
-                            .unwrap_or_default()
-                            .to_string_lossy()
-                            .to_string();
-                        let enviar = enviar.clone();
-                        std::thread::spawn(move || {
-                            let r = engine::decode(&ruta, sr).map_err(|e| format!("{e:#}"));
-                            let _ = enviar.send((nombre, r));
-                        });
+                    if elegidos.is_empty() {
+                        return;
                     }
+                    let mut e = estado.borrow_mut();
+                    // La pista elegida sirve de destino si es de audio.
+                    let pista = usize::try_from(e.elegido)
+                        .ok()
+                        .and_then(|i| e.pistas.get(i))
+                        .filter(|p| p.tipo == TipoPista::Audio)
+                        .map_or(String::new(), |p| p.nombre.clone());
+                    let nombres: Vec<String> = elegidos.iter().map(|r| importar::nombre(r)).collect();
+                    let lista = if nombres.len() <= 4 {
+                        nombres.join(", ")
+                    } else {
+                        format!("{} y {} más", nombres[..3].join(", "), nombres.len() - 3)
+                    };
+                    w.set_importar_cuantos(elegidos.len() as i32);
+                    w.set_importar_nombres(lista.into());
+                    w.set_importar_pista(pista.into());
+                    e.importar_rutas = elegidos;
+                    w.invoke_mostrar_importar();
                 }
                 // Salir: si hay cambios sin guardar, pregunta antes.
                 "salir" => {
@@ -3153,6 +3163,14 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
                         w.set_total(e.total());
                         w.set_estado(format!("Pista duplicada: «{}»{}", e.pistas[k].nombre, if id == "duplicar-pista" { "" } else { " (sin regiones)" }).into());
                     }
+                }
+                "renombrar-pista" => {
+                    let Some(i) = usize::try_from(e.elegido).ok().filter(|&i| i < e.pistas.len()) else { return };
+                    e.pedido = Some(Pedido::NombrePista(i));
+                    w.set_pedir_titulo("Nombre de la pista".into());
+                    w.set_pedir_valor(e.pistas[i].nombre.as_str().into());
+                    w.set_pedir_ayuda("También: doble clic en el nombre de la pista (en la cabecera o en el mixer).".into());
+                    w.invoke_mostrar_pedir();
                 }
                 "config-metronomo" => {
                     e.vista_metronomo(&w);
@@ -3927,6 +3945,23 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
         // Elegir la pista y aplicar la acción en el mismo paso (el clic derecho elige y actúa).
         let (ejecutar, estado, debil) = (ejecutar.clone(), estado.clone(), ventana.as_weak());
         ventana.on_accion_pista(move |i, id| {
+            // Cambiar el nombre (desde la cabecera o el mixer): «renombrar:Nombre nuevo».
+            if let Some(nombre) = id.strip_prefix("renombrar:") {
+                let nombre = nombre.trim();
+                let mut e = estado.borrow_mut();
+                let Some(viejo) = usize::try_from(i).ok().and_then(|k| e.pistas.get(k)).map(|p| p.nombre.clone()) else { return };
+                if nombre.is_empty() || nombre == viejo {
+                    return;
+                }
+                e.paso();
+                e.pistas[i as usize].nombre = nombre.to_string();
+                e.refrescar_canales();
+                if let Some(w) = debil.upgrade() {
+                    w.set_detalle(e.detalle().into());
+                    w.set_estado(format!("«{viejo}» ahora se llama «{nombre}»").into());
+                }
+                return;
+            }
             if !(id.starts_with("nueva") || id == "importar") {
                 let mut e = estado.borrow_mut();
                 e.elegido = i;
@@ -4575,6 +4610,30 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
         });
     }
     {
+        // Importar: cómo repartir los archivos elegidos (se decodifican en otro hilo).
+        let (estado, debil, motor) = (estado.clone(), ventana.as_weak(), motor.clone());
+        let (enviar, progreso) = (enviar_audio.clone(), enviar_importacion.clone());
+        ventana.on_importar_como(move |modo, en_cursor| {
+            let mut e = estado.borrow_mut();
+            let rutas = std::mem::take(&mut e.importar_rutas);
+            if rutas.is_empty() {
+                return;
+            }
+            let pista = usize::try_from(e.elegido).ok().filter(|&i| e.pistas.get(i).is_some_and(|p| p.tipo == TipoPista::Audio));
+            let inicio = if en_cursor { motor.pos.load(Relaxed) } else { 0 };
+            let n = rutas.len();
+            if let Some(w) = debil.upgrade() {
+                w.set_estado(if n == 1 { format!("Importando «{}»…", importar::nombre(&rutas[0])) } else { format!("Importando {n} archivos…") }.into());
+            }
+            let (enviar, progreso) = (enviar.clone(), progreso.clone());
+            std::thread::spawn(move || {
+                let archivos = importar::decodificar(&rutas, sr);
+                let _ = progreso.send(Importacion::Progreso("Colocando el audio…".into()));
+                let _ = enviar.send(importar::AudioImportado { modo, pista, inicio, archivos });
+            });
+        });
+    }
+    {
         let (estado, debil) = (estado.clone(), ventana.as_weak());
         ventana.on_pedir_tempo(move || {
             let Some(w) = debil.upgrade() else { return };
@@ -4773,6 +4832,15 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
                         w.set_compas(compas_s());
                     }
                     w.set_estado(format!("Tempo {:.1} desde el compás {}", b.clamp(20.0, 300.0), c + 1).replace(".0 ", " ").into());
+                }
+                Pedido::NombrePista(i) => {
+                    if i < e.pistas.len() && e.pistas[i].nombre != texto {
+                        e.paso();
+                        let viejo = std::mem::replace(&mut e.pistas[i].nombre, texto.clone());
+                        e.refrescar_canales();
+                        w.set_detalle(e.detalle().into());
+                        w.set_estado(format!("«{viejo}» ahora se llama «{texto}»").into());
+                    }
                 }
                 Pedido::TempoCancion => {
                     let Ok(b) = texto.replace(',', ".").trim_end_matches("bpm").trim_end_matches("BPM").trim().parse::<f32>() else {
@@ -5176,6 +5244,14 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
                     }
                     Err(err) => w.set_estado(format!("No se pudo abrir «{nombre}»: {err}").into()),
                 }
+            }
+            while let Ok(imp) = recibir_audio.try_recv() {
+                let aviso = e.colocar_importados(imp);
+                w.set_total(e.total());
+                w.set_elegido(e.elegido);
+                e.refrescar_dispositivos();
+                w.set_detalle(e.detalle().into());
+                w.set_estado(aviso.into());
             }
             // Medidores, cursor y tiempo: mientras suena se dibujan 30 veces por segundo (cada cuadro
             // los vuelve a dibujar enteros; a 30 se ve igual de fluido y cuesta la mitad).

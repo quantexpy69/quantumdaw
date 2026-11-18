@@ -3,7 +3,43 @@ use std::{fs::File, path::Path};
 use symphonia::core::{codecs::audio::AudioDecoderOptions, formats::TrackType, io::MediaSourceStream};
 
 /// Decodifica WAV, FLAC, OGG, MP3, AAC/M4A o ALAC a estéreo, remuestreado a `rate`.
+/// Lee un archivo de audio (wav, mp3/mp2/mp1, flac, ogg, m4a/aac/alac, aiff, mka…) a estéreo en
+/// `rate`. Lo que no se puede leer directamente (video MPEG, wma, opus…) se intenta con `ffmpeg`,
+/// si está instalado en el sistema.
 pub fn decode(path: &Path, rate: u32) -> anyhow::Result<Vec<[f32; 2]>> {
+    match decode_directo(path, rate) {
+        Ok(f) if !f.is_empty() => Ok(f),
+        r => match decode_ffmpeg(path, rate) {
+            Some(f) => Ok(f),
+            None => match r {
+                Ok(f) => Ok(f),
+                Err(e) => Err(anyhow::anyhow!("{e:#} (para este formato instala ffmpeg)")),
+            },
+        },
+    }
+}
+
+/// Con `ffmpeg` del sistema: audio a f32 estéreo intercalado por la salida estándar.
+fn decode_ffmpeg(path: &Path, rate: u32) -> Option<Vec<[f32; 2]>> {
+    let out = std::process::Command::new("ffmpeg")
+        .args(["-v", "error", "-nostdin", "-i"])
+        .arg(path)
+        .args(["-vn", "-ac", "2", "-ar", &rate.to_string(), "-f", "f32le", "-"])
+        .stderr(std::process::Stdio::null())
+        .output()
+        .ok()?;
+    if !out.status.success() || out.stdout.len() < 8 {
+        return None;
+    }
+    Some(
+        out.stdout
+            .chunks_exact(8)
+            .map(|c| [f32::from_le_bytes([c[0], c[1], c[2], c[3]]), f32::from_le_bytes([c[4], c[5], c[6], c[7]])])
+            .collect(),
+    )
+}
+
+fn decode_directo(path: &Path, rate: u32) -> anyhow::Result<Vec<[f32; 2]>> {
     let mss = MediaSourceStream::new(Box::new(File::open(path)?), Default::default());
     let mut hint = symphonia::core::formats::probe::Hint::new();
     if let Some(ext) = path.extension().and_then(|e| e.to_str()) {

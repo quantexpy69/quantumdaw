@@ -41,6 +41,7 @@ component Cabecera inherits Rectangle {
     property <bool> apagada: canal.mute || !canal.audible;
     property <color> tono: apagada ? Callado.tono : canal.color;
     property <int> modo;
+    property <bool> editando;
     background: elegida ? Tema.tira-elegida : (marcada ? Tema.seleccion : (apagada ? Tema.tira-callada : (zona.has-hover ? Tema.tira-hover : Tema.tira)));
     animate background { duration: 120ms; }
     // Soltar aquí un efecto o una librería arrastrada desde la barra lateral.
@@ -77,6 +78,7 @@ component Cabecera inherits Rectangle {
             MenuItem { title: "Nueva pista de instrumento"; activated => { accion("nueva-instrumento"); } }
             MenuItem { title: "Nueva pista de video…"; activated => { accion("nueva-video"); } }
             MenuSeparator { }
+            MenuItem { title: "Cambiar nombre…"; activated => { elegir(0); editando = true; } }
             MenuItem { title: "Duplicar pista"; activated => { accion("duplicar-pista"); } }
             MenuItem { title: "Duplicar pista (sin regiones)"; activated => { accion("duplicar-pista-vacia"); } }
             MenuSeparator { }
@@ -143,14 +145,45 @@ component Cabecera inherits Rectangle {
                 source: canal.tipo == 1 ? Iconos.instrumento : (canal.tipo == 2 ? Iconos.video : Iconos.onda);
                 colorize: apagada ? Tema.apagado : Tema.tenue;
             }
-            Text {
-                text: canal.nombre;
-                font-size: 13px;
-                font-weight: 700;
-                color: apagada ? Tema.tenue : Tema.texto;
-                vertical-alignment: center;
-                overflow: elide;
+            // Nombre: doble clic (o clic derecho → «Cambiar nombre…») para escribir otro.
+            Rectangle {
                 horizontal-stretch: 1;
+                border-radius: 3px;
+                background: editando ? Tema.hondo : transparent;
+                border-width: editando ? 1px : 0;
+                border-color: Tema.seleccion-borde;
+                if !editando: Text {
+                    width: parent.width;
+                    height: parent.height;
+                    text: canal.nombre;
+                    font-size: 13px;
+                    font-weight: 700;
+                    color: apagada ? Tema.tenue : Tema.texto;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    TouchArea {
+                        clicked => { elegir(0); }
+                        double-clicked => { editando = true; }
+                    }
+                }
+                if editando: TextInput {
+                    x: 4px;
+                    width: parent.width - 8px;
+                    height: parent.height;
+                    text: canal.nombre;
+                    font-size: 13px;
+                    font-weight: 700;
+                    color: Tema.texto;
+                    vertical-alignment: center;
+                    single-line: true;
+                    init => { self.focus(); self.select-all(); }
+                    accepted => { accion("renombrar:" + self.text); editando = false; }
+                    key-pressed(ev) => {
+                        if ev.text == Key.Escape { editando = false; return accept; }
+                        return reject;
+                    }
+                    changed has-focus => { if !self.has-focus && editando { accion("renombrar:" + self.text); editando = false; } }
+                }
             }
             BotonEstado { texto: "M"; activo: canal.mute; color-activo: Tema.mute; color-activo-2: Tema.mute-2; clic => { boton("mute"); } }
             BotonEstado { texto: "S"; activo: canal.solo; color-activo: Tema.solo; color-activo-2: Tema.solo-2; clic => { boton("solo"); } }

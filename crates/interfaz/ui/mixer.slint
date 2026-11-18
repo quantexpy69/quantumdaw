@@ -29,6 +29,7 @@ component Tira inherits Rectangle {
     callback ver-efectos();
     callback borrar();
     callback accion(string);
+    property <bool> editando;
     // Apagada: en mute, o callada por el solo de otra pista.
     property <bool> apagada: !es-master && (canal.mute || !canal.audible);
     property <color> tono: apagada ? Callado.tono : canal.color;
@@ -46,6 +47,7 @@ component Tira inherits Rectangle {
     }
     ContextMenuArea {
         Menu {
+            if !es-master: MenuItem { title: "Cambiar nombre…"; activated => { elegir(); editando = true; } }
             MenuItem { title: "Agregar efecto…"; activated => { elegir(); pedir-efecto(); } }
             MenuItem { title: "Copiar cadena de efectos"; activated => { accion("copiar-cadena"); } }
             MenuItem { title: "Pegar cadena de efectos"; activated => { accion("pegar-cadena"); } }
@@ -321,7 +323,7 @@ component Tira inherits Rectangle {
                 width: 3px;
                 background: es-master ? Tema.acento : tono;
             }
-            Text {
+            if !editando: Text {
                 x: 8px;
                 text: canal.nombre;
                 font-family: Tema.fuente;
@@ -332,6 +334,29 @@ component Tira inherits Rectangle {
                 vertical-alignment: center;
                 overflow: elide;
                 width: parent.width - 12px;
+                // Doble clic: cambiar el nombre (el master no).
+                TouchArea {
+                    clicked => { elegir(); }
+                    double-clicked => { if !es-master { editando = true; } }
+                }
+            }
+            if editando: TextInput {
+                x: 8px;
+                width: parent.width - 12px;
+                text: canal.nombre;
+                font-size: Tema.texto-normal;
+                font-weight: 600;
+                color: Tema.texto;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                single-line: true;
+                init => { self.focus(); self.select-all(); }
+                accepted => { accion("renombrar:" + self.text); editando = false; }
+                key-pressed(ev) => {
+                    if ev.text == Key.Escape { editando = false; return accept; }
+                    return reject;
+                }
+                changed has-focus => { if !self.has-focus && editando { accion("renombrar:" + self.text); editando = false; } }
             }
         }
     }
