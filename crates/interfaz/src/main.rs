@@ -3107,7 +3107,7 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
                     drop(e);
                     let elegidos = dialogo::Dialogo::new(id)
                         .set_title("Importar audio")
-                        .add_filter("Audio", importar::EXTENSIONES)
+                        .add_filter("Audio", &importar::extensiones_dialogo())
                         .set_directory(biblioteca::carpeta_inicial())
                         .pick_files()
                         .unwrap_or_default();

@@ -2,10 +2,11 @@
 use crate::Entrada;
 use std::path::{Path, PathBuf};
 
-/// Extensiones que se pueden agregar: audio que el motor sabe abrir y MIDI.
-const AUDIO: [&str; 11] = [
-    "wav", "flac", "ogg", "mp3", "m4a", "aac", "aif", "aiff", "caf", "mid", "midi",
-];
+/// Extensiones que se pueden agregar: el audio que se puede importar (las mismas que «Importar
+/// audio», .mpeg incluido) y MIDI.
+fn se_puede(ext: &str) -> bool {
+    matches!(ext, "mid" | "midi") || crate::importar::EXTENSIONES.contains(&ext)
+}
 
 /// Carpeta donde empieza la biblioteca: la de música del usuario si existe, si no la personal.
 pub fn carpeta_inicial() -> PathBuf {
@@ -22,7 +23,7 @@ pub fn carpeta_inicial() -> PathBuf {
 pub fn es_audio(ruta: &Path) -> bool {
     ruta.extension()
         .and_then(|e| e.to_str())
-        .is_some_and(|e| AUDIO.contains(&e.to_lowercase().as_str()))
+        .is_some_and(|e| se_puede(&e.to_lowercase()))
 }
 
 fn tamano(bytes: u64) -> String {

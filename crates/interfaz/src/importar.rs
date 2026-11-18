@@ -10,6 +10,11 @@ pub const EXTENSIONES: &[&str] = &[
     "alac", "aif", "aiff", "aifc", "caf", "mka", "mkv", "webm", "wma",
 ];
 
+/// Para el filtro del diálogo, en minúsculas y mayúsculas (el filtro distingue «.MPEG» de «.mpeg»).
+pub fn extensiones_dialogo() -> Vec<String> {
+    EXTENSIONES.iter().flat_map(|e| [e.to_string(), e.to_uppercase()]).collect()
+}
+
 /// Cómo se reparten los archivos (0: una pista nueva por archivo).
 pub const UNA_PISTA: i32 = 1;
 pub const EN_LA_ELEGIDA: i32 = 2;
