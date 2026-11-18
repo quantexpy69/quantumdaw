@@ -19,6 +19,8 @@ component MicroInsert inherits VerticalLayout {
     callback cambiar(int, float);
     callback alternar();
     callback abrir();
+    callback aprender(int);
+    callback olvidar(int);
     spacing: 2px;
     Rectangle {
         height: 19px;
@@ -70,6 +72,12 @@ component MicroInsert inherits VerticalLayout {
                 pointer-event(e) => { if e.kind == PointerEventKind.down { al-tocar = p.valor; fino = e.modifiers.control; } }
                 moved => { if self.pressed { cambiar(k, Math.clamp(al-tocar + (self.mouse-x - self.pressed-x) / self.width * (fino ? 0.2 : 1), 0, 1)); } }
                 scroll-event(e) => { cambiar(k, Math.clamp(p.valor + (e.delta-y > 0 ? 0.02 : -0.02), 0, 1)); return accept; }
+            }
+            ContextMenuArea {
+                Menu {
+                    MenuItem { title: "Aprender control MIDI para «" + p.nombre + "»"; activated => { aprender(k); } }
+                    MenuItem { title: "Olvidar su control MIDI"; activated => { olvidar(k); } }
+                }
             }
         }
         if ins.params.length > 12: Text { text: "+" + (ins.params.length - 12) + " más (clic en el nombre)"; font-size: 8px; color: Tema.apagado; }
@@ -125,6 +133,9 @@ component Tira inherits Rectangle {
             MenuItem { title: "Pegar cadena de efectos"; activated => { accion("pegar-cadena"); } }
             MenuSeparator { }
             MenuItem { title: "Volumen a 0 dB"; activated => { fader(Escala.pos-de-db(0)); } }
+            MenuItem { title: "Aprender control MIDI → volumen (mueve una perilla)"; activated => { elegir(); accion("aprender-vol"); } }
+            MenuItem { title: "Aprender control MIDI → panorama"; activated => { elegir(); accion("aprender-pan"); } }
+            MenuItem { title: "Olvidar los controles MIDI"; activated => { elegir(); accion("olvidar-controles"); } }
             MenuItem { title: "Panorama al centro"; activated => { pan(0); } }
             if !es-master: MenuSeparator { }
             if !es-master: MenuItem { title: canal.mute ? "Quitar mute" : "Mute"; activated => { boton("mute"); } }
@@ -279,6 +290,8 @@ component Tira inherits Rectangle {
                             tono: es-master ? Tema.acento : tono;
                             abierto-global: micro;
                             cambiar(k, v) => { insert("param", f, k, v); }
+                            aprender(k) => { insert("aprender", f, k, 0); }
+                            olvidar(k) => { insert("olvidar", f, k, 0); }
                             alternar => { insert("bypass", f, 0, 0); }
                             abrir => { elegir(); ver-efectos(); }
                         }

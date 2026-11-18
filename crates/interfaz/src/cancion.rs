@@ -347,6 +347,7 @@ impl Estado {
         p.tempo_map = self.mapa_tempo_proyecto();
         p.chords = self.acordes.iter().map(|c| (c.inicio, c.fin, c.nombre.clone())).collect();
         p.sections = self.secciones.iter().map(|c| (c.inicio, c.fin, c.nombre.clone())).collect();
+        p.controles_midi = self.controles_midi.clone();
         p.sample_rate = self.motor.sample_rate;
         p.metronome = self.motor.metronome.load(Relaxed);
         p.looping = self.motor.looping.load(Relaxed);
@@ -573,6 +574,9 @@ impl Estado {
         self.cargar_tempo(&p.tempo_map);
         self.acordes = p.chords.iter().map(|(a, b, n)| crate::globales::Acorde { inicio: *a, fin: *b, nombre: n.clone() }).collect();
         self.secciones = p.sections.iter().map(|(a, b, n)| crate::secciones::Seccion { inicio: *a, fin: *b, nombre: n.clone() }).collect();
+        // Controles MIDI: solo los de esta interfaz («vol:», «pan:», «fx:»).
+        self.controles_midi = p.controles_midi.iter().filter(|(_, d)| d.starts_with("vol:") || d.starts_with("pan:") || d.starts_with("fx:")).cloned().collect();
+        self.tomar_controles();
         self.globales_version += 1;
         self.aplicar_tempo();
         self.motor.beats.store(metrica().0, Relaxed);

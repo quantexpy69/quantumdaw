@@ -143,7 +143,9 @@ export component Inspector inherits Vidrio {
     in property <float> retardo;
     in property <int> transponer;
     in property <float> velocidad;
-    in property <bool> auto-apagada;
+    // Automatización: 0 leer, 1 escribir, 2 apagada.
+    in property <int> auto-modo;
+    in property <string> controles;
     in property <bool> hay-automatizacion;
     // Ruteo: los buses, y lo que se hace con envíos («agregar», «nivel», «quitar») y la salida.
     in property <[BusVista]> buses;
@@ -331,9 +333,22 @@ export component Inspector inherits Vidrio {
         if !es-master: HorizontalLayout {
             spacing: 4px;
             Text { text: "Automatiz."; width: 74px; font-size: Tema.texto-chico; color: Tema.tenue; vertical-alignment: center; }
-            Accion { texto: "Leer"; activo: !auto-apagada; tono: Tema.play; clic => { if auto-apagada { pista-accion("automatizacion", 0); } } }
-            Accion { texto: "Apagada"; activo: auto-apagada; tono: Tema.mute; clic => { if !auto-apagada { pista-accion("automatizacion", 0); } } }
+            Accion { texto: "Leer"; activo: auto-modo == 0; tono: Tema.play; clic => { pista-accion("automatizacion", 0); } }
+            Accion { texto: "Escribir"; activo: auto-modo == 1; tono: Tema.grabar; clic => { pista-accion("automatizacion", 1); } }
+            Accion { texto: "Apagada"; activo: auto-modo == 2; tono: Tema.mute; clic => { pista-accion("automatizacion", 2); } }
             Accion { texto: "Ver"; clic => { accion("ver-automatizacion"); } }
+        }
+        if !es-master && auto-modo == 1: Text { text: "Escribir: mientras suena, lo que muevas (perilla MIDI o fader) queda como puntos."; font-size: 9.5px; color: Tema.grabar.brighter(0.3); wrap: word-wrap; }
+        if !es-master: HorizontalLayout {
+            spacing: 4px;
+            Text { text: "Control MIDI"; width: 74px; font-size: Tema.texto-chico; color: Tema.tenue; vertical-alignment: center; }
+            Text { text: controles != "" ? controles : "ninguno"; font-size: Tema.texto-chico; color: controles != "" ? Tema.texto : Tema.apagado; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+        }
+        if !es-master: HorizontalLayout {
+            spacing: 4px;
+            Accion { texto: "Aprender → volumen"; clic => { accion("aprender-vol"); } }
+            Accion { texto: "→ panorama"; clic => { accion("aprender-pan"); } }
+            if controles != "": Accion { texto: "Olvidar"; clic => { accion("olvidar-controles"); } }
         }
         if !es-master && !hay-automatizacion: Text { text: "Sin puntos: tócala con «A» en la pista y dibuja en el carril."; font-size: 9.5px; color: Tema.apagado; wrap: word-wrap; }
 

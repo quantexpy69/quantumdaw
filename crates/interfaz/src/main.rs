@@ -10,6 +10,7 @@ mod biblioteca;
 mod cancion;
 mod captura;
 mod clasicos;
+mod controles;
 mod demo;
 mod dialogo;
 mod efectos;
@@ -180,6 +181,8 @@ struct Pista {
     auto_param: u8,
     /// Automatización apagada (modo Off): los puntos quedan pero no mueven nada.
     auto_apagada: bool,
+    /// Automatización en «Escribir»: mientras suena, el volumen (y el panorama) quedan como puntos.
+    auto_escribir: bool,
     /// Entrada de la interfaz que graba y escucha (pistas de audio) y teclado MIDI que la toca
     /// (pistas de instrumento; `None`: todos).
     entrada: entradas::EntradaAudio,
@@ -223,6 +226,7 @@ impl Pista {
             tono_auto: vec![],
             auto_visible: false,
             auto_apagada: false,
+            auto_escribir: false,
             auto_param: 0,
             entrada: entradas::EntradaAudio::Estereo(0),
             teclado: None,
@@ -482,6 +486,12 @@ struct Estado {
     ondas_region: Vec<(usize, usize)>,
     /// Regiones que se están procesando con la curva de tono (por su clave).
     tono_en_curso: Vec<u64>,
+    /// Controles MIDI asignados (número de control, destino: «vol:3», «pan:-1», «fx:2:0:1»), el
+    /// destino que se está aprendiendo, lo que se escribe de automatización y el último punto del lápiz.
+    controles_midi: Vec<(u8, String)>,
+    aprendiendo: Option<String>,
+    escritura: std::collections::HashMap<String, controles::Escritura>,
+    lapiz: Option<u64>,
     /// Separación con IA en curso: su aviso para cancelarla.
     sep_cancelar: Option<Arc<std::sync::atomic::AtomicBool>>,
     /// Notas del piano roll (se actualizan en su lugar para no cortar el arrastre).
@@ -1093,6 +1103,7 @@ impl Estado {
                 otra => otra,
             };
         }
+        self.remapear_controles(|k| if k == i { None } else if k > i { Some(k - 1) } else { Some(k) });
         self.regiones.remove(i);
         self.canales.remove(i);
         self.arreglo.remove(i);
@@ -1138,7 +1149,7 @@ impl Estado {
         for p in &self.pistas {
             p.params
                 .auto_read
-                .store(!p.auto_apagada && (!p.vol_auto.is_empty() || !p.pan_auto.is_empty()), Relaxed);
+                .store(!p.auto_apagada && !p.auto_escribir && (!p.vol_auto.is_empty() || !p.pan_auto.is_empty()), Relaxed);
         }
         self.motor.graph.store(Arc::new(
             self.pistas.iter().map(|p| nodo(p, ich, self.puerto_de(&p.teclado))).collect(),
@@ -1261,6 +1272,7 @@ impl Estado {
         }
         self.niveles.insert(i + 1, 0.0);
         self.picos.insert(i + 1, 0.0);
+        self.remapear_controles(|k| Some(if k > i { k + 1 } else { k }));
         self.seleccion = None;
         self.marcadas.clear();
         self.rehacer_vistas();
@@ -1998,6 +2010,10 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
         ondas_region: vec![],
         tono_en_curso: vec![],
         sep_cancelar: None,
+        controles_midi: Vec::new(),
+        aprendiendo: None,
+        escritura: std::collections::HashMap::new(),
+        lapiz: None,
         roll_modelo: Rc::new(VecModel::default()),
     }));
     // Teclados y controladores MIDI: tocan las pistas de instrumento armadas o en monitoreo.
@@ -3423,6 +3439,39 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
                     }
                     w.invoke_mostrar_separar();
                 }
+                "aprender-vol" | "aprender-pan" => {
+                    let d = format!("{}:{}", if id == "aprender-vol" { "vol" } else { "pan" }, e.elegido);
+                    let t = e.aprender(d);
+                    w.set_estado(t.into());
+                }
+                "olvidar-controles" => {
+                    let i = e.elegido;
+                    let n = e.olvidar_controles(i);
+                    w.set_estado(if n == 0 { "Esa pista no tenía controles MIDI".to_string() } else { format!("{n} control(es) MIDI olvidado(s)") }.into());
+                    e.vista_inspector(&w);
+                }
+                "auto-escribir" => {
+                    if let Some(p) = usize::try_from(e.elegido).ok().and_then(|i| e.pistas.get_mut(i)) {
+                        p.auto_escribir = true;
+                        p.auto_apagada = false;
+                        p.auto_visible = true;
+                        p.auto_param = 0;
+                        let n = p.nombre.clone();
+                        e.reconstruir_grafo();
+                        e.acomodar();
+                        e.vista_inspector(&w);
+                        w.set_estado(format!("«{n}» en «Escribir»: dale play y mueve la perilla o el fader").into());
+                    }
+                }
+                "subir-pista" | "bajar-pista" => {
+                    let Ok(i) = usize::try_from(e.elegido) else { return };
+                    let j = if id == "subir-pista" { i.checked_sub(1) } else { Some(i + 1).filter(|&j| j < e.pistas.len()) };
+                    if let Some(j) = j {
+                        e.paso();
+                        e.mover_pista(i, j);
+                        w.set_elegido(j as i32);
+                    }
+                }
                 "config-metronomo" => {
                     e.vista_metronomo(&w);
                     w.invoke_mostrar_metronomo();
@@ -4400,6 +4449,16 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
                     }
                     e.presets_elegidos.remove(&(Arc::as_ptr(&fx) as usize));
                 }
+                "aprender" => {
+                    let t = e.aprender(format!("fx:{i}:{f}:{k}"));
+                    w.set_estado(t.into());
+                    return;
+                }
+                "olvidar" => {
+                    e.olvidar_destino(&format!("fx:{i}:{f}:{k}"));
+                    w.set_estado("Control MIDI olvidado".into());
+                    return;
+                }
                 "bypass" => {
                     e.paso();
                     let b = !fx.bypass.load(Relaxed);
@@ -5143,6 +5202,37 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
             e.globales_version += 1;
         });
     }
+    // ── Lápiz de automatización y mover pistas ──
+    {
+        let estado = estado.clone();
+        ventana.on_auto_dibujar(move |i, t, v, inicio| {
+            estado.borrow_mut().auto_dibujar(i.max(0) as usize, t, v, inicio);
+        });
+    }
+    {
+        let estado = estado.clone();
+        ventana.on_auto_soltar(move |_| {
+            let mut e = estado.borrow_mut();
+            e.lapiz = None;
+            e.cerrar_gesto();
+        });
+    }
+    {
+        let (estado, debil) = (estado.clone(), ventana.as_weak());
+        ventana.on_mover_pista(move |i, y| {
+            let Some(w) = debil.upgrade() else { return };
+            let mut e = estado.borrow_mut();
+            let j = e.pista_en_y(y);
+            let i = i.max(0) as usize;
+            if i != j {
+                e.paso();
+                if e.mover_pista(i, j) {
+                    w.set_elegido(j as i32);
+                    w.set_estado(format!("«{}» movida al lugar {}", e.pistas[j].nombre, j + 1).into());
+                }
+            }
+        });
+    }
     // ── Asistente de acordes ──
     {
         let (estado, debil) = (estado.clone(), ventana.as_weak());
@@ -5793,6 +5883,15 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
                     w.set_previa_progreso(progreso);
                 }
             }
+            // Perillas MIDI: aprender o mover lo asignado; y la automatización que se escribe.
+            if let Some(t) = e.controles_llegados(&w) {
+                w.set_estado(t.into());
+                e.vista_inspector(&w);
+            }
+            if let Some(t) = e.escribir_automatizacion() {
+                w.set_estado(t.into());
+                e.vista_inspector(&w);
+            }
             // Separación con IA: avance y pistas listas.
             while let Ok(m) = recibir_sep.try_recv() {
                 match m {
@@ -6135,6 +6234,26 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
                 e.pistas[1].salida = Some(b);
                 e.reconstruir_grafo();
                 e.refrescar_canales();
+            }
+            Ok("lapiz") => {
+                // Una curva dibujada con el lápiz en «Caja» y «Bombo» llevada al tercer lugar.
+                let mut e = estado.borrow_mut();
+                e.pistas[1].auto_visible = true;
+                e.pistas[1].alto = 120.0;
+                for k in 0..=80 {
+                    let t = k as f32 * 0.2;
+                    e.auto_dibujar(1, t, 0.55 + 0.35 * (t * 0.9).sin(), k == 0);
+                }
+                e.cerrar_gesto();
+                let puntos = e.pistas[1].vol_auto.len();
+                e.mover_pista(0, 2);
+                e.controles_midi.push((74, "vol:2".into()));
+                eprintln!("lápiz: {puntos} puntos · orden: {:?} · controles: {}", e.pistas.iter().map(|p| p.nombre.clone()).collect::<Vec<_>>(), e.texto_controles(2));
+                e.elegido = 2;
+                ventana.set_elegido(2);
+                ventana.set_ver_inspector(true);
+                e.vista_inspector(&ventana);
+                e.acomodar();
             }
             Ok("asistente") => {
                 let mut e = estado.borrow_mut();

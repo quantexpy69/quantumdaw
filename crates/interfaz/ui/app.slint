@@ -514,7 +514,9 @@ export component Ventana inherits Window {
     in property <float> pista-retardo;
     in property <int> pista-transponer;
     in property <float> pista-velocidad;
-    in property <bool> pista-auto-apagada;
+    in property <int> pista-auto-modo;
+    // Controles MIDI asignados a la pista elegida («CC 74 → volumen»).
+    in property <string> pista-controles;
     in property <bool> pista-hay-auto;
     callback mixer-envio(int, string, int, float);
     callback mixer-salida(int, int);
@@ -556,6 +558,11 @@ export component Ventana inherits Window {
     callback auto-agregar(int, float, float);
     callback auto-mover(int, int, float, float);
     callback auto-borrar(int, int);
+    // Lápiz: dibujar en el carril de automatización (pista, tiempo, valor, si empieza) y soltar.
+    callback auto-dibujar(int, float, float, bool);
+    callback auto-soltar(int);
+    // Mover una pista: la pista y la altura (en el contenido) donde se soltó.
+    callback mover-pista(int, float);
     // Cambió el zoom o la altura de la onda: la onda se vuelve a calcular con ese detalle.
     callback vista-cambio();
     changed zoom => { vista-cambio(); }
@@ -1637,6 +1644,7 @@ export component Ventana inherits Window {
             if e.text == "c" || e.text == "C" { herramienta = 1; return accept; }
             if e.text == "e" || e.text == "E" { herramienta = 2; return accept; }
             if e.text == "u" || e.text == "U" { herramienta = 3; return accept; }
+            if e.text == "p" || e.text == "P" { herramienta = 4; return accept; }
             if e.text == "f" || e.text == "F" { seguir = !seguir; return accept; }
             if e.text == "n" || e.text == "N" { ajuste = !ajuste; return accept; }
             if e.text == "b" || e.text == "B" { ver-biblioteca = !ver-biblioteca; return accept; }
@@ -1722,6 +1730,7 @@ export component Ventana inherits Window {
                     BotonIcono { icono: Iconos.cuchilla; activo: herramienta == 1; ayuda: "Cuchilla (C)"; clic => { herramienta = 1; teclas.focus(); } }
                     BotonIcono { icono: Iconos.borrar; activo: herramienta == 2; ayuda: "Goma (E)"; clic => { herramienta = 2; teclas.focus(); } }
                     BotonIcono { icono: Iconos.silenciar; activo: herramienta == 3; ayuda: "Silenciar regiones (U)"; clic => { herramienta = 3; teclas.focus(); } }
+                    BotonIcono { icono: Iconos.lapiz; activo: herramienta == 4; ayuda: "Lápiz: dibujar la automatización (P)"; clic => { herramienta = 4; teclas.focus(); } }
                     Rectangle { width: 9px; Rectangle { width: 1px; height: 20px; background: Tema.borde; } }
                     BotonIcono { icono: Iconos.iman; activo: ajuste; color-activo: Tema.solo; color-activo-2: Tema.solo-2; ayuda: "Ajustar a la rejilla (N)"; clic => { ajuste = !ajuste; teclas.focus(); } }
                     // Paso de la rejilla: clic para cambiarlo.
@@ -1895,7 +1904,8 @@ export component Ventana inherits Window {
                     retardo: pista-retardo;
                     transponer: pista-transponer;
                     velocidad: pista-velocidad;
-                    auto-apagada: pista-auto-apagada;
+                    auto-modo: pista-auto-modo;
+                    controles: pista-controles;
                     hay-automatizacion: pista-hay-auto;
                     buses: buses;
                     envio(q, k, v) => { mixer-envio(elegido, q, k, v); }
@@ -1966,6 +1976,9 @@ export component Ventana inherits Window {
                                 auto-param-cambio(i) => { auto-param-cambio(i); }
                                 auto-agregar(i, t, v) => { auto-agregar(i, t, v); }
                                 auto-mover(i, k, t, v) => { auto-mover(i, k, t, v); }
+                                auto-dibujar(i, t, v, a) => { auto-dibujar(i, t, v, a); }
+                                auto-soltar(i) => { auto-soltar(i); }
+                                mover-pista(i, y) => { mover-pista(i, y); }
                                 auto-borrar(i, k) => { auto-borrar(i, k); }
                                 region-abrir(i, r) => { elegido = i; region-abrir(i, r); vista = 0; ver-mixer = true; if canales[i].tipo == 1 { pestana-panel = 2; } }
                             }

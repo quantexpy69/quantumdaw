@@ -44,6 +44,8 @@ component Cabecera inherits Rectangle {
     property <color> tono: apagada ? Callado.tono : canal.color;
     property <int> modo;
     property <bool> editando;
+    property <bool> moviendo;
+    callback mover(float);
     background: elegida ? Tema.tira-elegida : (marcada ? Tema.seleccion : (apagada ? Tema.tira-callada : (zona.has-hover ? Tema.tira-hover : Tema.tira)));
     animate background { duration: 120ms; }
     // Soltar aquí un efecto o una librería arrastrada desde la barra lateral.
@@ -52,9 +54,21 @@ component Cabecera inherits Rectangle {
         pointer-event(e) => {
             if e.kind == PointerEventKind.down {
                 modo = e.modifiers.control ? 1 : (e.modifiers.shift ? 2 : 0);
+                moviendo = false;
+            }
+            if e.kind == PointerEventKind.up && moviendo {
+                moviendo = false;
+                mover(root.y / 1px + self.mouse-y / 1px);
             }
         }
-        clicked => { elegir(modo); }
+        // Arrastrar la cabecera arriba o abajo: mover la pista.
+        moved => {
+            if self.pressed && !moviendo && abs(self.mouse-y - self.pressed-y) > 8px {
+                moviendo = true;
+            }
+        }
+        mouse-cursor: moviendo ? MouseCursor.grabbing : MouseCursor.default;
+        clicked => { if !moviendo { elegir(modo); } }
         scroll-event(e) => {
             if e.modifiers.control {
                 cambiar-alto(e.delta-y > 0 ? 1 : -1);
@@ -69,6 +83,14 @@ component Cabecera inherits Rectangle {
             MenuItem { title: canal.solo ? "Quitar solo" : "Solo"; activated => { boton("solo"); } }
             MenuItem { title: canal.monitor ? "Quitar monitoreo" : "Monitorear la entrada"; activated => { boton("monitor"); } }
             MenuItem { title: canal.grabar ? "Desarmar" : "Armar para grabar"; activated => { boton("grabar"); } }
+            MenuSeparator { }
+            MenuItem { title: "Aprender control MIDI → volumen (mueve una perilla)"; activated => { elegir(0); accion("aprender-vol"); } }
+            MenuItem { title: "Aprender control MIDI → panorama"; activated => { elegir(0); accion("aprender-pan"); } }
+            MenuItem { title: "Olvidar los controles MIDI de la pista"; activated => { elegir(0); accion("olvidar-controles"); } }
+            MenuItem { title: "Escribir automatización (perilla o fader, mientras suena)"; activated => { elegir(0); accion("auto-escribir"); } }
+            MenuSeparator { }
+            MenuItem { title: "Subir la pista"; activated => { elegir(0); accion("subir-pista"); } }
+            MenuItem { title: "Bajar la pista"; activated => { elegir(0); accion("bajar-pista"); } }
             MenuSeparator { }
             MenuItem { title: "Agregar efecto…"; activated => { elegir(0); pedir-efecto(); } }
             MenuItem { title: "Copiar cadena de efectos"; activated => { accion("copiar-cadena"); } }
@@ -716,6 +738,9 @@ export component VistaArreglo inherits Rectangle {
     callback auto-agregar(int, float, float);
     callback auto-mover(int, int, float, float);
     callback auto-borrar(int, int);
+    callback auto-dibujar(int, float, float, bool);
+    callback auto-soltar(int);
+    callback mover-pista(int, float);
     // Rueda: Mayús acerca o aleja alrededor del mouse (hasta ver la onda en detalle);
     // Ctrl+Mayús desplaza de un lado a otro. `x` es la posición en el contenido.
     function rueda(x: length, dx: length, dy: length, mayus: bool, ctrl: bool) {
@@ -1295,6 +1320,7 @@ export component VistaArreglo inherits Rectangle {
                 borrar => { root.accion-pista(i, "borrar-pista"); }
                 accion(id) => { root.accion-pista(i, id); }
                 volumen(v) => { root.fader(i, v); }
+                mover(y) => { root.mover-pista(i, y); }
             }
         }
     }
@@ -1475,8 +1501,23 @@ export component VistaArreglo inherits Rectangle {
                     etiqueta-auto := Text { text: p.auto-param == 0 ? "Automatización: volumen" : (p.auto-param == 1 ? "Automatización: panorama" : "Curva de tono: −12 a +12 semitonos (centro = original)"); font-size: 9.5px; font-weight: 700; color: #cdb4ff; horizontal-alignment: center; vertical-alignment: center; }
                 }
                 if p.auto-param >= 1: Rectangle { y: parent.height / 2; height: 1px; background: #ffffff22; }
+                // Con el lápiz: arrastrar dibuja la curva; si no, clic agrega un punto.
                 TouchArea {
-                    clicked => { root.auto-agregar(i, self.mouse-x / 1px / zoom, Math.clamp(1 - self.mouse-y / self.height, 0, 1)); }
+                    mouse-cursor: herramienta == 4 ? MouseCursor.crosshair : MouseCursor.default;
+                    pointer-event(e) => {
+                        if herramienta == 4 && e.button == PointerEventButton.left && e.kind == PointerEventKind.down {
+                            root.auto-dibujar(i, Math.max(0, self.mouse-x / 1px / zoom), Math.clamp(1 - self.mouse-y / self.height, 0, 1), true);
+                        }
+                        if herramienta == 4 && e.button == PointerEventButton.left && e.kind == PointerEventKind.up {
+                            root.auto-soltar(i);
+                        }
+                    }
+                    moved => {
+                        if herramienta == 4 && self.pressed {
+                            root.auto-dibujar(i, Math.max(0, self.mouse-x / 1px / zoom), Math.clamp(1 - self.mouse-y / self.height, 0, 1), false);
+                        }
+                    }
+                    clicked => { if herramienta != 4 { root.auto-agregar(i, self.mouse-x / 1px / zoom, Math.clamp(1 - self.mouse-y / self.height, 0, 1)); } }
                     scroll-event(e) => {
                         if e.modifiers.shift { root.rueda(self.mouse-x, e.delta-x, e.delta-y, true, e.modifiers.control); return accept; }
                         return reject;

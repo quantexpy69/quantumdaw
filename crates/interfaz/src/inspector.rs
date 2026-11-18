@@ -105,8 +105,14 @@ impl Estado {
         let sr = self.sr();
         let Some(i) = usize::try_from(self.elegido).ok().filter(|&i| i < self.pistas.len()) else { return };
         if que == "automatizacion" {
-            self.pistas[i].auto_apagada = !self.pistas[i].auto_apagada;
+            // 0 leer, 1 escribir, 2 apagada.
+            let p = &mut self.pistas[i];
+            (p.auto_escribir, p.auto_apagada) = (v as i32 == 1, v as i32 == 2);
+            if p.auto_escribir {
+                (p.auto_visible, p.auto_param) = (true, 0);
+            }
             self.reconstruir_grafo();
+            self.acomodar();
             return;
         }
         let p = &self.pistas[i];
@@ -126,6 +132,10 @@ impl Estado {
 
     /// Pone el inspector al día (la región elegida).
     pub fn vista_inspector(&self, w: &Ventana) {
+        let controles = self.texto_controles(self.elegido);
+        if w.get_pista_controles().as_str() != controles {
+            w.set_pista_controles(controles.into());
+        }
         let r = self.region_inspector();
         if w.get_region_inspector() != r {
             w.set_region_inspector(r);
@@ -150,8 +160,9 @@ impl Estado {
             if (w.get_pista_velocidad() - vel).abs() > 0.01 {
                 w.set_pista_velocidad(vel);
             }
-            if w.get_pista_auto_apagada() != p.auto_apagada {
-                w.set_pista_auto_apagada(p.auto_apagada);
+            let modo = if p.auto_escribir { 1 } else if p.auto_apagada { 2 } else { 0 };
+            if w.get_pista_auto_modo() != modo {
+                w.set_pista_auto_modo(modo);
             }
             let hay = !p.vol_auto.is_empty() || !p.pan_auto.is_empty();
             if w.get_pista_hay_auto() != hay {
