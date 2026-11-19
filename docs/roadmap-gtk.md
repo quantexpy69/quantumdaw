@@ -354,6 +354,7 @@ Se marca ✅ cuando la versión GTK lo hace igual o mejor.
 - Deshacer y rehacer (Ctrl+Z, Ctrl+Mayús+Z) de tempo y métrica; título con «•» si hay cambios sin guardar.
 - Pistas en `quantum-gtk`: elegir, crear (audio e instrumento), renombrar, duplicar y eliminar, más mute y solo.
 - Deshacer y rehacer con fotos completas (tempo, métrica, pistas, elegida), hasta 100 pasos.
+- Importar audio (Ctrl+Mayús+I): copia los archivos a `Audio Files/` sin pisar nada, los decodifica en otro hilo y crea una pista por archivo; `nucleo::cancion::regiones_de` guarda sus regiones (con su prueba).
 - Nueva canción (Ctrl+N) y Guardar como (Ctrl+Mayús+S, copia la carpeta con su audio).
 - `nucleo::cancion::guardar` guarda las pistas actuales sobre lo que había en disco, y `quitar_referencias` corre los envíos al borrar (con su prueba).
 

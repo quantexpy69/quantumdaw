@@ -187,6 +187,9 @@ struct Foto {
     elegida: Option<usize>,
 }
 
+/// Audio importado: (nombre, ruta dentro de la canción, lo decodificado).
+type Importacion = std::sync::mpsc::Receiver<Vec<(String, String, Result<Vec<[f32; 2]>, String>)>>;
+
 type Carga = std::sync::mpsc::Receiver<(PathBuf, Result<nucleo::cancion::Abierta, String>)>;
 
 struct App {
@@ -207,6 +210,7 @@ struct App {
     /// Pistas de la canción y la elegida.
     pistas: RefCell<Vec<nucleo::pista::Pista>>,
     elegida: Cell<Option<usize>>,
+    importando: RefCell<Option<Importacion>>,
 }
 
 impl App {
@@ -278,6 +282,38 @@ impl App {
         self.ultimo_paso.set(None);
         true
     }
+    /// Copia los archivos a la carpeta de audio de la canción y los decodifica en otro hilo (cada uno
+    /// será una pista nueva). Devuelve cuántos se copiaron.
+    fn importar(&self, archivos: Vec<PathBuf>) -> Result<usize, String> {
+        let Some(dir) = self.dir.borrow().clone() else { return Err("Abre o crea una canción antes de importar".into()) };
+        let Some(m) = &self.motor else { return Err("Sin audio".into()) };
+        let carpeta = dir.join(project::AUDIO_DIR);
+        std::fs::create_dir_all(&carpeta).map_err(|e| format!("No se pudo crear {}: {e}", carpeta.display()))?;
+        let mut copias = Vec::new();
+        for a in archivos {
+            let nombre = a.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "audio".into());
+            // Sin pisar lo que ya hay: «toma.wav», «toma 2.wav»…
+            let (base, ext) = match nombre.rsplit_once('.') { Some((b, e)) => (b.to_string(), format!(".{e}")), None => (nombre.clone(), String::new()) };
+            let mut final_ = nombre.clone();
+            let mut k = 2;
+            while carpeta.join(&final_).exists() {
+                final_ = format!("{base} {k}{ext}");
+                k += 1;
+            }
+            std::fs::copy(&a, carpeta.join(&final_)).map_err(|e| format!("No se pudo copiar {}: {e}", a.display()))?;
+            copias.push((base, format!("{}/{final_}", project::AUDIO_DIR), carpeta.join(&final_)));
+        }
+        let n = copias.len();
+        let sr = m.motor.sample_rate;
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let rutas: Vec<PathBuf> = copias.iter().map(|c| c.2.clone()).collect();
+            let decodificados = nucleo::importar::decodificar(&rutas, sr);
+            let _ = tx.send(copias.into_iter().zip(decodificados).map(|((nombre, rel, _), (_, r))| (nombre, rel, r)).collect());
+        });
+        *self.importando.borrow_mut() = Some(rx);
+        Ok(n)
+    }
     /// Las pistas al motor (después de agregar, borrar o reordenar).
     fn reconstruir(&self) {
         let Some(m) = &self.motor else { return };
@@ -287,7 +323,7 @@ impl App {
     fn guardar(&self) -> Result<String, String> {
         let Some(dir) = self.dir.borrow().clone() else { return Err("No hay una canción abierta".into()) };
         let a = nucleo::cancion::Ajustes { bpm: self.bpm.get(), metrica: self.metrica.get(), metronomo: self.metronomo.get(), looping: self.looping.get() };
-        nucleo::cancion::guardar(&dir, &a, &self.pistas.borrow()).map_err(|e| format!("No se pudo guardar: {e:#}"))?;
+        nucleo::cancion::guardar(&dir, &a, &self.pistas.borrow(), self.motor.as_ref().map_or(48_000, |m| m.motor.sample_rate)).map_err(|e| format!("No se pudo guardar: {e:#}"))?;
         self.cambios.set(false);
         Ok(format!("Guardada en {}", dir.display()))
     }
@@ -548,7 +584,7 @@ fn construir(app: &Application) {
         Ok((motor, flujos)) => (Some(Motor { motor, _flujos: Box::new(flujos) }), String::new()),
         Err(e) => (None, format!(" · sin audio: {e:#}")),
     };
-    let estado = Rc::new(App { motor, bpm: Cell::new(120.0), metrica: Cell::new((4, 4)), cargando: RefCell::new(None), dir: RefCell::new(None), cambios: Cell::new(false), metronomo: Cell::new(false), looping: Cell::new(false), atras: RefCell::new(vec![]), adelante: RefCell::new(vec![]), ultimo_paso: Cell::new(None), pistas: RefCell::new(vec![]), elegida: Cell::new(None) });
+    let estado = Rc::new(App { motor, bpm: Cell::new(120.0), metrica: Cell::new((4, 4)), cargando: RefCell::new(None), dir: RefCell::new(None), cambios: Cell::new(false), metronomo: Cell::new(false), looping: Cell::new(false), atras: RefCell::new(vec![]), adelante: RefCell::new(vec![]), ultimo_paso: Cell::new(None), pistas: RefCell::new(vec![]), elegida: Cell::new(None), importando: RefCell::new(None) });
     estado.poner_tempo(120.0);
     estado.poner_metrica(4, 4);
     // QUANTUM_ABRIR=carpeta: abre esa canción al arrancar (pruebas y capturas).
@@ -866,7 +902,32 @@ fn construir(app: &Application) {
             });
         }));
     }
-    for n in ["importar", "exportar", "preferencias", "cortar", "copiar", "pegar", "borrar", "nueva-bus", "final", "grabar"] {
+    {
+        let (e, v, avisar) = (estado.clone(), ventana.clone(), avisar.clone());
+        accion("importar", Box::new(move || {
+            let filtro = gtk::FileFilter::new();
+            filtro.set_name(Some("Audio"));
+            for x in nucleo::importar::extensiones_dialogo() {
+                filtro.add_suffix(&x);
+            }
+            let filtros = gio::ListStore::new::<gtk::FileFilter>();
+            filtros.append(&filtro);
+            let dialogo = gtk::FileDialog::builder().title("Importar audio (cada archivo, una pista nueva)").modal(true).filters(&filtros).build();
+            let (e2, avisar) = (e.clone(), avisar.clone());
+            dialogo.open_multiple(Some(&v), gio::Cancellable::NONE, move |r| {
+                let Ok(lista) = r else { return };
+                let archivos: Vec<PathBuf> = (0..lista.n_items()).filter_map(|i| lista.item(i).and_downcast::<gio::File>()?.path()).collect();
+                if archivos.is_empty() {
+                    return;
+                }
+                avisar(&match e2.importar(archivos) {
+                    Ok(n) => format!("Importando {n} archivo(s)…"),
+                    Err(t) => t,
+                });
+            });
+        }));
+    }
+    for n in [ "exportar", "preferencias", "cortar", "copiar", "pegar", "borrar", "nueva-bus", "final", "grabar"] {
         accion(n, Box::new(|| {})).set_enabled(false);
     }
     {
@@ -1007,7 +1068,7 @@ fn construir(app: &Application) {
         app.set_accels_for_action(a, teclas);
     }
     app.set_accels_for_action("app.rehacer", &["<Control><Shift>z", "<Control>y"]);
-    for (a, t) in [("app.renombrar", "F2"), ("app.nueva", "<Control>n"), ("app.guardar-como", "<Control><Shift>s"), ("app.nueva-audio", "<Control>t"), ("app.nueva-instrumento", "<Control><Shift>t"), ("app.duplicar", "<Control>d"), ("app.eliminar", "<Control>Delete")] {
+    for (a, t) in [("app.renombrar", "F2"), ("app.importar", "<Control><Shift>i"), ("app.nueva", "<Control>n"), ("app.guardar-como", "<Control><Shift>s"), ("app.nueva-audio", "<Control>t"), ("app.nueva-instrumento", "<Control><Shift>t"), ("app.duplicar", "<Control>d"), ("app.eliminar", "<Control>Delete")] {
         app.set_accels_for_action(a, &[t]);
     }
 
@@ -1051,6 +1112,10 @@ fn construir(app: &Application) {
                     Ok(c) => {
                         e.poner_cancion(&c);
                         *e.dir.borrow_mut() = Some(dir.clone());
+                        // QUANTUM_IMPORTAR=archivo: lo importa al abrir (pruebas).
+                        if let Some(a) = std::env::var_os("QUANTUM_IMPORTAR") {
+                            let _ = e.importar(vec![PathBuf::from(a)]);
+                        }
                         // Los botones de loop y metrónomo, como quedó la canción.
                         for (n, v) in [("loop", e.looping.get()), ("metronomo", e.metronomo.get())] {
                             if let Some(a) = app.lookup_action(n).and_downcast::<gio::SimpleAction>() {
@@ -1071,6 +1136,30 @@ fn construir(app: &Application) {
                     }
                     Err(err) => estado_txt.set_text(&format!("No se pudo abrir {}: {err}", dir.display())),
                 }
+            }
+            // Audio importado: una pista nueva por archivo.
+            let importado = e.importando.borrow().as_ref().and_then(|rx| rx.try_recv().ok());
+            if let Some(lista_imp) = importado {
+                *e.importando.borrow_mut() = None;
+                e.paso(false);
+                let (mut hechas, mut errores) = (0, Vec::new());
+                for (nombre, rel, r) in lista_imp {
+                    match r {
+                        Ok(frames) if !frames.is_empty() => {
+                            let n = e.pistas.borrow().len();
+                            let clip = engine::Clip::audio(engine::AudioBuf::new(rel, frames), 0);
+                            let p = nucleo::pista::Pista::nueva(nombre, nucleo::pista::COLORES[n % nucleo::pista::COLORES.len()], nucleo::pista::TipoPista::Audio, vec![clip]);
+                            e.pistas.borrow_mut().push(p);
+                            e.elegida.set(Some(n));
+                            hechas += 1;
+                        }
+                        Ok(_) => errores.push(format!("{nombre}: está vacío")),
+                        Err(err) => errores.push(format!("{nombre}: {err}")),
+                    }
+                }
+                e.reconstruir();
+                mostrar_pistas(&lista, &e);
+                estado_txt.set_text(&if errores.is_empty() { format!("{hechas} pista(s) importada(s) · Ctrl+S para guardar") } else { format!("{hechas} importada(s) · {}", errores.join(" · ")) });
             }
             // Título de la ventana: la canción y un punto si hay cambios sin guardar.
             let titulo = titulo_previo.borrow();

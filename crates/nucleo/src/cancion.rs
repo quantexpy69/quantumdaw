@@ -439,11 +439,24 @@ pub fn guardar_ajustes(dir: &Path, a: &Ajustes) -> anyhow::Result<()> {
 /// (`Pista::original`: regiones, efectos, instrumento, automatización…) y toma de la pista su nombre,
 /// color, mezcla, envíos y salida; las pistas nuevas se guardan vacías. Lo demás de la canción queda
 /// como estaba.
-pub fn guardar(dir: &Path, a: &Ajustes, pistas: &[Pista]) -> anyhow::Result<()> {
+/// Las regiones de audio de una pista como se guardan (el archivo es la ruta dentro de la canción).
+pub fn regiones_de(t: &Pista, sr: u32) -> Vec<project::ClipState> {
+    let s = |f: u64| f as f64 / sr as f64;
+    t.clips
+        .iter()
+        .filter_map(|c| {
+            let b = c.buf()?;
+            Some(project::ClipState { file: b.file.clone(), start: s(c.start), offset: s(c.offset), len: s(c.len), fade_in: s(c.fade_in), fade_out: s(c.fade_out), gain_db: 20.0 * c.gain.max(1e-6).log10(), ..Default::default() })
+        })
+        .collect()
+}
+
+pub fn guardar(dir: &Path, a: &Ajustes, pistas: &[Pista], sr: u32) -> anyhow::Result<()> {
     let mut p = project::Project::load(dir)?;
     p.tracks = pistas
         .iter()
         .map(|t| {
+            // Las pistas nuevas guardan sus regiones de audio (importadas a la carpeta de la canción).
             let mut ts = t.original.clone().unwrap_or_else(|| {
                 let mut n = TrackState::default();
                 n.kind = match t.tipo {
@@ -451,6 +464,7 @@ pub fn guardar(dir: &Path, a: &Ajustes, pistas: &[Pista]) -> anyhow::Result<()> 
                     TipoPista::Video => TrackKind::Video,
                     TipoPista::Audio => TrackKind::AudioStereo,
                 };
+                n.clips = regiones_de(t, sr);
                 n
             });
             ts.name = t.nombre.clone();
@@ -522,10 +536,14 @@ mod pruebas_guardar {
         pistas.remove(1);
         quitar_referencias(&mut pistas, 1);
         pistas.push(Pista::nueva("Bajo".into(), 0x4C8FA6, TipoPista::Instrumento, vec![]));
-        guardar(&dir, &Ajustes { bpm: 92.0, metrica: (6, 8), metronomo: true, looping: false }, &pistas).unwrap();
+        let buf = AudioBuf::new(format!("{}/toma.wav", project::AUDIO_DIR), vec![[0.0; 2]; 96_000]);
+        pistas.push(Pista::nueva("Toma".into(), 0x6A9C62, TipoPista::Audio, vec![Clip { start: 48_000, ..Clip::audio(buf, 0) }]));
+        guardar(&dir, &Ajustes { bpm: 92.0, metrica: (6, 8), metronomo: true, looping: false }, &pistas, 48_000).unwrap();
         let q = project::Project::load(&dir).unwrap();
         let nombres: Vec<&str> = q.tracks.iter().map(|t| t.name.as_str()).collect();
-        assert_eq!(nombres, ["Voz principal", "Bajo"]);
+        assert_eq!(nombres, ["Voz principal", "Bajo", "Toma"]);
+        let r = &q.tracks[2].clips[0];
+        assert_eq!((r.file.as_str(), r.start, r.len), ("Audio Files/toma.wav", 1.0, 2.0));
         assert!(q.tracks[0].mute && (q.tracks[0].gain - 0.7).abs() < 1e-6);
         assert_eq!(q.tracks[1].kind, TrackKind::Midi);
         assert_eq!(q.bpm, 92.0);
