@@ -508,6 +508,9 @@ struct Estado {
     sync_ver: Option<usize>,
     sync_vista: Option<sync_voces::Vista>,
     sync_zoom: (f32, f32),
+    /// Qué se iguala: 0 toda la pista, 1 la parte marcada (`sync_marca`, frames), 2 el loop.
+    sync_alcance: i32,
+    sync_marca: Option<(u64, u64)>,
     sync_ajustes: engine::igualar::Ajustes,
     sync_tx: mpsc::Sender<sync_voces::Aviso>,
     sync_rx: mpsc::Receiver<sync_voces::Aviso>,
@@ -2051,6 +2054,8 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
         sync_ver: None,
         sync_vista: None,
         sync_zoom: (0.0, 1.0),
+        sync_alcance: 0,
+        sync_marca: None,
         sync_ajustes: Default::default(),
         sync_tx: sync_canal.0,
         sync_rx: sync_canal.1,
@@ -6621,6 +6626,10 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
                 e.vista_sync(&ventana);
                 if std::env::var_os("QUANTUM_CAPTURA_ZOOM").is_some() {
                     e.sync_zoom = (0.03, 0.4);
+                }
+                if std::env::var_os("QUANTUM_CAPTURA_PARTE").is_some() {
+                    e.sync_alcance = 1;
+                    e.sync_marca = Some(((0.95 * sr) as u64, (1.65 * sr) as u64));
                 }
                 e.sync_dibujar(&ventana);
                 ventana.set_sync_estado(format!("1 región igualada · tiempo {:.0} → {:.0} ms · afinación {:.0} → {:.0} centésimas · Ctrl+Z deshace", r.desfase_antes_ms, r.desfase_despues_ms, r.tono_antes, r.tono_despues).into());

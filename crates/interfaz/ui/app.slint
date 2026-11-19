@@ -488,6 +488,12 @@ export component Ventana inherits Window {
     in property <string> sync-onda-antes;
     in property <string> sync-onda-despues;
     in property <string> sync-viendo;
+    // Alcance (0 toda la pista, 1 parte marcada, 2 loop), el tramo en fracciones de lo visible
+    // (−1: no hay) y su texto.
+    in property <int> sync-alcance;
+    in property <float> sync-marca-a: -1;
+    in property <float> sync-marca-b: -1;
+    in property <string> sync-texto-rango;
     in property <string> sync-tono-guia;
     in property <string> sync-tono-doble;
     in property <color> sync-color: #4f9dff;
@@ -1405,6 +1411,22 @@ export component Ventana inherits Window {
                         Text { text: "Margen: lo más que se mueve una sílaba. Tono 0 % deja la afinación como está."; font-size: 9px; color: Tema.apagado; wrap: word-wrap; }
                     }
                 }
+                // Qué parte se iguala.
+                HorizontalLayout {
+                    height: 22px;
+                    spacing: 5px;
+                    Text { text: "IGUALAR"; font-size: 9.5px; font-weight: 800; letter-spacing: 1px; color: Tema.tenue; vertical-alignment: center; }
+                    for t[k] in ["Toda la pista", "Parte marcada", "Loop"]: Rectangle {
+                        width: chip-alc.preferred-width + 16px;
+                        border-radius: Tema.r-chico;
+                        background: k == sync-alcance ? Tema.acento : (zona-alc.has-hover ? Tema.superficie-elevada : Tema.hondo);
+                        border-width: 1px;
+                        border-color: k == sync-alcance ? Tema.acento : Tema.separador;
+                        chip-alc := Text { text: t; font-size: Tema.texto-chico; font-weight: 700; color: k == sync-alcance ? white : Tema.texto; }
+                        zona-alc := TouchArea { enabled: !sync-ocupado; mouse-cursor: pointer; clicked => { sync-accion("alcance", k, 0); } }
+                    }
+                    Text { text: sync-texto-rango; font-size: 9.5px; color: Tema.tenue; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                }
                 // Ondas: la guía, el doble antes (con la guía detrás, para ver el desfase) y el doble
                 // igualado; abajo, el tono. Rueda: acercar; arrastrar: mover.
                 Rectangle {
@@ -1421,7 +1443,7 @@ export component Ventana inherits Window {
                         HorizontalLayout {
                             height: 14px;
                             Text { text: sync-viendo; font-size: 9.5px; font-weight: 700; color: Tema.texto; overflow: elide; horizontal-stretch: 1; }
-                            Text { text: "rueda: acercar · arrastrar: mover"; font-size: 8.5px; color: Tema.apagado; }
+                            Text { text: "rueda: acercar · arrastrar: mover · Mayús + arrastrar: marcar parte"; font-size: 8.5px; color: Tema.apagado; }
                         }
                         for carril[c] in ["GUÍA", "ANTES", "IGUALADO"]: Rectangle {
                             border-radius: 4px;
@@ -1449,12 +1471,32 @@ export component Ventana inherits Window {
                             Text { x: 5px; y: 3px; text: sync-tono-guia == "" ? "TONO (después de igualar)" : "TONO · guía (blanco) · igualado (color)"; font-size: 8px; font-weight: 800; color: Tema.tenue; }
                         }
                     }
+                    // El tramo que se va a igualar (parte marcada o loop), sobre los carriles.
+                    if sync-marca-b > sync-marca-a && sync-marca-b > 0 && sync-marca-a < 1: Rectangle {
+                        x: parent.width * Math.max(0, sync-marca-a);
+                        width: parent.width * (Math.min(1, sync-marca-b) - Math.max(0, sync-marca-a));
+                        y: 24px;
+                        height: parent.height - 30px;
+                        background: Tema.acento.with-alpha(0.16);
+                        border-width: 1px;
+                        border-color: Tema.acento;
+                    }
+                    property <bool> marcando;
                     TouchArea {
-                        mouse-cursor: self.pressed ? MouseCursor.grabbing : MouseCursor.grab;
+                        mouse-cursor: parent.marcando ? MouseCursor.col-resize : (self.pressed ? MouseCursor.grabbing : MouseCursor.grab);
                         scroll-event(e) => { sync-accion("zoom", e.delta-y > 0 ? 1 : -1, self.mouse-x / self.width); return accept; }
-                        pointer-event(e) => { if e.kind == PointerEventKind.down { parent.al-tocar-x = self.mouse-x; } }
+                        pointer-event(e) => {
+                            if e.kind == PointerEventKind.down {
+                                parent.al-tocar-x = self.mouse-x;
+                                parent.marcando = e.modifiers.shift;
+                                if parent.marcando { sync-accion("marca-ini", 0, self.mouse-x / self.width); }
+                            }
+                            if e.kind == PointerEventKind.up { parent.marcando = false; }
+                        }
                         moved => {
-                            if self.pressed && Math.abs(self.mouse-x - parent.al-tocar-x) > 3px {
+                            if self.pressed && parent.marcando {
+                                sync-accion("marca-fin", 0, self.mouse-x / self.width);
+                            } else if self.pressed && Math.abs(self.mouse-x - parent.al-tocar-x) > 3px {
                                 sync-accion("mover", 0, (self.mouse-x - parent.al-tocar-x) / self.width);
                                 parent.al-tocar-x = self.mouse-x;
                             }

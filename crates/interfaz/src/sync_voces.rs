@@ -54,6 +54,27 @@ pub fn trazo_onda(x: &[f32], pico: f32) -> String {
     t
 }
 
+/// Pone `parte` dentro de `completo` desde `desde`, con fundidos cruzados de 10 ms en los bordes
+/// (donde la parte no toca el borde de la región), así no se oye el corte.
+pub fn empalmar(completo: &[[f32; 2]], desde: usize, parte: &[[f32; 2]], sr: f32) -> Vec<[f32; 2]> {
+    let mut out = completo.to_vec();
+    let n = parte.len().min(out.len().saturating_sub(desde));
+    let f = ((0.01 * sr) as usize).max(1).min(n / 2);
+    for k in 0..n {
+        let mut w = 1.0f32;
+        if desde > 0 && k < f {
+            w = k as f32 / f as f32;
+        }
+        if desde + n < out.len() && k >= n - f {
+            w = w.min((n - k) as f32 / f as f32);
+        }
+        let (o, p) = (&mut out[desde + k], parte[k]);
+        o[0] = o[0] * (1.0 - w) + p[0] * w;
+        o[1] = o[1] * (1.0 - w) + p[1] * w;
+    }
+    out
+}
+
 fn tiempo(s: f32) -> String {
     format!("{}:{:04.1}", (s / 60.0) as u32, s % 60.0)
 }
@@ -92,6 +113,28 @@ impl Estado {
             }
         }
         out
+    }
+
+    /// Tramo a igualar (frames del timeline): `None` es toda la pista; si no, la parte marcada en la
+    /// onda o el loop del arreglo.
+    fn sync_rango(&self) -> Option<(u64, u64)> {
+        match self.sync_alcance {
+            // La marca guarda dónde se empezó a arrastrar y dónde va: puede ir hacia atrás.
+            1 => self.sync_marca.map(|(a, b)| (a.min(b), a.max(b))).filter(|(a, b)| b > a),
+            2 => {
+                let (a, b) = (self.motor.loop_start.load(Relaxed), self.motor.loop_end.load(Relaxed));
+                (b > a).then_some((a, b))
+            }
+            _ => None,
+        }
+    }
+
+    /// Frame del timeline en la fracción `f` (0..1) de lo que se ve de la onda.
+    fn sync_frame_en(&self, f: f32) -> Option<u64> {
+        let v = self.sync_vista.as_ref()?;
+        let n = v.guia.len().max(v.antes.len()) as f32;
+        let (a, b) = self.sync_zoom;
+        Some(v.inicio + ((a + (b - a) * f.clamp(0.0, 1.0)) * n) as u64)
     }
 
     /// Abre la ventana: la guía es la pista elegida (o la primera con audio).
@@ -165,6 +208,31 @@ impl Estado {
             }
             // Zoom con la rueda (k: 1 acerca, −1 aleja; v: dónde está el mouse, 0..1) y arrastre (v:
             // cuánto se movió, en fracción del ancho visible).
+            // Alcance: 0 toda la pista, 1 la parte marcada, 2 el loop.
+            "alcance" => {
+                self.sync_alcance = k.unwrap_or(0).min(2) as i32;
+                if self.sync_alcance == 1 && self.sync_marca.is_none() {
+                    w.set_sync_estado("Marca la parte con Mayús + arrastrar sobre la onda".into());
+                }
+                if self.sync_alcance == 2 && self.sync_rango().is_none() {
+                    w.set_sync_estado("No hay un loop marcado en el arreglo".into());
+                }
+                self.sync_dibujar(w);
+                return;
+            }
+            // Mayús + arrastrar en la onda: dónde empieza y dónde termina la parte.
+            "marca-ini" | "marca-fin" => {
+                let Some(f) = self.sync_frame_en(v) else { return };
+                self.sync_marca = Some(match (id, self.sync_marca) {
+                    ("marca-fin", Some((a, _))) => (a, f),
+                    _ => (f, f),
+                });
+                if id == "marca-fin" {
+                    self.sync_alcance = 1;
+                }
+                self.sync_dibujar(w);
+                return;
+            }
             "zoom" => {
                 let (a, b) = self.sync_zoom;
                 let (ancho, centro) = (b - a, a + (b - a) * v.clamp(0.0, 1.0));
@@ -249,6 +317,19 @@ impl Estado {
         let nombre = self.pistas.get(v.pista).map_or(String::new(), |p| p.nombre.clone());
         let zoom = if zb - za < 0.999 { format!(" · zoom ×{:.1}", 1.0 / (zb - za)) } else { String::new() };
         w.set_sync_viendo(format!("{nombre} · {} – {}{zoom}", tiempo(t0), tiempo(t1)).into());
+        // El tramo a igualar, en fracciones de lo visible (−1 si es toda la pista).
+        w.set_sync_alcance(self.sync_alcance);
+        let rango = if self.sync_alcance == 0 { None } else { self.sync_rango() };
+        let a0 = v.inicio as f32 + a as f32;
+        let (fa, fb) = rango.map_or((-1.0, -1.0), |(ra, rb)| ((ra as f32 - a0) / (b - a) as f32, (rb as f32 - a0) / (b - a) as f32));
+        w.set_sync_marca_a(fa);
+        w.set_sync_marca_b(fb);
+        w.set_sync_texto_rango(match rango {
+            Some((ra, rb)) if rb > ra => format!("{} – {} ({:.1} s)", tiempo(ra as f32 / sr), tiempo(rb as f32 / sr), (rb - ra) as f32 / sr),
+            _ if self.sync_alcance == 1 => "Mayús + arrastrar sobre la onda para marcar".into(),
+            _ if self.sync_alcance == 2 => "no hay loop en el arreglo".into(),
+            _ => "todas las regiones de las pistas marcadas".into(),
+        }.into());
     }
 
     /// Iguala, en otro hilo, cada región de audio de las pistas marcadas con la guía.
@@ -257,6 +338,11 @@ impl Estado {
             w.set_sync_estado("Elige la voz guía".into());
             return;
         };
+        let rango = self.sync_rango();
+        if self.sync_alcance != 0 && rango.is_none() {
+            w.set_sync_estado(if self.sync_alcance == 1 { "Marca la parte con Mayús + arrastrar sobre la onda" } else { "No hay un loop marcado en el arreglo" }.into());
+            return;
+        }
         let mut trabajos = Vec::new();
         for (i, p) in self.pistas.iter().enumerate() {
             if i == g || !self.sync_marcadas.get(i).copied().unwrap_or(false) {
@@ -268,12 +354,17 @@ impl Estado {
                 if c.original.is_some() {
                     continue;
                 }
+                // Solo lo que cae en el tramo elegido (al menos 200 ms).
+                let (ra, rb) = rango.map_or((c.start, c.start + c.len), |(a, z)| (a.max(c.start), z.min(c.start + c.len)));
+                if rb <= ra || ((rb - ra) as f32) < 0.2 * self.motor.sample_rate as f32 {
+                    continue;
+                }
                 let (a, z) = ((c.offset as usize).min(b.frames.len()), ((c.offset + c.len) as usize).min(b.frames.len()));
-                trabajos.push((i, c.start, c.len, b.frames[a..z].to_vec(), self.audio_de_pista(g, c.start, c.len), p.color));
+                trabajos.push((i, c.start, c.len, b.frames[a..z].to_vec(), (ra - c.start) as usize, self.audio_de_pista(g, ra, rb - ra)));
             }
         }
         if trabajos.is_empty() {
-            w.set_sync_estado("Marca las pistas a igualar (con regiones de audio)".into());
+            w.set_sync_estado(if rango.is_some() { "Las pistas marcadas no tienen audio en esa parte" } else { "Marca las pistas a igualar (con regiones de audio)" }.into());
             return;
         }
         let (enviar, sr, aj) = (self.sync_tx.clone(), self.motor.sample_rate as f32, self.sync_ajustes);
@@ -284,15 +375,20 @@ impl Estado {
             let total = trabajos.len();
             let mut regiones = Vec::new();
             let (mut antes, mut despues, mut c_antes, mut c_despues) = (0f32, 0f32, 0f32, 0f32);
-            for (n, (i, inicio, largo, doble, guia, _)) in trabajos.into_iter().enumerate() {
+            for (n, (i, inicio, largo, completo, desde, guia)) in trabajos.into_iter().enumerate() {
                 let _ = enviar.send(Aviso::Progreso(format!("Igualando región {} de {total}…", n + 1)));
                 if guia.iter().all(|s| s[0] == 0.0 && s[1] == 0.0) {
                     continue;
                 }
-                let r = igualar::igualar(&guia, &doble, sr, &aj);
+                let hasta = (desde + guia.len()).min(completo.len());
+                let r = igualar::igualar(&guia[..hasta - desde], &completo[desde..hasta], sr, &aj);
                 (antes, despues) = (antes + r.desfase_antes_ms, despues + r.desfase_despues_ms);
                 (c_antes, c_despues) = (c_antes + r.tono_antes, c_despues + r.tono_despues);
-                regiones.push((i, inicio, largo, r.audio, r.tono_guia, r.tono_doble));
+                let audio = empalmar(&completo, desde, &r.audio, sr);
+                // Las curvas de tono empiezan en la parte: se corren al lugar dentro de la región.
+                let previo = (desde as f32 / sr * 100.0) as usize;
+                let correr = |t: Vec<Option<f32>>| std::iter::repeat_n(None, previo).chain(t).collect::<Vec<_>>();
+                regiones.push((i, inicio, largo, audio, correr(r.tono_guia), correr(r.tono_doble)));
             }
             if regiones.is_empty() {
                 let _ = enviar.send(Aviso::Error("La guía no canta donde están las regiones marcadas".into()));
@@ -352,6 +448,17 @@ pub fn canal() -> (mpsc::Sender<Aviso>, mpsc::Receiver<Aviso>) {
 #[cfg(test)]
 mod pruebas {
     use super::*;
+
+    /// La parte entra con fundidos en los bordes y lo de afuera queda igual.
+    #[test]
+    fn empalme() {
+        let completo = vec![[1.0f32; 2]; 4000];
+        let parte = vec![[0.0f32; 2]; 2000];
+        let r = empalmar(&completo, 1000, &parte, 48_000.0);
+        assert_eq!(r[999], [1.0; 2]);
+        assert!(r[1000][0] > 0.9 && r[1240][0] < 0.6 && r[1500][0] == 0.0);
+        assert!(r[2999][0] > 0.9 && r[3000] == [1.0; 2]);
+    }
 
     #[test]
     fn trazos() {
