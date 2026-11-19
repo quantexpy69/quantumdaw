@@ -350,6 +350,8 @@ Se marca ✅ cuando la versión GTK lo hace igual o mejor.
 - `nucleo::cancion::pista_de` arma cada pista de una canción guardada; la usa `abrir` de Slint.
 - `nucleo::cancion::abrir` lee una canción entera sin interfaz.
 - `quantum-gtk` abre canciones (Archivo → Abrir… o un clic en una reciente) en otro hilo, las pone en el motor y las reproduce.
+- Guardar (Ctrl+S) en `quantum-gtk`: `nucleo::cancion::guardar_ajustes` cambia tempo, métrica, metrónomo y loop sobre la canción en disco, sin tocar pistas (con su prueba).
+- Deshacer y rehacer (Ctrl+Z, Ctrl+Mayús+Z) de tempo y métrica; título con «•» si hay cambios sin guardar.
 
 **Falta:**
 

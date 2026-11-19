@@ -394,6 +394,10 @@ pub struct Abierta {
     pub bpm: f32,
     pub metrica: (u32, u32),
     pub avisos: Vec<String>,
+    /// Metrónomo, loop (encendido y de dónde a dónde, en segundos).
+    pub metronomo: bool,
+    pub looping: bool,
+    pub loop_secs: (f64, f64),
 }
 
 /// Lee la canción de `dir` y arma sus pistas a la frecuencia `sr` (decodifica el audio: llamarla
@@ -405,5 +409,61 @@ pub fn abrir(dir: &Path, sr: u32) -> anyhow::Result<Abierta> {
     let master_fx = p.master_fx.iter().filter_map(|f| fx_de(f, sr)).collect();
     let titulo = if p.meta.title.trim().is_empty() { dir.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default() } else { p.meta.title.clone() };
     let (n, d) = p.signature;
-    Ok(Abierta { titulo, pistas, master_fx, bpm: if p.bpm > 0.0 { p.bpm } else { 120.0 }, metrica: if n > 0 && d > 0 { (n, d) } else { (4, 4) }, avisos })
+    Ok(Abierta { titulo, pistas, master_fx, bpm: if p.bpm > 0.0 { p.bpm } else { 120.0 }, metrica: if n > 0 && d > 0 { (n, d) } else { (4, 4) }, avisos, metronomo: p.metronome, looping: p.looping, loop_secs: p.loop_secs })
+}
+
+/// Lo que se guarda de una canción sin tocar sus pistas.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Ajustes {
+    pub bpm: f32,
+    pub metrica: (u32, u32),
+    pub metronomo: bool,
+    pub looping: bool,
+}
+
+/// Guarda en `dir` el tempo, la métrica, el metrónomo y el loop: lee la canción tal como está en
+/// disco, cambia solo eso y la vuelve a escribir (las pistas, regiones y efectos quedan intactos).
+pub fn guardar_ajustes(dir: &Path, a: &Ajustes) -> anyhow::Result<()> {
+    let mut p = project::Project::load(dir)?;
+    p.bpm = a.bpm;
+    p.signature = a.metrica;
+    if let Some(primero) = p.tempo_map.first_mut().filter(|t| t.0 <= 0.0) {
+        primero.1 = a.bpm;
+    }
+    p.metronome = a.metronomo;
+    p.looping = a.looping;
+    p.save(dir)
+}
+
+#[cfg(test)]
+mod pruebas_guardar {
+    use super::*;
+
+    /// Guardar los ajustes cambia el tempo, la métrica, el metrónomo y el loop, y deja las pistas
+    /// como estaban.
+    #[test]
+    fn guardar_ajustes_no_toca_las_pistas() {
+        let dir = std::env::temp_dir().join(format!("quantum-prueba-guardar-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = project::Project {
+            bpm: 120.0,
+            signature: (4, 4),
+            ..Default::default()
+        };
+        let mut p = p;
+        for (nombre, gain, pan) in [("Voz", 0.7, 0.0), ("Guitarra", 1.0, -0.3)] {
+            let mut t = TrackState::default();
+            (t.name, t.gain, t.pan) = (nombre.into(), gain, pan);
+            p.tracks.push(t);
+        }
+        p.save(&dir).unwrap();
+        guardar_ajustes(&dir, &Ajustes { bpm: 92.0, metrica: (6, 8), metronomo: true, looping: false }).unwrap();
+        let q = project::Project::load(&dir).unwrap();
+        assert_eq!((q.bpm, q.signature, q.metronome), (92.0, (6, 8), true));
+        assert_eq!(q.tracks.len(), 2);
+        assert_eq!((q.tracks[0].name.as_str(), q.tracks[0].gain), ("Voz", 0.7));
+        assert_eq!((q.tracks[1].name.as_str(), q.tracks[1].pan), ("Guitarra", -0.3));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

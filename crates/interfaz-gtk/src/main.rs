@@ -182,6 +182,15 @@ struct App {
     metrica: Cell<(u32, u32)>,
     /// Canción que se está leyendo en otro hilo.
     cargando: RefCell<Option<Carga>>,
+    /// Canción abierta (carpeta), si hay cambios sin guardar, metrónomo y loop.
+    dir: RefCell<Option<PathBuf>>,
+    cambios: Cell<bool>,
+    metronomo: Cell<bool>,
+    looping: Cell<bool>,
+    /// Deshacer y rehacer (tempo y métrica); los cambios seguidos de tempo se juntan en uno.
+    atras: RefCell<Vec<(f32, (u32, u32))>>,
+    adelante: RefCell<Vec<(f32, (u32, u32))>>,
+    ultimo_paso: Cell<Option<std::time::Instant>>,
 }
 
 impl App {
@@ -206,6 +215,46 @@ impl App {
         m.motor.master_fx.store(Arc::new(c.master_fx.clone()));
         self.poner_tempo(c.bpm);
         self.poner_metrica(c.metrica.0, c.metrica.1);
+        let (a, b) = c.loop_secs;
+        let sr = m.motor.sample_rate as f64;
+        if b > a {
+            m.motor.loop_start.store((a * sr) as u64, Relaxed);
+            m.motor.loop_end.store((b * sr) as u64, Relaxed);
+        }
+        self.looping.set(c.looping && b > a);
+        m.motor.looping.store(self.looping.get(), Relaxed);
+        self.metronomo.set(c.metronomo);
+        m.motor.metronome.store(c.metronomo, Relaxed);
+        self.atras.borrow_mut().clear();
+        self.adelante.borrow_mut().clear();
+        self.cambios.set(false);
+    }
+    /// Guarda el estado para deshacer (los cambios seguidos, en menos de 1 s, cuentan como uno).
+    fn paso(&self) {
+        let ahora = std::time::Instant::now();
+        let junto = self.ultimo_paso.get().is_some_and(|t| ahora.duration_since(t).as_secs_f32() < 1.0);
+        self.ultimo_paso.set(Some(ahora));
+        if !junto {
+            self.atras.borrow_mut().push((self.bpm.get(), self.metrica.get()));
+            self.adelante.borrow_mut().clear();
+        }
+        self.cambios.set(true);
+    }
+    fn volver(&self, desde: &RefCell<Vec<(f32, (u32, u32))>>, hacia: &RefCell<Vec<(f32, (u32, u32))>>) -> bool {
+        let Some((b, m)) = desde.borrow_mut().pop() else { return false };
+        hacia.borrow_mut().push((self.bpm.get(), self.metrica.get()));
+        self.poner_tempo(b);
+        self.poner_metrica(m.0, m.1);
+        self.cambios.set(true);
+        self.ultimo_paso.set(None);
+        true
+    }
+    fn guardar(&self) -> Result<String, String> {
+        let Some(dir) = self.dir.borrow().clone() else { return Err("No hay una canción abierta".into()) };
+        let a = nucleo::cancion::Ajustes { bpm: self.bpm.get(), metrica: self.metrica.get(), metronomo: self.metronomo.get(), looping: self.looping.get() };
+        nucleo::cancion::guardar_ajustes(&dir, &a).map_err(|e| format!("No se pudo guardar: {e:#}"))?;
+        self.cambios.set(false);
+        Ok(format!("Guardada en {}", dir.display()))
     }
     fn poner_tempo(&self, bpm: f32) {
         let bpm = bpm.clamp(20.0, 300.0).round();
@@ -358,7 +407,7 @@ fn construir(app: &Application) {
         Ok((motor, flujos)) => (Some(Motor { motor, _flujos: Box::new(flujos) }), String::new()),
         Err(e) => (None, format!(" · sin audio: {e:#}")),
     };
-    let estado = Rc::new(App { motor, bpm: Cell::new(120.0), metrica: Cell::new((4, 4)), cargando: RefCell::new(None) });
+    let estado = Rc::new(App { motor, bpm: Cell::new(120.0), metrica: Cell::new((4, 4)), cargando: RefCell::new(None), dir: RefCell::new(None), cambios: Cell::new(false), metronomo: Cell::new(false), looping: Cell::new(false), atras: RefCell::new(vec![]), adelante: RefCell::new(vec![]), ultimo_paso: Cell::new(None) });
     estado.poner_tempo(120.0);
     estado.poner_metrica(4, 4);
     // QUANTUM_ABRIR=carpeta: abre esa canción al arrancar (pruebas y capturas).
@@ -557,7 +606,18 @@ fn construir(app: &Application) {
             });
         }));
     }
-    for n in ["nueva", "guardar", "guardar-como", "importar", "exportar", "preferencias", "deshacer", "rehacer", "cortar", "copiar", "pegar", "borrar", "nueva-audio", "nueva-instrumento", "nueva-bus", "renombrar", "duplicar", "eliminar", "final", "grabar"] {
+    {
+        let (e, avisar) = (estado.clone(), avisar.clone());
+        accion("guardar", Box::new(move || avisar(&match e.guardar() { Ok(t) | Err(t) => t })));
+    }
+    for (nombre, adelante) in [("deshacer", false), ("rehacer", true)] {
+        let (e, avisar) = (estado.clone(), avisar.clone());
+        accion(nombre, Box::new(move || {
+            let hecho = if adelante { e.volver(&e.adelante, &e.atras) } else { e.volver(&e.atras, &e.adelante) };
+            avisar(if !hecho { "No hay nada para deshacer" } else if adelante { "Rehecho" } else { "Deshecho" });
+        }));
+    }
+    for n in ["nueva", "guardar-como", "importar", "exportar", "preferencias", "cortar", "copiar", "pegar", "borrar", "nueva-audio", "nueva-instrumento", "nueva-bus", "renombrar", "duplicar", "eliminar", "final", "grabar"] {
         accion(n, Box::new(|| {})).set_enabled(false);
     }
     {
@@ -598,6 +658,8 @@ fn construir(app: &Application) {
             if let Some(m) = &e.motor {
                 m.motor.looping.store(v, Relaxed);
             }
+            e.looping.set(v);
+            e.cambios.set(true);
         }));
     }
     interruptor_accion("seguir", true, Box::new(|_| {}));
@@ -607,6 +669,8 @@ fn construir(app: &Application) {
             if let Some(m) = &e.motor {
                 m.motor.metronome.store(v, Relaxed);
             }
+            e.metronomo.set(v);
+            e.cambios.set(true);
             avisar(if v { "Metrónomo encendido" } else { "Metrónomo apagado" });
         }));
     }
@@ -636,12 +700,18 @@ fn construir(app: &Application) {
     }
     for (nombre, d) in [("tempo-mas", 1.0f32), ("tempo-menos", -1.0)] {
         let e = estado.clone();
-        accion(nombre, Box::new(move || e.poner_tempo(e.bpm.get() + d)));
+        accion(nombre, Box::new(move || {
+            e.paso();
+            e.poner_tempo(e.bpm.get() + d);
+        }));
     }
     {
         let e = estado.clone();
         eleccion("metrica", "4/4", Box::new(move |v| {
-            if let Some((n, d)) = v.split_once('/').and_then(|(n, d)| Some((n.parse().ok()?, d.parse().ok()?))) {
+            if let Some((n, d)) = v.split_once('/').and_then(|(n, d)| Some((n.parse().ok()?, d.parse().ok()?)))
+                && (n, d) != e.metrica.get()
+            {
+                e.paso();
                 e.poner_metrica(n, d);
             }
         }));
@@ -687,6 +757,7 @@ fn construir(app: &Application) {
     ] {
         app.set_accels_for_action(a, teclas);
     }
+    app.set_accels_for_action("app.rehacer", &["<Control><Shift>z", "<Control>y"]);
 
     // Tempo con la rueda; métrica con clic.
     {
@@ -694,6 +765,7 @@ fn construir(app: &Application) {
         let e = estado.clone();
         rueda.connect_scroll(move |c, _, dy| {
             let paso = if c.current_event_state().contains(gdk::ModifierType::SHIFT_MASK) { 10.0 } else { 1.0 };
+            e.paso();
             e.poner_tempo(e.bpm.get() - dy.signum() as f32 * paso);
             glib::Propagation::Stop
         });
@@ -716,7 +788,8 @@ fn construir(app: &Application) {
         let (e, tiempo, posicion, bpm, metrica, play) = (estado.clone(), tiempo.clone(), posicion.clone(), bpm.clone(), metrica.clone(), play.clone());
         let previo = Rc::new(Cell::new((u64::MAX, false, 0f32, (0u32, 0u32))));
         let (img_play, img_pausa) = (icono("reproducir"), icono("pausa"));
-        let (lista, titulo_vista, detalle, estado_txt) = (lista.clone(), titulo_vista.clone(), detalle.clone(), estado_txt.clone());
+        let (lista, titulo_vista, detalle, estado_txt, app, ventana) = (lista.clone(), titulo_vista.clone(), detalle.clone(), estado_txt.clone(), app.clone(), ventana.clone());
+        let titulo_previo = RefCell::new(String::new());
         glib::timeout_add_local(std::time::Duration::from_millis(33), move || {
             // Canción leída en otro hilo: al motor y a la vista.
             let llego = e.cargando.borrow().as_ref().and_then(|rx| rx.try_recv().ok());
@@ -725,6 +798,14 @@ fn construir(app: &Application) {
                 match r {
                     Ok(c) => {
                         e.poner_cancion(&c);
+                        *e.dir.borrow_mut() = Some(dir.clone());
+                        // Los botones de loop y metrónomo, como quedó la canción.
+                        for (n, v) in [("loop", e.looping.get()), ("metronomo", e.metronomo.get())] {
+                            if let Some(a) = app.lookup_action(n).and_downcast::<gio::SimpleAction>() {
+                                a.set_state(&v.to_variant());
+                            }
+                        }
+                        *titulo_previo.borrow_mut() = c.titulo.clone();
                         if std::env::var_os("QUANTUM_CAPTURA").is_none() {
                             nucleo::proyecto::agregar_reciente(&dir);
                         }
@@ -736,6 +817,13 @@ fn construir(app: &Application) {
                     Err(err) => estado_txt.set_text(&format!("No se pudo abrir {}: {err}", dir.display())),
                 }
             }
+            // Título de la ventana: la canción y un punto si hay cambios sin guardar.
+            let titulo = titulo_previo.borrow();
+            let nuevo = if titulo.is_empty() { "QUANTUM".to_string() } else { format!("{}{} · QUANTUM", if e.cambios.get() { "• " } else { "" }, titulo) };
+            if ventana.title().as_deref() != Some(nuevo.as_str()) {
+                ventana.set_title(Some(&nuevo));
+            }
+            drop(titulo);
             let (pos, sonando, sr) = e.motor.as_ref().map_or((0, false, 48_000), |m| (m.motor.pos.load(Relaxed), m.motor.playing.load(Relaxed), m.motor.sample_rate));
             let ahora = (pos, sonando, e.bpm.get(), e.metrica.get());
             let antes = previo.replace(ahora);
