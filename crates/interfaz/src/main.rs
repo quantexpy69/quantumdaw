@@ -504,6 +504,10 @@ struct Estado {
     /// QUANTUM Sync (igualar voces): guía, pistas marcadas, ajustes y el canal de su hilo.
     sync_guia: Option<usize>,
     sync_marcadas: Vec<bool>,
+    /// Pista que se mira en la ventana, sus ondas y la parte visible (0..1).
+    sync_ver: Option<usize>,
+    sync_vista: Option<sync_voces::Vista>,
+    sync_zoom: (f32, f32),
     sync_ajustes: engine::igualar::Ajustes,
     sync_tx: mpsc::Sender<sync_voces::Aviso>,
     sync_rx: mpsc::Receiver<sync_voces::Aviso>,
@@ -2044,6 +2048,9 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
         master_rx: master_canal.1,
         sync_guia: None,
         sync_marcadas: Vec::new(),
+        sync_ver: None,
+        sync_vista: None,
+        sync_zoom: (0.0, 1.0),
         sync_ajustes: Default::default(),
         sync_tx: sync_canal.0,
         sync_rx: sync_canal.1,
@@ -6608,15 +6615,14 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
                         *m = true;
                     }
                 }
+                e.sync_ver = Some(1);
+                let mono = |a: &[[f32; 2]]| a.iter().map(|s| (s[0] + s[1]) * 0.5).collect::<Vec<f32>>();
+                e.sync_vista = Some(sync_voces::Vista { pista: 1, inicio: 0, guia: mono(&guia), antes: mono(&doble), despues: Some(mono(&r.audio)), tono_guia: r.tono_guia.clone(), tono_doble: r.tono_doble.clone() });
                 e.vista_sync(&ventana);
-                let tonos: Vec<f32> = r.tono_guia.iter().chain(&r.tono_doble).flatten().copied().collect();
-                let (lo, hi) = tonos.iter().fold((f32::MAX, f32::MIN), |(l, h), t| (l.min(*t), h.max(*t)));
-                ventana.set_sync_grafica_guia(sync_voces::trazo_env(&r.env_guia, false).into());
-                ventana.set_sync_grafica_antes(sync_voces::trazo_env(&r.env_antes, false).into());
-                ventana.set_sync_grafica_despues(sync_voces::trazo_env(&r.env_despues, true).into());
-                ventana.set_sync_tono_guia(sync_voces::trazo_tono(&r.tono_guia, lo - 1.0, hi + 1.0).into());
-                ventana.set_sync_tono_doble(sync_voces::trazo_tono(&r.tono_doble, lo - 1.0, hi + 1.0).into());
-                ventana.set_sync_color(slint::Color::from_rgb_u8(0xe0, 0xa0, 0x20));
+                if std::env::var_os("QUANTUM_CAPTURA_ZOOM").is_some() {
+                    e.sync_zoom = (0.03, 0.4);
+                }
+                e.sync_dibujar(&ventana);
                 ventana.set_sync_estado(format!("1 región igualada · tiempo {:.0} → {:.0} ms · afinación {:.0} → {:.0} centésimas · Ctrl+Z deshace", r.desfase_antes_ms, r.desfase_despues_ms, r.tono_antes, r.tono_despues).into());
                 ventana.invoke_mostrar_sync();
             }
