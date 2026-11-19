@@ -364,3 +364,13 @@ Se marca ✅ cuando la versión GTK lo hace igual o mejor.
   - pistas, regiones, selección, historial, canción;
   - grabación, tono, controles MIDI, secciones, globales, inspector, afinar, espectro y el resto de los `impl Estado`.
 - Las listas de Slint (`canales`, `dispositivos`, `entradas`…) quedan en la interfaz. El núcleo da los datos y cada interfaz arma sus listas.
+
+### Etapa 2 — el arreglo (en curso)
+
+**Hecho (`crates/interfaz-gtk/src/arreglo.rs`):**
+- **Un solo lienzo dibujado a mano, solo lo visible:** cabeceras (color, número, nombre, tipo, M y S), regla con compases y tiempos, loop, carriles, regiones con su onda (de los picos del motor) y regiones MIDI con sus notas.
+- **Desplazamiento y zoom propios:** rueda vertical, Mayús o rueda horizontal para ir de lado, Ctrl+rueda para el zoom donde está el mouse, y barra de desplazamiento.
+- **Cursor de reproducción aparte** (no redibuja las ondas) que sigue la reproducción.
+- **Clics:** en la regla y en los carriles llevan el cursor; en las cabeceras eligen la pista; M y S funcionan.
+
+**Falta:** elegir, mover, recortar, dividir y borrar regiones; fundidos; automatización; soltar archivos; alto de pista ajustable.

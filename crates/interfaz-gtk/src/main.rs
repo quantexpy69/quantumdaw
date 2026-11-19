@@ -3,6 +3,8 @@
 //!
 //! Lo que necesita la canción cargada (abrir, guardar, editar pistas) aparece en los menús pero
 //! desactivado hasta la etapa 0, parte 2, del roadmap (docs/roadmap-gtk.md).
+mod arreglo;
+
 use gtk::prelude::*;
 use gtk::{Align, Application, ApplicationWindow, Box as Caja, Button, CssProvider, Image, Label, Orientation, ToggleButton, gdk, gio, glib};
 use std::{
@@ -84,6 +86,8 @@ button.reciente:hover { background: rgba(255,255,255,0.07); }
 button.ms { min-width: 24px; min-height: 22px; padding: 0; border-radius: 6px; font-size: 10px; font-weight: 800; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.10); box-shadow: none; color: #c9ced8; }
 button.ms.mute:checked { background: #d9a43a; color: #1a1205; }
 button.ms.solo:checked { background: #3b6fe0; color: white; }
+.cursor-reproduccion { background: white; }
+.arreglo { border-radius: 12px; }
 .estado { padding: 4px 12px; color: #8b93a3; font-size: 10px; border-top: 1px solid rgba(255,255,255,0.07); }
 "#;
 
@@ -211,6 +215,9 @@ struct App {
     pistas: RefCell<Vec<nucleo::pista::Pista>>,
     elegida: Cell<Option<usize>>,
     importando: RefCell<Option<Importacion>>,
+    /// Seguir la reproducción y qué hacer cuando cambian las pistas (redibujar el arreglo).
+    seguir: Cell<bool>,
+    al_cambiar: RefCell<Option<Rc<dyn Fn()>>>,
 }
 
 impl App {
@@ -426,71 +433,10 @@ fn mostrar_recientes(lista: &Caja, e: &Rc<App>) {
 }
 
 /// Las pistas de la canción (hasta que llegue el arreglo, en la etapa 2): clic para elegir, M y S.
-fn mostrar_pistas(lista: &Caja, e: &Rc<App>) {
-    while let Some(h) = lista.first_child() {
-        lista.remove(&h);
-    }
-    let elegida = e.elegida.get();
-    for (k, p) in e.pistas.borrow().iter().enumerate() {
-        let fila = Caja::new(Orientation::Horizontal, 10);
-        fila.add_css_class("fila-pista");
-        if elegida == Some(k) {
-            fila.add_css_class("elegida");
-        }
-        // El color de la pista: una barrita redondeada dibujada a mano.
-        let color = gtk::DrawingArea::new();
-        color.set_size_request(6, 26);
-        color.set_valign(Align::Center);
-        let (r, g, b) = (((p.color >> 16) & 255) as f64 / 255.0, ((p.color >> 8) & 255) as f64 / 255.0, (p.color & 255) as f64 / 255.0);
-        color.set_draw_func(move |_, cr, w, h| {
-            let (w, h, rad) = (w as f64, h as f64, 3.0);
-            cr.new_sub_path();
-            cr.arc(w - rad, rad, rad, -std::f64::consts::FRAC_PI_2, 0.0);
-            cr.arc(w - rad, h - rad, rad, 0.0, std::f64::consts::FRAC_PI_2);
-            cr.arc(rad, h - rad, rad, std::f64::consts::FRAC_PI_2, std::f64::consts::PI);
-            cr.arc(rad, rad, rad, std::f64::consts::PI, 1.5 * std::f64::consts::PI);
-            cr.close_path();
-            cr.set_source_rgb(r, g, b);
-            let _ = cr.fill();
-        });
-        let n = Label::new(Some(&format!("{}  {}", k + 1, p.nombre)));
-        n.add_css_class("nombre");
-        n.set_halign(Align::Start);
-        n.set_hexpand(true);
-        let regiones = p.clips.len();
-        let tipo = match p.tipo {
-            nucleo::pista::TipoPista::Instrumento => "instrumento",
-            nucleo::pista::TipoPista::Video => "video",
-            nucleo::pista::TipoPista::Audio => "audio",
-        };
-        let i = Label::new(Some(&format!("{tipo} · {regiones} {}", if regiones == 1 { "región" } else { "regiones" })));
-        i.add_css_class("info");
-        fila.append(&color);
-        fila.append(&n);
-        fila.append(&i);
-        // Mute y solo, directo sobre la mezcla de la pista.
-        for (texto, clase, es_solo) in [("M", "mute", false), ("S", "solo", true)] {
-            let b = ToggleButton::with_label(texto);
-            b.add_css_class("ms");
-            b.add_css_class(clase);
-            let atomo = if es_solo { &p.params.solo } else { &p.params.mute };
-            b.set_active(atomo.load(Relaxed));
-            let (params, e2) = (p.params.clone(), e.clone());
-            b.connect_toggled(move |b| {
-                if es_solo { params.solo.store(b.is_active(), Relaxed) } else { params.mute.store(b.is_active(), Relaxed) }
-                e2.cambios.set(true);
-            });
-            fila.append(&b);
-        }
-        let clic = gtk::GestureClick::new();
-        let (e2, lista2) = (e.clone(), lista.clone());
-        clic.connect_released(move |_, _, _, _| {
-            e2.elegida.set(Some(k));
-            let (e3, l3) = (e2.clone(), lista2.clone());
-            glib::idle_add_local_once(move || mostrar_pistas(&l3, &e3));
-        });
-        fila.add_controller(clic);
-        lista.append(&fila);
+fn mostrar_pistas(_lista: &Caja, e: &Rc<App>) {
+    let f = e.al_cambiar.borrow().clone();
+    if let Some(f) = f {
+        f();
     }
 }
 
@@ -584,7 +530,7 @@ fn construir(app: &Application) {
         Ok((motor, flujos)) => (Some(Motor { motor, _flujos: Box::new(flujos) }), String::new()),
         Err(e) => (None, format!(" · sin audio: {e:#}")),
     };
-    let estado = Rc::new(App { motor, bpm: Cell::new(120.0), metrica: Cell::new((4, 4)), cargando: RefCell::new(None), dir: RefCell::new(None), cambios: Cell::new(false), metronomo: Cell::new(false), looping: Cell::new(false), atras: RefCell::new(vec![]), adelante: RefCell::new(vec![]), ultimo_paso: Cell::new(None), pistas: RefCell::new(vec![]), elegida: Cell::new(None), importando: RefCell::new(None) });
+    let estado = Rc::new(App { motor, bpm: Cell::new(120.0), metrica: Cell::new((4, 4)), cargando: RefCell::new(None), dir: RefCell::new(None), cambios: Cell::new(false), metronomo: Cell::new(false), looping: Cell::new(false), atras: RefCell::new(vec![]), adelante: RefCell::new(vec![]), ultimo_paso: Cell::new(None), pistas: RefCell::new(vec![]), elegida: Cell::new(None), importando: RefCell::new(None), seguir: Cell::new(true), al_cambiar: RefCell::new(None) });
     estado.poner_tempo(120.0);
     estado.poner_metrica(4, 4);
     // QUANTUM_ABRIR=carpeta: abre esa canción al arrancar (pruebas y capturas).
@@ -715,9 +661,24 @@ fn construir(app: &Application) {
     lista.set_valign(Align::Start);
     centro.append(&lista);
     mostrar_recientes(&lista, &estado);
+    // El centro: las canciones recientes hasta que se abre una; después, el arreglo.
+    let arr = arreglo::Arreglo::new(estado.clone());
+    {
+        let a = arr.clone();
+        *estado.al_cambiar.borrow_mut() = Some(Rc::new(move || a.redibujar()));
+    }
+    let marco = Caja::new(Orientation::Vertical, 0);
+    marco.add_css_class("panel");
+    marco.set_overflow(gtk::Overflow::Hidden);
+    marco.append(&arr.raiz);
+    let pila = gtk::Stack::new();
+    pila.set_hexpand(true);
+    pila.set_vexpand(true);
+    pila.add_named(&centro, Some("inicio"));
+    pila.add_named(&marco, Some("arreglo"));
     let columna = Caja::new(Orientation::Vertical, 0);
     columna.set_hexpand(true);
-    columna.append(&centro);
+    columna.append(&pila);
     columna.append(&inferior);
     let medio = Caja::new(Orientation::Horizontal, 0);
     medio.set_vexpand(true);
@@ -972,7 +933,10 @@ fn construir(app: &Application) {
             e.cambios.set(true);
         }));
     }
-    interruptor_accion("seguir", true, Box::new(|_| {}));
+    {
+        let e = estado.clone();
+        interruptor_accion("seguir", true, Box::new(move |v| e.seguir.set(v)));
+    }
     {
         let (e, avisar) = (estado.clone(), avisar.clone());
         interruptor_accion("metronomo", false, Box::new(move |v| {
@@ -1000,12 +964,11 @@ fn construir(app: &Application) {
     for (nombre, p, inicial) in [("inspector", inspector.clone(), false), ("panel", inferior.clone(), false), ("biblioteca", biblioteca.clone(), true)] {
         interruptor_accion(nombre, inicial, Box::new(move |v| p.set_visible(v)));
     }
-    let zoom = Rc::new(Cell::new(40.0f32));
-    for (nombre, factor) in [("acercar", 1.4f32), ("alejar", 1.0 / 1.4)] {
-        let (z, avisar) = (zoom.clone(), avisar.clone());
+    for (nombre, factor) in [("acercar", 1.4f64), ("alejar", 1.0 / 1.4)] {
+        let (a, avisar) = (arr.clone(), avisar.clone());
         accion(nombre, Box::new(move || {
-            z.set((z.get() * factor).clamp(4.0, 3000.0));
-            avisar(&format!("Zoom: {:.0} px por segundo", z.get()));
+            a.zoom_por(factor, None);
+            avisar(&format!("Zoom: {:.0} px por segundo", a.zoom.get()));
         }));
     }
     for (nombre, d) in [("tempo-mas", 1.0f32), ("tempo-menos", -1.0)] {
@@ -1101,7 +1064,7 @@ fn construir(app: &Application) {
         let (e, tiempo, posicion, bpm, metrica, play) = (estado.clone(), tiempo.clone(), posicion.clone(), bpm.clone(), metrica.clone(), play.clone());
         let previo = Rc::new(Cell::new((u64::MAX, false, 0f32, (0u32, 0u32))));
         let (img_play, img_pausa) = (icono("reproducir"), icono("pausa"));
-        let (lista, titulo_vista, detalle, estado_txt, app, ventana) = (lista.clone(), titulo_vista.clone(), detalle.clone(), estado_txt.clone(), app.clone(), ventana.clone());
+        let (lista, titulo_vista, detalle, estado_txt, app, ventana, pila, arr) = (lista.clone(), titulo_vista.clone(), detalle.clone(), estado_txt.clone(), app.clone(), ventana.clone(), pila.clone(), arr.clone());
         let titulo_previo = RefCell::new(String::new());
         glib::timeout_add_local(std::time::Duration::from_millis(33), move || {
             // Canción leída en otro hilo: al motor y a la vista.
@@ -1128,6 +1091,7 @@ fn construir(app: &Application) {
                         }
                         titulo_vista.set_text(&c.titulo);
                         detalle.set_text(&format!("{} pistas · {:.0} BPM · {}/{} · Espacio para escuchar", c.pistas.len(), c.bpm, c.metrica.0, c.metrica.1));
+                        pila.set_visible_child_name("arreglo");
                         let n_pistas = c.pistas.len();
                         *e.pistas.borrow_mut() = c.pistas;
                         e.elegida.set((n_pistas > 0).then_some(0));
@@ -1169,6 +1133,7 @@ fn construir(app: &Application) {
             }
             drop(titulo);
             let (pos, sonando, sr) = e.motor.as_ref().map_or((0, false, 48_000), |m| (m.motor.pos.load(Relaxed), m.motor.playing.load(Relaxed), m.motor.sample_rate));
+            arr.tick(pos as f64 / sr as f64, sonando, e.seguir.get());
             let ahora = (pos, sonando, e.bpm.get(), e.metrica.get());
             let antes = previo.replace(ahora);
             if ahora == antes {
@@ -1179,6 +1144,9 @@ fn construir(app: &Application) {
             let (n, d) = e.metrica.get();
             let tiempos = s * e.bpm.get() as f64 / 60.0 * d as f64 / 4.0;
             posicion.set_text(&format!("{}.{}.{}", (tiempos / n as f64) as u64 + 1, (tiempos % n as f64) as u64 + 1, (tiempos.fract() * 4.0) as u64 + 1));
+            if ahora.2 != antes.2 || ahora.3 != antes.3 {
+                arr.redibujar();
+            }
             if ahora.2 != antes.2 {
                 bpm.set_text(&format!("{:.0}", ahora.2));
             }
