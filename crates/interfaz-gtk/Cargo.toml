@@ -1,0 +1,16 @@
+[package]
+name = "interfaz-gtk"
+version = "0.62.5"
+edition = "2024"
+license-file = "../../LICENSE"
+description = "QUANTUM: la interfaz en GTK 4 (en construcción, ver docs/roadmap-gtk.md)"
+
+[[bin]]
+name = "quantum-gtk"
+path = "src/main.rs"
+
+[dependencies]
+engine = { version = "0.62.5", path = "../engine" }
+project = { version = "0.62.5", path = "../project" }
+# GTK 4 (gtk4-rs es MIT; GTK es LGPL y se enlaza de forma dinámica). 4.12 o más nuevo.
+gtk = { package = "gtk4", version = "0.9", features = ["v4_12"] }
