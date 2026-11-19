@@ -3,7 +3,7 @@
 Plan para rehacer la interfaz de QUANTUM con **Rust + GTK 4** (gtk4-rs), sin perder nada de lo que
 hoy hace la interfaz de Slint y sin dejar nunca de tener un DAW que funcione.
 
-- **Estado:** planificado, sin empezar.
+- **Estado:** etapa 0 en curso (ver «Avance» al final).
 - **Rama sugerida:** `interfaz-gtk`, a partir de `interfaz-nueva`.
 - **Regla de oro:** la interfaz de Slint (`quantum-nuevo`) sigue siendo la que se instala hasta que
   la de GTK la iguale en todo (etapa 8). Las dos conviven en el repositorio mientras tanto.
@@ -324,3 +324,27 @@ Se marca ✅ cuando la versión GTK lo hace igual o mejor.
 3. Capturas PNG de lo nuevo en `capturas-novedades/`.
 4. Instalar `quantum-gtk` en paralelo a `quantum-daw` (no lo reemplaza hasta la etapa 8).
 5. Lista de qué probar en la app real.
+
+---
+
+## Avance
+
+### Etapa 0 — primera parte (hecha)
+
+- **`crates/nucleo` creado.** Pasaron enteros:
+  - biblioteca, clásicos, demo, informe, intercambio (REAPER/Ardour), librerías, MIDI a archivo, presets y proyecto (ajustes, recientes, fichas);
+  - `acordes`, que sale de `globales`.
+- **Partes puras de los módulos mixtos:**
+  - efectos: categorías, descripciones, catálogo, textos de valores, escala de perillas, ganancia del compresor y del Opto, cambios del editor de EQ;
+  - importar (extensiones y decodificar), separar (fuentes, instalar, separar, avance), masterización (medir LUFS, ondas, objetivos);
+  - asistente de acordes y Sync (ondas, empalme, curvas de tono).
+- **Tipos de datos propios del núcleo** (`nucleo::tipos::Entrada`, `Ficha`), con un puente a los tipos de Slint (`crates/interfaz/src/puente.rs`).
+- **La interfaz de Slint usa el núcleo y funciona igual:** las mismas 27 pruebas (14 en la interfaz y 13 en el núcleo) y las capturas sin cambios.
+- **`quantum-gtk` usa el núcleo:** muestra las canciones recientes y el catálogo de efectos.
+
+### Etapa 0 — segunda parte (pendiente)
+
+- Mudar el `Estado` (hoy en `crates/interfaz/src/main.rs`, con listas de Slint adentro) y lo que depende de él:
+  - pistas, regiones, selección, historial, canción;
+  - grabación, tono, controles MIDI, secciones, globales, inspector, afinar, espectro y el resto de los `impl Estado`.
+- Las listas de Slint (`canales`, `dispositivos`, `entradas`…) quedan en la interfaz. El núcleo da los datos y cada interfaz arma sus listas.

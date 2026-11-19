@@ -15,7 +15,7 @@ use std::{
 };
 
 pub fn sin_dialogos() -> bool {
-    std::env::var_os("QUANTUM_SIN_DIALOGOS").is_some()
+    nucleo::sin_dialogos()
 }
 
 enum Respuesta {

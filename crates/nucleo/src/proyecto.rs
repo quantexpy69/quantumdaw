@@ -3,7 +3,7 @@
 //!
 //! Una canción es una carpeta con su `.qtm` (formato de `crates/project`); un proyecto es una
 //! carpeta que agrupa canciones y lleva su ficha `proyecto.json`.
-use crate::Ficha;
+use crate::tipos::Ficha;
 use std::path::{Path, PathBuf};
 
 fn casa() -> PathBuf {
@@ -298,7 +298,7 @@ pub fn listar(raiz: &Path) -> Vec<Ficha> {
 /// Abre una carpeta en el explorador de archivos del sistema.
 pub fn mostrar_carpeta(dir: &Path) {
     let _ = std::fs::create_dir_all(dir);
-    if crate::dialogo::sin_dialogos() {
+    if crate::sin_dialogos() {
         return;
     }
     let programa = if cfg!(windows) {

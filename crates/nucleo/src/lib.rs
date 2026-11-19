@@ -1,0 +1,24 @@
+//! QUANTUM: la lógica de la interfaz que no depende de ninguna biblioteca gráfica. La usan la
+//! interfaz de Slint (`crates/interfaz`) y la de GTK (`crates/interfaz-gtk`). Ver docs/roadmap-gtk.md.
+pub mod biblioteca;
+pub mod clasicos;
+pub mod demo;
+pub mod efectos;
+pub mod importar;
+pub mod informe;
+pub mod intercambio;
+pub mod librerias;
+pub mod midi_archivo;
+pub mod presets;
+pub mod proyecto;
+pub mod separar;
+pub mod masterizacion;
+pub mod acordes;
+pub mod asistente;
+pub mod sync_voces;
+pub mod tipos;
+
+/// Sin diálogos del sistema (pruebas y capturas): `QUANTUM_SIN_DIALOGOS`.
+pub fn sin_dialogos() -> bool {
+    std::env::var_os("QUANTUM_SIN_DIALOGOS").is_some()
+}

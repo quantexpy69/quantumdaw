@@ -56,6 +56,16 @@ window.quantum {
 }
 .lienzo .titulo { font-size: 18px; font-weight: 800; }
 .lienzo .detalle { color: #8b93a3; }
+.reciente {
+    background: rgba(255,255,255,0.03);
+    border: 1px solid rgba(255,255,255,0.07);
+    border-radius: 10px;
+    padding: 8px 14px;
+    min-width: 420px;
+}
+.reciente .nombre { font-size: 12px; font-weight: 700; }
+.reciente .info { color: #8b93a3; font-size: 10px; }
+.seccion { font-size: 9.5px; font-weight: 800; letter-spacing: 1px; color: #8b93a3; margin-top: 18px; }
 .estado { padding: 4px 12px; color: #8b93a3; font-size: 10px; border-top: 1px solid rgba(255,255,255,0.07); }
 "#;
 
@@ -181,10 +191,32 @@ fn construir(app: &Application) {
     detalle.add_css_class("detalle");
     centro.append(&titulo);
     centro.append(&detalle);
+    // Canciones recientes (las lee el núcleo, igual que la interfaz de Slint).
+    let fichas: Vec<nucleo::tipos::Ficha> = nucleo::proyecto::recientes().iter().filter_map(|d| nucleo::proyecto::ficha(d)).take(6).collect();
+    if !fichas.is_empty() {
+        let s = Label::new(Some("CANCIONES RECIENTES"));
+        s.add_css_class("seccion");
+        centro.append(&s);
+        for f in &fichas {
+            let fila = Caja::new(Orientation::Vertical, 2);
+            fila.add_css_class("reciente");
+            fila.set_halign(Align::Center);
+            let n = Label::new(Some(&f.titulo));
+            n.add_css_class("nombre");
+            n.set_halign(Align::Start);
+            let i = Label::new(Some(&format!("{} pistas · {} · guardada {}", f.pistas, f.tempo, f.guardado)));
+            i.add_css_class("info");
+            i.set_halign(Align::Start);
+            fila.append(&n);
+            fila.append(&i);
+            centro.append(&fila);
+        }
+    }
     lienzo.append(&centro);
     raiz.append(&lienzo);
 
-    let estado = Label::new(Some("QUANTUM GTK · etapa 0 · listo"));
+    let efectos = nucleo::efectos::catalogo(false).len();
+    let estado = Label::new(Some(&format!("QUANTUM GTK · etapa 0 · núcleo compartido: {efectos} efectos de QUANTUM · {} canciones recientes", nucleo::proyecto::recientes().len())));
     estado.add_css_class("estado");
     estado.set_halign(Align::Start);
     raiz.append(&estado);

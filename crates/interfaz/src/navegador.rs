@@ -15,7 +15,7 @@ impl Estado {
     pub fn vista_navegador(&self, w: &Ventana) {
         w.set_carpeta(self.carpeta.to_string_lossy().to_string().into());
         let lugares = biblioteca::lugares(&self.ajustes.carpeta_proyectos(), &self.ajustes.favoritas);
-        w.set_lugares(ModelRc::new(VecModel::from(lugares)));
+        w.set_lugares(ModelRc::new(VecModel::from(crate::puente::lista::<_, crate::Entrada>(lugares))));
         w.set_carpeta_favorita(self.ajustes.favoritas.contains(&self.carpeta));
     }
 
@@ -35,7 +35,7 @@ impl Estado {
 
     /// Busca en la carpeta actual y sus subcarpetas (vacío: la carpeta sola).
     pub fn buscar_archivos(&mut self, texto: &str) {
-        self.entradas.set_vec(biblioteca::buscar(&self.carpeta, texto));
+        self.entradas.set_vec(crate::puente::lista::<_, crate::Entrada>(biblioteca::buscar(&self.carpeta, texto)));
     }
 
     /// Lo leído para escuchar llegó: si sigue siendo lo pedido, suena desde el principio.

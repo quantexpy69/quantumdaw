@@ -1,0 +1,362 @@
+//! Efectos: categorías, descripciones, el catálogo (QUANTUM y plugins), cómo se escriben los
+//! valores, la escala de las perillas y los cambios del editor de QUANTUM EQ. Sin interfaz.
+use engine::eq_pro::{self, BANDAS_EQ, P_ANALIZADOR, P_AUTO, P_CANAL, P_ESCALA, P_SOLO, POR_BANDA, Tipo};
+use engine::{Fx, FxKind};
+use std::sync::Arc;
+
+/// Categoría de cada efecto (en el orden en que se listan).
+pub const CATEGORIAS: [&str; 7] = [
+    "EQ",
+    "Dinámica",
+    "Espacio",
+    "Color",
+    "Modulación",
+    "Voz",
+    "Utilidad",
+];
+
+pub fn categoria(k: FxKind) -> &'static str {
+    use FxKind::*;
+    match k {
+        Eq | EqPro | Curves => "EQ",
+        Compressor | Opto | Limiter | Gate | DeEsser | AntiPop | Transitorios => "Dinámica",
+        Delay | Reverb | Chorus | SpacePro => "Espacio",
+        Drive | LoFi | TapePro => "Color",
+        Phaser | Flanger | AutoPan | AutoFiltro | PuertaRitmica | FiltroDj | Desplazador
+        | TapeStop => "Modulación",
+        Tune | VozAlFrente | VozLimpia | Afinador | VocalPro => "Voz",
+        _ => "Utilidad",
+    }
+}
+
+/// Qué hace cada efecto de QUANTUM, en una o dos frases (para el panel de efectos).
+pub fn descripcion(k: FxKind) -> &'static str {
+    use FxKind::*;
+    match k {
+        Eq => "Ecualizador simple de graves, medios y agudos. Para retoques rápidos de color.",
+        EqPro => "Ecualizador paramétrico de varias bandas con gráfica en vivo: corta, realza y limpia con precisión.",
+        Compressor => "Controla la dinámica: baja los picos para que el sonido quede parejo y más presente.",
+        Opto => "Compresor-nivelador óptico: ataque suave, release en dos etapas que depende de lo que suena y color de válvula. Dos perillas (Reducción y Ganancia) y listo: voces, bajos y buses parejos y musicales.",
+        Delay => "Eco que repite la señal en el tiempo, sincronizable con el tempo de la canción.",
+        Reverb => "Simula una sala: da espacio y profundidad a voces e instrumentos.",
+        Drive => "Saturación cálida: agrega armónicos, cuerpo y un poco de suciedad analógica.",
+        Tune => "Afinación automática en tiempo real hacia la escala elegida, de sutil a robótica.",
+        Curves => "Ecualizador dinámico por curvas, con compresión por banda y sidechain.",
+        Limiter => "Techo duro para que nada pase de 0 dB; sube el volumen sin saturar.",
+        Gate => "Silencia lo que queda bajo el umbral: quita ruido de fondo entre frases.",
+        Chorus => "Duplica la señal con pequeñas variaciones de tono: más ancho y brillo.",
+        DeEsser => "Suaviza las eses y los sonidos sibilantes de la voz.",
+        AntiPop => "Detecta y quita los golpes de aire (p, b) de las grabaciones de voz.",
+        VozLimpia => "Deja solo la voz: quita el ruido de fondo (red neuronal), el eco y la reverberación de la sala. Limpieza general y por bandas, cuánto fondo conservar y escuchar lo quitado, con espectrograma en vivo.",
+        VozAlFrente => "Cadena lista para la voz: limpia, comprime y la pone delante de la mezcla.",
+        Ancho => "Abre o cierra la imagen estéreo; también pasa a mono.",
+        AutoPan => "Mueve el sonido de un lado a otro al ritmo de la canción.",
+        FiltroDj => "Filtro de una sola perilla: a la izquierda quita agudos, a la derecha graves.",
+        AutoFiltro => "Filtro que se abre y se cierra solo, siguiendo el tempo o la intensidad.",
+        PuertaRitmica => "Corta el sonido en patrones rítmicos sincronizados (efecto trance gate).",
+        Phaser => "Barrido de fase que da movimiento y un sonido envolvente.",
+        Flanger => "Barrido metálico tipo avión, de sutil a extremo.",
+        LoFi => "Baja la resolución y la frecuencia: sonido de radio vieja o videojuego.",
+        TapeStop => "Frena el sonido como una cinta que se detiene.",
+        Utilidad => "Ganancia, fase, panorama y mono: lo básico para ordenar una pista.",
+        Transitorios => "Realza o suaviza el ataque y la cola de cada golpe.",
+        Desplazador => "Corre todas las frecuencias una cantidad fija: sonidos metálicos e inarmónicos.",
+        Afinador => "Muestra la nota y cuántas centésimas está desafinada (para afinar instrumentos).",
+        TapePro => "Emulación de grabadora de cinta: compresión suave, saturación y calidez.",
+        SpacePro => "Reverberación de alta calidad con salas, placas y espacios grandes.",
+        VocalPro => "Procesador completo de voz: ecualización, compresión, de-esser y brillo.",
+        MasterPro => "Cadena de mastering: ecualización, compresión y limitador para el volumen final.",
+        Externo => "Plugin de terceros.",
+    }
+}
+
+/// Algo que se puede agregar desde el selector: un efecto de QUANTUM o un plugin.
+#[derive(Clone)]
+pub enum Efecto {
+    Interno(FxKind),
+    Vst3(Arc<engine::vst3::Info>),
+    Vst2(Arc<engine::vst2::Info>),
+    Lv2(Arc<engine::lv2::Info>),
+    /// Herramienta de QUANTUM que trabaja en su propia ventana (no va en la cadena): «sync».
+    Herramienta(&'static str),
+}
+
+impl Efecto {
+    pub fn nombre(&self) -> String {
+        match self {
+            Self::Interno(k) => k.name().to_string(),
+            Self::Vst3(i) => i.nombre.clone(),
+            Self::Vst2(i) => i.nombre.clone(),
+            Self::Lv2(i) => i.nombre.clone(),
+            Self::Herramienta(_) => "QUANTUM Sync (igualar voces)".to_string(),
+        }
+    }
+    /// Qué hace (los plugins: su tipo, formato y marca).
+    pub fn descripcion(&self) -> String {
+        let plug = |nombre: &str, cat: engine::lv2::Categoria, formato: &str, marca: &str, instr: bool| {
+            let tipo = if instr { "Instrumento".to_string() } else { format!("Efecto de {}", cat.nombre().to_lowercase()) };
+            let de = if marca.is_empty() { String::new() } else { format!(" de {marca}") };
+            format!("{tipo} {formato}{de}. «{nombre}» tiene sus propios controles: {}.", if formato == "VST3" { "se abren en su ventana al agregarlo" } else { "aparecen como perillas en su tarjeta" })
+        };
+        match self {
+            Self::Interno(k) => descripcion(*k).to_string(),
+            Self::Vst3(i) => plug(&i.nombre, i.categoria, "VST3", &i.marca, i.instrumento),
+            Self::Vst2(i) => plug(&i.nombre, i.categoria, "VST2", &i.marca, i.instrumento),
+            Self::Lv2(i) => plug(&i.nombre, i.categoria, "LV2", "", i.instrumento),
+            Self::Herramienta(_) => "Iguala dobles y coros a una voz guía: los mueve para que canten a tiempo y copien su afinación (las armonías conservan su nota). Toda la pista, una parte marcada o el loop, con las ondas antes y después. Se abre en su ventana (no va en la cadena de efectos).".to_string(),
+        }
+    }
+    /// «Dinámica», o «Reverb · VST3 · LSP» para un plugin.
+    pub fn detalle(&self) -> String {
+        let plug = |cat: engine::lv2::Categoria, formato: &str, marca: &str, instr: bool| {
+            let tipo = if instr { "Instrumento".to_string() } else { cat.nombre().to_string() };
+            if marca.is_empty() { format!("{tipo} · {formato}") } else { format!("{tipo} · {formato} · {marca}") }
+        };
+        match self {
+            Self::Interno(k) => categoria(*k).to_string(),
+            Self::Vst3(i) => plug(i.categoria, "VST3", &i.marca, i.instrumento),
+            Self::Vst2(i) => plug(i.categoria, "VST2", &i.marca, i.instrumento),
+            Self::Lv2(i) => plug(i.categoria, "LV2", "", i.instrumento),
+            Self::Herramienta(_) => "Voz · ventana".to_string(),
+        }
+    }
+    /// Abre el efecto o el plugin.
+    pub fn crear(&self, sr: u32) -> Result<Fx, String> {
+        match self {
+            Self::Interno(k) => Ok(Fx::new(*k, sr)),
+            Self::Vst3(i) => Fx::vst3(i, sr).map_err(|e| format!("{e:#}")),
+            Self::Vst2(i) => Fx::vst2(i, sr).map_err(|e| format!("{e:#}")),
+            Self::Lv2(i) => Fx::lv2(i, sr).ok_or_else(|| "el plugin no se pudo abrir".to_string()),
+            Self::Herramienta(_) => Err("se abre en su ventana".to_string()),
+        }
+    }
+}
+
+/// Efectos que se pueden agregar: los de QUANTUM agrupados por categoría y, si ya se buscaron, los
+/// plugins de terceros (VST3, VST2, LV2) en orden alfabético.
+/// `con_plugins`: si ya se buscaron los plugins (se suman al final).
+pub fn catalogo(con_plugins: bool) -> Vec<Efecto> {
+    let mut v: Vec<FxKind> = FxKind::disponibles()
+        .filter(|k| *k != FxKind::Externo)
+        .collect();
+    v.sort_by_key(|k| {
+        CATEGORIAS
+            .iter()
+            .position(|c| *c == categoria(*k))
+            .unwrap_or(99)
+    });
+    let mut todo: Vec<Efecto> = v.into_iter().map(Efecto::Interno).collect();
+    // QUANTUM Sync, con los de voz.
+    let tras_voz = todo.iter().rposition(|e| matches!(e, Efecto::Interno(k) if categoria(*k) == "Voz")).map_or(todo.len(), |p| p + 1);
+    todo.insert(tras_voz, Efecto::Herramienta("sync"));
+    if con_plugins {
+        let mut plugins: Vec<Efecto> = engine::vst3::catalogo().iter().cloned().map(Efecto::Vst3).collect();
+        plugins.extend(engine::vst2::catalogo().iter().cloned().map(Efecto::Vst2));
+        plugins.extend(engine::lv2::listo().unwrap_or_default().iter().cloned().map(Efecto::Lv2));
+        plugins.sort_by_key(|e| e.nombre().to_lowercase());
+        todo.extend(plugins);
+    }
+    todo
+}
+
+/// Escala logarítmica para rangos amplios (frecuencias, tiempos).
+pub fn es_log(min: f32, max: f32) -> bool {
+    min > 0.0 && max / min >= 50.0
+}
+
+/// Valor real → posición de la perilla (0..1).
+pub fn a_perilla(v: f32, min: f32, max: f32) -> f32 {
+    let t = if es_log(min, max) {
+        (v / min).ln() / (max / min).ln()
+    } else {
+        (v - min) / (max - min)
+    };
+    t.clamp(0.0, 1.0)
+}
+
+/// Posición de la perilla (0..1) → valor real.
+pub fn de_perilla(t: f32, min: f32, max: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    if es_log(min, max) {
+        min * (max / min).powf(t)
+    } else {
+        min + (max - min) * t
+    }
+}
+
+/// Valor escrito según lo que mide el parámetro (por su nombre y su rango).
+pub fn texto(nombre: &str, v: f32, min: f32, max: f32) -> String {
+    let n = nombre.to_lowercase();
+    let s = if n.contains("db") {
+        format!("{v:+.1} dB")
+    } else if n.contains("hz") || n.starts_with("frec") || n.starts_with("corte") || n == "tono" {
+        if v >= 1000.0 {
+            format!("{:.2} kHz", v / 1000.0)
+        } else {
+            format!("{v:.0} Hz")
+        }
+    } else if n.contains("ms") {
+        if v < 10.0 {
+            format!("{v:.1} ms")
+        } else {
+            format!("{v:.0} ms")
+        }
+    } else if n == "limitar" {
+        if v >= 0.5 { "Limitar".into() } else { "Comprimir".into() }
+    } else if n == "ratio" {
+        format!("{v:.1}:1")
+    } else if n.ends_with(" s") {
+        format!("{v:.1} s")
+    } else if min == 0.0 && max == 1.0 {
+        format!("{:.0} %", v * 100.0)
+    } else if min == -1.0 && max == 1.0 {
+        format!("{:+.0} %", v * 100.0)
+    } else if min.fract() == 0.0 && max.fract() == 0.0 && max - min <= 32.0 {
+        format!("{:.0}", v.round())
+    } else {
+        format!("{v:.2}")
+    };
+    s.into()
+}
+
+/// Salida estática (dB) del compresor o del Opto para una entrada (dB): la curva que se dibuja.
+pub fn din_salida(fx: &Fx, entrada: f32) -> f32 {
+    let p: Vec<f32> = fx.params.iter().map(|a| a.get()).collect();
+    if fx.kind == FxKind::Opto {
+        return engine::opto::salida_estatica(entrada, &p);
+    }
+    let (umbral, ratio, ganancia, rodilla) = (p[0], p[1].max(1.0), p[2], p[5].max(0.01));
+    let pendiente = 1.0 - 1.0 / ratio;
+    let sobre = entrada - umbral;
+    let red = if sobre <= -rodilla / 2.0 {
+        0.0
+    } else if sobre < rodilla / 2.0 {
+        pendiente * (sobre + rodilla / 2.0).powi(2) / (2.0 * rodilla)
+    } else {
+        pendiente * sobre
+    };
+    entrada - red + ganancia
+}
+
+pub const EQ_RANGO: f32 = 24.0;
+
+/// Posición horizontal (0..1) de una frecuencia y su inversa.
+pub fn eq_x(f: f32) -> f32 {
+    ((f / 10.0).log10() / 2000f32.log10()).clamp(0.0, 1.0)
+}
+
+pub fn eq_hz(x: f32) -> f32 {
+    10.0 * 2000f32.powf(x.clamp(0.0, 1.0))
+}
+
+/// Posición vertical (0..1, desde arriba) de una ganancia y su inversa.
+pub fn eq_y(db: f32) -> f32 {
+    (EQ_RANGO - db) / (2.0 * EQ_RANGO)
+}
+
+pub fn eq_db(y: f32) -> f32 {
+    EQ_RANGO - y * 2.0 * EQ_RANGO
+}
+
+/// Color de cada banda.
+pub const COLORES_EQ: [(u8, u8, u8); BANDAS_EQ] = [(0xFF, 0x6B, 0x6B), (0xFF, 0xA9, 0x4D), (0xF5, 0xD5, 0x47), (0x5F, 0xD0, 0x7A), (0x3F, 0xD2, 0xC7), (0x4F, 0x9D, 0xFF), (0x9B, 0x7B, 0xFF), (0xF0, 0x6B, 0xD6)];
+
+pub const NOTAS: [&str; 12] = ["Do", "Do♯", "Re", "Re♯", "Mi", "Fa", "Fa♯", "Sol", "Sol♯", "La", "La♯", "Si"];
+
+pub fn texto_hz(f: f32) -> String {
+    if f >= 1000.0 { format!("{:.2} kHz", f / 1000.0) } else if f >= 100.0 { format!("{f:.0} Hz") } else { format!("{f:.1} Hz") }
+}
+
+pub fn valores_eq(fx: &Fx) -> Vec<f32> {
+    (0..eq_pro::N_PARAMS).map(|k| fx.params.get(k).map_or(eq_pro::PARAMS[k].3, |a| a.get())).collect()
+}
+
+/// Cambia el EQ desde su editor. `campo`: «elegir», «mover» (x, y de 0..1), «q» (factor), «q-abs»,
+/// «activa», «borrar», «solo», «tipo», «canal», «pendiente», «agregar» o «agregar:T» (en x, y),
+/// «analizador», «auto», «escala». Devuelve la banda que queda elegida.
+pub fn eq_cambiar(fx: &Fx, b: i32, campo: &str, a: f32, c: f32) -> Option<i32> {
+    if fx.kind != FxKind::EqPro {
+        return None;
+    }
+    let fijar = |k: usize, v: f32| {
+        if let (Some(p), Some(&(_, min, max, _))) = (fx.params.get(k), eq_pro::PARAMS.get(k)) {
+            p.set(v.clamp(min, max));
+        }
+    };
+    let leer = |k: usize| fx.params.get(k).map_or(eq_pro::PARAMS[k].3, |p| p.get());
+    match campo {
+        "analizador" => fijar(P_ANALIZADOR, a),
+        "auto" => fijar(P_AUTO, if leer(P_AUTO) >= 0.5 { 0.0 } else { 1.0 }),
+        "escala" => fijar(P_ESCALA, a),
+        _ if campo == "agregar" || campo.starts_with("agregar:") => {
+            let libre = (0..BANDAS_EQ).find(|&k| leer(k * POR_BANDA) < 0.5)?;
+            let tipo = match campo.strip_prefix("agregar:").and_then(|t| t.parse::<usize>().ok()) {
+                Some(t) => Tipo::TODOS[t.min(Tipo::TODOS.len() - 1)],
+                None if a < 0.05 => Tipo::CorteGraves,
+                None if a > 0.96 => Tipo::CorteAgudos,
+                None => Tipo::Campana,
+            };
+            let k = libre * POR_BANDA;
+            fijar(k, 1.0);
+            fijar(k + 1, tipo.valor());
+            fijar(k + 2, eq_hz(a));
+            fijar(k + 3, if tipo.usa_ganancia() && tipo != Tipo::Inclinacion { eq_db(c) } else { 0.0 });
+            fijar(k + 4, if tipo.es_corte() { 0.707 } else { 1.0 });
+            fijar(k + 5, 1.0);
+            fijar(P_CANAL + libre, 0.0);
+            return Some(libre as i32);
+        }
+        _ => {
+            let bu = usize::try_from(b).ok().filter(|&b| b < BANDAS_EQ)?;
+            let k = bu * POR_BANDA;
+            let tipo = Tipo::desde(leer(k + 1));
+            match campo {
+                "elegir" => {}
+                // Banda activa anterior o siguiente.
+                "paso" => {
+                    let paso = if a < 0.0 { BANDAS_EQ - 1 } else { 1 };
+                    return (1..=BANDAS_EQ).map(|n| (bu + n * paso) % BANDAS_EQ).find(|&k| leer(k * POR_BANDA) >= 0.5).map(|k| k as i32).or(Some(b));
+                }
+                "mover" => {
+                    fijar(k + 2, eq_hz(a));
+                    if tipo.usa_ganancia() {
+                        fijar(k + 3, eq_db(c));
+                    }
+                }
+                "q" if tipo.es_corte() => fijar(k + 5, leer(k + 5) + if a > 1.0 { 1.0 } else { -1.0 }),
+                "q" => fijar(k + 4, leer(k + 4) * a),
+                "q-abs" => fijar(k + 4, a),
+                "activa" => fijar(k, if leer(k) >= 0.5 { 0.0 } else { 1.0 }),
+                "borrar" => {
+                    fijar(k, 0.0);
+                    if leer(P_SOLO).round() as i32 == b + 1 {
+                        fijar(P_SOLO, 0.0);
+                    }
+                    return Some(-1);
+                }
+                "solo" => fijar(P_SOLO, if leer(P_SOLO).round() as i32 == b + 1 { 0.0 } else { (b + 1) as f32 }),
+                "tipo" => {
+                    let nuevo = Tipo::TODOS[(a.max(0.0) as usize).min(Tipo::TODOS.len() - 1)];
+                    fijar(k + 1, nuevo.valor());
+                    if nuevo.es_corte() && !tipo.es_corte() {
+                        fijar(k + 4, 0.707);
+                    }
+                }
+                "canal" => fijar(P_CANAL + bu, a),
+                "dinamica" => fijar(eq_pro::P_DIN + 2 * bu, if leer(eq_pro::P_DIN + 2 * bu) >= 0.5 { 0.0 } else { 1.0 }),
+                "pendiente" => fijar(k + 5, a),
+                _ => return None,
+            }
+        }
+    }
+    Some(b)
+}
+
+/// Reducción de ganancia del compresor (dB, positiva).
+pub fn reduccion(fx: &Fx) -> f32 {
+    if matches!(fx.kind, FxKind::Compressor | FxKind::Opto) {
+        fx.readout[0].get().abs()
+    } else {
+        0.0
+    }
+}

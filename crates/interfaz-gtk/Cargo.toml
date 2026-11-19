@@ -10,6 +10,7 @@ name = "quantum-gtk"
 path = "src/main.rs"
 
 [dependencies]
-# El motor (engine, project) se suma en la etapa 1, con el núcleo.
+# La lógica sin interfaz, compartida con la interfaz de Slint (el motor se suma en la etapa 1).
+nucleo = { version = "0.62.5", path = "../nucleo" }
 # GTK 4 (gtk4-rs es MIT; GTK es LGPL y se enlaza de forma dinámica). 4.12 o más nuevo.
 gtk = { package = "gtk4", version = "0.9", features = ["v4_12"] }

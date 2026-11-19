@@ -6,15 +6,12 @@
 mod afinar;
 mod arranque;
 mod asistente;
-mod biblioteca;
 mod cancion;
 mod captura;
-mod clasicos;
 mod controles;
 mod masterizacion;
 mod sync_voces;
 mod flotantes;
-mod demo;
 mod dialogo;
 mod efectos;
 mod entradas;
@@ -23,21 +20,16 @@ mod globales;
 mod grabacion;
 mod historial;
 mod importar;
-mod informe;
 mod inspector;
-mod intercambio;
-mod librerias;
 mod midi;
-mod midi_archivo;
 mod mixer_fx;
 mod navegador;
 mod plugins;
-mod presets;
-mod proyecto;
 mod secciones;
 mod seleccion;
 mod separar;
 mod tono;
+mod puente;
 
 use engine::{
     AudioBuf, AudioConfig, Clip, Engine, Fx, FxKind, Node, Note, Params, Sampler, Source, Synth,
@@ -53,6 +45,8 @@ use std::{
 };
 
 slint::include_modules!();
+// La lógica sin interfaz vive en el núcleo (la comparte la interfaz de GTK).
+use nucleo::{biblioteca, clasicos, demo, informe, intercambio, librerias, midi_archivo, presets, proyecto};
 
 /// Colores de pista: apagados (como cinta de rotulación de consola) pero bien distintos entre sí.
 const COLORES: [u32; 10] = [
@@ -1503,7 +1497,7 @@ impl Estado {
     }
 
     fn abrir_carpeta(&mut self, carpeta: PathBuf) {
-        self.entradas.set_vec(biblioteca::listar(&carpeta));
+        self.entradas.set_vec(puente::lista::<_, Entrada>(biblioteca::listar(&carpeta)));
         self.carpeta = carpeta;
     }
 }
@@ -3403,10 +3397,11 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
                         proyecto::recientes()
                             .iter()
                             .filter_map(|d| proyecto::ficha(d))
+                            .map(Ficha::from)
                             .collect::<Vec<_>>(),
                     )));
                     let raiz = e.ajustes.carpeta_proyectos();
-                    w.set_proyectos(ModelRc::new(VecModel::from(proyecto::listar(&raiz))));
+                    w.set_proyectos(ModelRc::new(VecModel::from(puente::lista::<_, Ficha>(proyecto::listar(&raiz)))));
                     w.set_carpeta_proyectos(raiz.to_string_lossy().to_string().into());
                 }
                 "importar" => {

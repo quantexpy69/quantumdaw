@@ -1,5 +1,5 @@
 //! Biblioteca: lista carpetas, archivos de audio y archivos MIDI de una carpeta.
-use crate::Entrada;
+use crate::tipos::Entrada;
 use std::path::{Path, PathBuf};
 
 /// Extensiones que se pueden agregar: el audio que se puede importar (las mismas que «Importar
