@@ -1203,6 +1203,8 @@ export component Tarjeta inherits Rectangle {
     property <bool> editor-din: dispositivo.editor-din > 0 && !compacta;
     // Lo que entra en el panel: los editores grandes se achican hasta su mínimo para no salirse.
     in property <length> ancho-max: 100000px;
+    // Está en su propia ventana (sin el botón para sacarla).
+    in property <bool> flotante;
     property <int> columnas: dispositivo.grafica > 0 ? 4 : Math.max(2, Math.min(5, Math.ceil(dispositivo.parametros.length / 2)));
     property <bool> apagado: !dispositivo.activo;
     width: editor ? Math.clamp(ancho-max, 640px, 800px) : editor-voz ? Math.clamp(ancho-max, 600px, 720px) : editor-din ? Math.clamp(ancho-max, 430px, 620px) : Math.max(dispositivo.grafica > 0 ? 268px : 0px, columnas * 62px + 20px);
@@ -1251,6 +1253,7 @@ export component Tarjeta inherits Rectangle {
     ContextMenuArea {
         Menu {
             if dispositivo.ventana: MenuItem { title: "Abrir la ventana del plugin"; activated => { accion("abrir-ventana"); } }
+            if !flotante: MenuItem { title: "Abrir en ventana aparte (se puede mover a otra pantalla)"; activated => { accion("ventana-aparte"); } }
             MenuItem { title: dispositivo.activo ? "Desactivar" : "Activar"; activated => { alternar(); } }
             MenuItem { title: "Restablecer valores"; activated => { restablecer(); } }
             MenuSeparator { }
@@ -1360,6 +1363,23 @@ export component Tarjeta inherits Rectangle {
                     mouse-cursor: pointer;
                     clicked => { accion("abrir-ventana"); }
                 }
+            }
+            // Sacar el plugin a su propia ventana.
+            if !flotante && !compacta: Rectangle {
+                width: 20px;
+                height: 20px;
+                border-radius: Tema.r-chico;
+                background: zona-aparte.has-hover ? Tema.superficie-acento : transparent;
+                Path {
+                    width: 10px;
+                    height: 10px;
+                    viewbox-width: 10;
+                    viewbox-height: 10;
+                    stroke: zona-aparte.has-hover ? white : Tema.tenue;
+                    stroke-width: 1.2px;
+                    commands: "M 0.6 3 L 0.6 9.4 L 7 9.4 M 3 0.6 L 9.4 0.6 L 9.4 7 L 3 7 Z";
+                }
+                zona-aparte := TouchArea { mouse-cursor: pointer; clicked => { accion("ventana-aparte"); } }
             }
             Rectangle {
                 width: 20px;

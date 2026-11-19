@@ -2,8 +2,9 @@
 // panel inferior (dispositivos o mixer), biblioteca y barra de estado.
 import { AboutSlint } from "std-widgets.slint";
 import { Tema, Escala, Vidrio, Iconos, Arrastre } from "tema.slint";
-import { BusVista, RegionInspector, ZonaEspectro, AcordeVista, TempoVista, NotaAfinacion, Canal, Medicion, PistaArreglo, Region, Entrada, Parametro, Dispositivo, TipoEfecto, Libreria, Ficha, DispositivoAudio, NotaRoll, Simbolo, Linea, SeccionVista, AcordeSugerido, CancionMaster, PistaSync } from "tipos.slint";
+import { BusVista, RegionInspector, ZonaEspectro, AcordeVista, TempoVista, NotaAfinacion, Canal, Medicion, PistaArreglo, Region, Entrada, Parametro, Dispositivo, TipoEfecto, Libreria, Ficha, DispositivoAudio, NotaRoll, Simbolo, Linea, SeccionVista, AcordeSugerido, CancionMaster } from "tipos.slint";
 import { VistaMaster } from "master.slint";
+export { VentanaSync, VentanaPlugin } from "ventanas.slint";
 import { BotonIcono, Pestana } from "controles.slint";
 import { VistaMixer } from "mixer.slint";
 import { VistaArreglo } from "arreglo.slint";
@@ -145,43 +146,6 @@ component ChipAudio inherits Rectangle {
     border-color: elegido ? Tema.acento : Tema.separador;
     Text { text: texto; font-size: 10.5px; font-weight: elegido ? 700 : 500; color: elegido ? white : Tema.texto; horizontal-alignment: center; vertical-alignment: center; }
     zona := TouchArea { mouse-cursor: pointer; clicked => { clic(); } }
-}
-
-// Deslizador horizontal (0..1): arrastrar o rueda; muestra su valor a la derecha.
-component DeslizSync inherits Rectangle {
-    in property <string> etiqueta;
-    in property <float> fraccion;
-    in property <string> texto;
-    in property <color> tono;
-    callback cambio(float);
-    height: 30px;
-    Text { x: 0; y: 0; text: etiqueta; font-size: 10px; color: Tema.tenue; }
-    Text { x: parent.width - 60px; y: 0; width: 60px; text: texto; font-size: 10px; font-weight: 700; color: Tema.texto; horizontal-alignment: right; }
-    Rectangle {
-        y: 18px;
-        height: 6px;
-        border-radius: 3px;
-        background: #00000050;
-        Rectangle { x: 0; width: parent.width * Math.clamp(fraccion, 0, 1); border-radius: 3px; background: tono; }
-        Rectangle {
-            x: parent.width * Math.clamp(fraccion, 0, 1) - 7px;
-            y: -4px;
-            width: 14px;
-            height: 14px;
-            border-radius: 7px;
-            background: white;
-            border-width: 2px;
-            border-color: tono;
-        }
-        TouchArea {
-            y: -10px;
-            height: 26px;
-            mouse-cursor: pointer;
-            pointer-event(e) => { if e.kind == PointerEventKind.down { cambio(Math.clamp(self.mouse-x / self.width, 0, 1)); } }
-            moved => { if self.pressed { cambio(Math.clamp(self.mouse-x / self.width, 0, 1)); } }
-            scroll-event(e) => { cambio(Math.clamp(fraccion + (e.delta-y > 0 ? 0.05 : -0.05), 0, 1)); return accept; }
-        }
-    }
 }
 
 component CasillaAudio inherits Rectangle {
@@ -475,31 +439,7 @@ export component Ventana inherits Window {
     callback separar-cancelar();
     callback separar-instalar(string);
     callback mostrar-separar();
-    // QUANTUM Sync: pistas, ajustes, estado y la gráfica del resultado.
-    in property <[PistaSync]> sync-pistas;
-    in property <float> sync-tiempo: 1;
-    in property <float> sync-tono: 0.7;
-    in property <float> sync-volumen;
-    in property <float> sync-margen: 120;
-    in property <bool> sync-ocupado;
-    in property <string> sync-estado;
-    // Ondas de la región que se mira (guía, doble antes y después) y qué parte se ve.
-    in property <string> sync-onda-guia;
-    in property <string> sync-onda-antes;
-    in property <string> sync-onda-despues;
-    in property <string> sync-viendo;
-    // Alcance (0 toda la pista, 1 parte marcada, 2 loop), el tramo en fracciones de lo visible
-    // (−1: no hay) y su texto.
-    in property <int> sync-alcance;
-    in property <float> sync-marca-a: -1;
-    in property <float> sync-marca-b: -1;
-    in property <string> sync-texto-rango;
-    in property <string> sync-tono-guia;
-    in property <string> sync-tono-doble;
-    in property <color> sync-color: #4f9dff;
-    callback sync-accion(string, int, float);
-    callback mostrar-sync();
-    mostrar-sync => { sync-popup.show(); }
+
     mostrar-separar => { separar-popup.show(); }
     mostrar-asistente => { asistente-popup.show(); }
     // Pista de arreglo: (qué, sección, tiempo, nombre).
@@ -1315,210 +1255,6 @@ export component Ventana inherits Window {
         }
     }
 
-    // ── QUANTUM Sync: igualar voces dobladas y coros a una guía ──
-    sync-popup := PopupWindow {
-        x: (root.width - self.width) / 2;
-        y: 70px;
-        width: Math.min(700px, root.width - 32px);
-        close-policy: PopupClosePolicy.no-auto-close;
-        Rectangle {
-            background: Tema.emergente;
-            border-radius: Tema.r-grande;
-            border-width: 1px;
-            border-color: Tema.borde;
-            drop-shadow-blur: 24px;
-            drop-shadow-offset-y: 8px;
-            drop-shadow-color: #000000b8;
-            VerticalLayout {
-                padding: 18px;
-                spacing: 12px;
-                HorizontalLayout {
-                    spacing: 8px;
-                    Text { text: "QUANTUM Sync"; font-size: 17px; font-weight: 800; color: Tema.texto; }
-                    Text { text: "Igualar voces"; font-size: 13px; color: Tema.tenue; vertical-alignment: center; horizontal-stretch: 1; }
-                    Rectangle {
-                        width: 26px;
-                        height: 26px;
-                        border-radius: 13px;
-                        visible: !sync-ocupado;
-                        background: zona-cerrar-sync.has-hover ? Tema.superficie-elevada : transparent;
-                        Text { text: "✕"; font-size: 12px; color: Tema.tenue; }
-                        zona-cerrar-sync := TouchArea { mouse-cursor: pointer; clicked => { sync-popup.close(); teclas.focus(); } }
-                    }
-                }
-                Text { text: "Elige la voz guía y marca los dobles o coros: se mueven para cantar a tiempo con la guía y copian su afinación (las armonías conservan su nota). Se deshace con Ctrl+Z."; font-size: Tema.texto-normal; color: Tema.tenue; wrap: word-wrap; }
-                HorizontalLayout {
-                    spacing: 14px;
-                    // Pistas: guía (una) y las que se igualan.
-                    VerticalLayout {
-                        horizontal-stretch: 1;
-                        min-width: 220px;
-                        spacing: 4px;
-                        Text { text: "PISTAS"; font-size: 9.5px; font-weight: 800; letter-spacing: 1px; color: Tema.tenue; }
-                        Flickable {
-                            height: Math.min(sync-pistas.length * 34px, 204px);
-                            content-height: sync-pistas.length * 34px;
-                            for p[k] in sync-pistas: Rectangle {
-                                y: k * 34px;
-                                height: 30px;
-                                border-radius: Tema.r-chico;
-                                background: p.guia ? p.color.with-alpha(0.22) : (p.marcada ? Tema.seleccion : (zona-ver.has-hover ? Tema.superficie-elevada : Tema.hondo));
-                                opacity: p.audio ? 1 : 0.45;
-                                border-width: p.viendo ? 1px : 0px;
-                                border-color: p.color;
-                                // Clic en la fila: ver sus ondas abajo.
-                                zona-ver := TouchArea { enabled: p.audio && p.marcada; mouse-cursor: p.marcada ? pointer : default; clicked => { sync-accion("ver", k, 0); } }
-                                Rectangle { x: 8px; width: 8px; height: 8px; border-radius: 4px; background: p.color; }
-                                Text { x: 24px; width: parent.width - 24px - 150px; text: p.nombre; font-size: 11px; font-weight: 700; color: Tema.texto; vertical-alignment: center; overflow: elide; }
-                                Text { x: parent.width - 150px - 70px; width: 64px; text: p.detalle; font-size: 9px; color: Tema.apagado; vertical-alignment: center; horizontal-alignment: right; overflow: elide; }
-                                Rectangle {
-                                    x: parent.width - 146px;
-                                    y: 4px;
-                                    width: 62px;
-                                    height: 22px;
-                                    border-radius: Tema.r-chico;
-                                    background: p.guia ? p.color : (zona-guia.has-hover ? Tema.superficie-elevada : transparent);
-                                    border-width: 1px;
-                                    border-color: p.guia ? p.color : Tema.separador;
-                                    Text { text: p.guia ? "● Guía" : "Guía"; font-size: 9.5px; font-weight: 700; color: p.guia ? white : Tema.tenue; }
-                                    zona-guia := TouchArea { enabled: p.audio && !sync-ocupado; mouse-cursor: pointer; clicked => { sync-accion("guia", k, 0); } }
-                                }
-                                Rectangle {
-                                    x: parent.width - 78px;
-                                    y: 4px;
-                                    width: 72px;
-                                    height: 22px;
-                                    visible: !p.guia;
-                                    border-radius: Tema.r-chico;
-                                    background: p.marcada ? Tema.acento : (zona-marcar.has-hover ? Tema.superficie-elevada : transparent);
-                                    border-width: 1px;
-                                    border-color: p.marcada ? Tema.acento : Tema.separador;
-                                    Text { text: p.marcada ? "✓ Igualar" : "Igualar"; font-size: 9.5px; font-weight: 700; color: p.marcada ? white : Tema.tenue; }
-                                    zona-marcar := TouchArea { enabled: p.audio && !sync-ocupado; mouse-cursor: pointer; clicked => { sync-accion("marcar", k, 0); } }
-                                }
-                            }
-                        }
-                    }
-                    // Cuánto se iguala.
-                    VerticalLayout {
-                        width: 230px;
-                        spacing: 8px;
-                        Text { text: "CUÁNTO"; font-size: 9.5px; font-weight: 800; letter-spacing: 1px; color: Tema.tenue; }
-                        DeslizSync { etiqueta: "Tiempo"; fraccion: sync-tiempo; texto: Math.round(sync-tiempo * 100) + " %"; tono: #4f9dff; cambio(f) => { sync-accion("tiempo", 0, f); } }
-                        DeslizSync { etiqueta: "Tono"; fraccion: sync-tono; texto: Math.round(sync-tono * 100) + " %"; tono: #9b7bff; cambio(f) => { sync-accion("tono", 0, f); } }
-                        DeslizSync { etiqueta: "Volumen"; fraccion: sync-volumen; texto: Math.round(sync-volumen * 100) + " %"; tono: #3fd2c7; cambio(f) => { sync-accion("volumen", 0, f); } }
-                        DeslizSync { etiqueta: "Margen"; fraccion: (sync-margen - 20) / 280; texto: Math.round(sync-margen) + " ms"; tono: #f0b85a; cambio(f) => { sync-accion("margen", 0, 20 + f * 280); } }
-                        Text { text: "Margen: lo más que se mueve una sílaba. Tono 0 % deja la afinación como está."; font-size: 9px; color: Tema.apagado; wrap: word-wrap; }
-                    }
-                }
-                // Qué parte se iguala.
-                HorizontalLayout {
-                    height: 22px;
-                    spacing: 5px;
-                    Text { text: "IGUALAR"; font-size: 9.5px; font-weight: 800; letter-spacing: 1px; color: Tema.tenue; vertical-alignment: center; }
-                    for t[k] in ["Toda la pista", "Parte marcada", "Loop"]: Rectangle {
-                        width: chip-alc.preferred-width + 16px;
-                        border-radius: Tema.r-chico;
-                        background: k == sync-alcance ? Tema.acento : (zona-alc.has-hover ? Tema.superficie-elevada : Tema.hondo);
-                        border-width: 1px;
-                        border-color: k == sync-alcance ? Tema.acento : Tema.separador;
-                        chip-alc := Text { text: t; font-size: Tema.texto-chico; font-weight: 700; color: k == sync-alcance ? white : Tema.texto; }
-                        zona-alc := TouchArea { enabled: !sync-ocupado; mouse-cursor: pointer; clicked => { sync-accion("alcance", k, 0); } }
-                    }
-                    Text { text: sync-texto-rango; font-size: 9.5px; color: Tema.tenue; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
-                }
-                // Ondas: la guía, el doble antes (con la guía detrás, para ver el desfase) y el doble
-                // igualado; abajo, el tono. Rueda: acercar; arrastrar: mover.
-                Rectangle {
-                    height: 250px;
-                    border-radius: Tema.r-medio;
-                    background: Tema.hondo;
-                    border-width: 1px;
-                    border-color: Tema.separador;
-                    clip: true;
-                    property <length> al-tocar-x;
-                    VerticalLayout {
-                        padding: 6px;
-                        spacing: 3px;
-                        HorizontalLayout {
-                            height: 14px;
-                            Text { text: sync-viendo; font-size: 9.5px; font-weight: 700; color: Tema.texto; overflow: elide; horizontal-stretch: 1; }
-                            Text { text: "rueda: acercar · arrastrar: mover · Mayús + arrastrar: marcar parte"; font-size: 8.5px; color: Tema.apagado; }
-                        }
-                        for carril[c] in ["GUÍA", "ANTES", "IGUALADO"]: Rectangle {
-                            border-radius: 4px;
-                            background: #00000040;
-                            Rectangle { y: parent.height / 2; height: 1px; background: #ffffff10; }
-                            // La guía, de fondo, en los carriles del doble.
-                            if c > 0: Path { width: 100%; height: 100%; viewbox-width: 1000; viewbox-height: 100; fill: #ffffff18; commands: sync-onda-guia; }
-                            Path {
-                                width: 100%;
-                                height: 100%;
-                                viewbox-width: 1000;
-                                viewbox-height: 100;
-                                fill: c == 0 ? #e8ecf2d0 : (c == 1 ? #ff6b6bb0 : sync-color.with-alpha(0.85));
-                                commands: c == 0 ? sync-onda-guia : (c == 1 ? sync-onda-antes : sync-onda-despues);
-                            }
-                            Text { x: 5px; y: 3px; text: carril; font-size: 8px; font-weight: 800; letter-spacing: 1px; color: c == 0 ? Tema.texto : (c == 1 ? #ff8a8a : sync-color.brighter(0.4)); }
-                            if c == 2 && sync-onda-despues == "": Text { text: sync-onda-antes == "" ? "" : "Toca «Igualar» para ver el resultado"; font-size: 9.5px; color: Tema.apagado; }
-                        }
-                        Rectangle {
-                            height: 42px;
-                            border-radius: 4px;
-                            background: #00000040;
-                            Path { width: 100%; height: 100%; viewbox-width: 1000; viewbox-height: 100; stroke: white; stroke-width: 1.4px; commands: sync-tono-guia; }
-                            Path { width: 100%; height: 100%; viewbox-width: 1000; viewbox-height: 100; stroke: sync-color; stroke-width: 1.4px; commands: sync-tono-doble; }
-                            Text { x: 5px; y: 3px; text: sync-tono-guia == "" ? "TONO (después de igualar)" : "TONO · guía (blanco) · igualado (color)"; font-size: 8px; font-weight: 800; color: Tema.tenue; }
-                        }
-                    }
-                    // El tramo que se va a igualar (parte marcada o loop), sobre los carriles.
-                    if sync-marca-b > sync-marca-a && sync-marca-b > 0 && sync-marca-a < 1: Rectangle {
-                        x: parent.width * Math.max(0, sync-marca-a);
-                        width: parent.width * (Math.min(1, sync-marca-b) - Math.max(0, sync-marca-a));
-                        y: 24px;
-                        height: parent.height - 30px;
-                        background: Tema.acento.with-alpha(0.16);
-                        border-width: 1px;
-                        border-color: Tema.acento;
-                    }
-                    property <bool> marcando;
-                    TouchArea {
-                        mouse-cursor: parent.marcando ? MouseCursor.col-resize : (self.pressed ? MouseCursor.grabbing : MouseCursor.grab);
-                        scroll-event(e) => { sync-accion("zoom", e.delta-y > 0 ? 1 : -1, self.mouse-x / self.width); return accept; }
-                        pointer-event(e) => {
-                            if e.kind == PointerEventKind.down {
-                                parent.al-tocar-x = self.mouse-x;
-                                parent.marcando = e.modifiers.shift;
-                                if parent.marcando { sync-accion("marca-ini", 0, self.mouse-x / self.width); }
-                            }
-                            if e.kind == PointerEventKind.up { parent.marcando = false; }
-                        }
-                        moved => {
-                            if self.pressed && parent.marcando {
-                                sync-accion("marca-fin", 0, self.mouse-x / self.width);
-                            } else if self.pressed && Math.abs(self.mouse-x - parent.al-tocar-x) > 3px {
-                                sync-accion("mover", 0, (self.mouse-x - parent.al-tocar-x) / self.width);
-                                parent.al-tocar-x = self.mouse-x;
-                            }
-                        }
-                    }
-                }
-                HorizontalLayout {
-                    spacing: 10px;
-                    Text { text: sync-estado; font-size: Tema.texto-chico; color: sync-ocupado ? Tema.medidor-ambar : Tema.tenue; wrap: word-wrap; vertical-alignment: center; horizontal-stretch: 1; }
-                    Rectangle {
-                        width: 150px;
-                        height: 32px;
-                        border-radius: Tema.r-chico;
-                        opacity: sync-ocupado ? 0.5 : 1;
-                        background: zona-igualar.has-hover && !sync-ocupado ? Tema.acento.brighter(0.15) : Tema.acento;
-                        Text { text: sync-ocupado ? "Igualando…" : "Igualar"; font-size: Tema.texto-normal; font-weight: 800; color: white; }
-                        zona-igualar := TouchArea { enabled: !sync-ocupado; mouse-cursor: pointer; clicked => { sync-accion("igualar", 0, 0); } }
-                    }
-                }
-            }
-        }
-    }
     separar-popup := PopupWindow {
         x: (root.width - 560px) / 2;
         y: 90px;

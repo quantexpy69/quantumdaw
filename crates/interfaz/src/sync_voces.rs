@@ -2,7 +2,8 @@
 //! `engine::igualar`). Se elige la guía y las pistas a igualar; cada región de audio de esas pistas se
 //! compara con lo que canta la guía en el mismo lugar y se reemplaza por la versión igualada (se
 //! deshace con Ctrl+Z).
-use crate::{Estado, PistaSync, Ventana};
+use crate::{Estado, PistaSync, Ventana, VentanaSync};
+use slint::ComponentHandle;
 use engine::{AudioBuf, Clip, Source, igualar};
 use slint::{ModelRc, SharedString, VecModel};
 use std::sync::{atomic::Ordering::Relaxed, mpsc};
@@ -137,8 +138,80 @@ impl Estado {
         Some(v.inicio + ((a + (b - a) * f.clamp(0.0, 1.0)) * n) as u64)
     }
 
+    /// Muestra (índice en las ondas de la vista) en la fracción `f` de lo visible.
+    fn sync_indice_en(&self, f: f32) -> usize {
+        let Some(v) = &self.sync_vista else { return 0 };
+        let n = v.guia.len().max(v.antes.len()) as f32;
+        let (a, b) = self.sync_zoom;
+        ((a + (b - a) * f.clamp(0.0, 1.0)) * n) as usize
+    }
+
+    /// Escucha el carril `k` (1 guía, 2 antes, 3 igualado) desde `desde`, por la previsualización
+    /// del motor (no mueve el transporte); con «con la guía», la guía suena de fondo.
+    fn sync_escuchar(&mut self, w: &Ventana, k: i32, desde: usize) {
+        let Some(v) = &self.sync_vista else { return };
+        let carril = match k {
+            1 => Some(&v.guia),
+            2 => Some(&v.antes),
+            3 => v.despues.as_ref(),
+            _ => None,
+        };
+        let Some(carril) = carril.filter(|c| desde < c.len()) else {
+            w.set_estado(if k == 3 { "Primero iguala para escuchar el resultado" } else { "No hay audio para escuchar" }.into());
+            return;
+        };
+        let guia = (self.sync_con_guia && k != 1).then_some(&v.guia);
+        let audio: Vec<[f32; 2]> = (desde..carril.len())
+            .map(|i| {
+                let s = carril[i] + guia.and_then(|g| g.get(i)).map_or(0.0, |g| g * 0.6);
+                [s, s]
+            })
+            .collect();
+        self.motor.playing.store(false, Relaxed);
+        self.motor.master_sonando.store(false, Relaxed);
+        self.motor.preview_loop.store(false, Relaxed);
+        self.motor.preview_pos.store(0, Relaxed);
+        self.motor.preview.store(Some(std::sync::Arc::new(audio)));
+        (self.sync_escucha, self.sync_escucha_inicio) = (k, desde);
+        if let Some(vs) = &self.sync_win {
+            vs.set_sync_escucha(k);
+        }
+    }
+
+    pub fn sync_parar_escucha(&mut self, _w: &Ventana) {
+        if self.sync_escucha > 0 {
+            self.motor.preview.store(None);
+        }
+        self.sync_escucha = 0;
+        if let Some(vs) = &self.sync_win {
+            vs.set_sync_escucha(0);
+            vs.set_sync_cursor(-1.0);
+        }
+    }
+
+    /// En el temporizador: el cursor de la escucha sobre las ondas; al terminar, se apaga.
+    pub fn sync_vivo(&mut self, w: &Ventana) {
+        if self.sync_escucha == 0 {
+            return;
+        }
+        let largo = self.motor.preview.load().as_ref().map_or(0, |p| p.len());
+        let pos = self.motor.preview_pos.load(Relaxed) as usize;
+        if largo == 0 || pos >= largo {
+            self.sync_parar_escucha(w);
+            return;
+        }
+        let Some(v) = &self.sync_vista else { return };
+        let n = v.guia.len().max(v.antes.len()).max(1) as f32;
+        let (a, b) = self.sync_zoom;
+        let f = (((self.sync_escucha_inicio + pos) as f32 / n) - a) / (b - a);
+        if let Some(vs) = &self.sync_win {
+            vs.set_sync_cursor(if (0.0..=1.0).contains(&f) { f } else { -1.0 });
+        }
+    }
+
     /// Abre la ventana: la guía es la pista elegida (o la primera con audio).
     pub fn abrir_sync(&mut self, w: &Ventana) {
+        let Some(vs) = self.sync_win.as_ref().map(|v| v.clone_strong()) else { return };
         let con_audio = |p: &crate::Pista| p.clips.iter().any(|c| c.buf().is_some());
         let elegida = usize::try_from(self.elegido).ok().filter(|&i| self.pistas.get(i).is_some_and(con_audio));
         if self.sync_guia.is_none_or(|g| g >= self.pistas.len()) {
@@ -148,10 +221,11 @@ impl Estado {
         self.sync_preparar_vista();
         self.vista_sync(w);
         self.sync_dibujar(w);
-        w.invoke_mostrar_sync();
+        let _ = vs.show();
     }
 
-    pub fn vista_sync(&self, w: &Ventana) {
+    pub fn vista_sync(&self, _w: &Ventana) {
+        let Some(vs) = self.sync_win.as_ref().map(|v| v.clone_strong()) else { return };
         let filas: Vec<PistaSync> = self
             .pistas
             .iter()
@@ -169,17 +243,18 @@ impl Estado {
                 }
             })
             .collect();
-        w.set_sync_pistas(ModelRc::new(VecModel::from(filas)));
+        vs.set_sync_pistas(ModelRc::new(VecModel::from(filas)));
         let a = self.sync_ajustes;
-        w.set_sync_tiempo(a.tiempo);
-        w.set_sync_tono(a.tono);
-        w.set_sync_volumen(a.volumen);
-        w.set_sync_margen(a.margen_ms);
+        vs.set_sync_tiempo(a.tiempo);
+        vs.set_sync_tono(a.tono);
+        vs.set_sync_volumen(a.volumen);
+        vs.set_sync_margen(a.margen_ms);
     }
 
     /// Acciones de la ventana: «guia», «marcar» (pista k), «tiempo», «tono», «volumen», «margen»
     /// (valor v), «igualar».
     pub fn sync_accion(&mut self, w: &Ventana, id: &str, k: i32, v: f32) {
+        let Some(vs) = self.sync_win.as_ref().map(|v| v.clone_strong()) else { return };
         let k = usize::try_from(k).ok();
         match id {
             "guia" | "marcar" | "ver" => {
@@ -208,14 +283,45 @@ impl Estado {
             }
             // Zoom con la rueda (k: 1 acerca, −1 aleja; v: dónde está el mouse, 0..1) y arrastre (v:
             // cuánto se movió, en fracción del ancho visible).
+            // Escuchar un carril (k: 1 guía, 2 antes, 3 igualado) desde lo que se ve; otra vez: parar.
+            "escuchar" => {
+                let k = k.unwrap_or(0) as i32;
+                if k == self.sync_escucha || k == 0 {
+                    self.sync_parar_escucha(w);
+                } else {
+                    let desde = self.sync_indice_en(0.0);
+                    self.sync_escuchar(w, k, desde);
+                }
+                return;
+            }
+            // Doble clic en las ondas: escuchar desde ahí (lo que suena, o el igualado si lo hay).
+            "escuchar-desde" => {
+                let k = match k.unwrap_or(0) as i32 {
+                    0 if self.sync_vista.as_ref().is_some_and(|v| v.despues.is_some()) => 3,
+                    0 => 2,
+                    k => k,
+                };
+                let desde = self.sync_indice_en(v);
+                self.sync_escuchar(w, k, desde);
+                return;
+            }
+            "con-guia" => {
+                self.sync_con_guia = !self.sync_con_guia;
+                vs.set_sync_con_guia(self.sync_con_guia);
+                if self.sync_escucha > 0 {
+                    let (k, desde) = (self.sync_escucha, self.sync_escucha_inicio + self.motor.preview_pos.load(Relaxed) as usize);
+                    self.sync_escuchar(w, k, desde);
+                }
+                return;
+            }
             // Alcance: 0 toda la pista, 1 la parte marcada, 2 el loop.
             "alcance" => {
                 self.sync_alcance = k.unwrap_or(0).min(2) as i32;
                 if self.sync_alcance == 1 && self.sync_marca.is_none() {
-                    w.set_sync_estado("Marca la parte con Mayús + arrastrar sobre la onda".into());
+                    vs.set_sync_estado("Marca la parte con Mayús + arrastrar sobre la onda".into());
                 }
                 if self.sync_alcance == 2 && self.sync_rango().is_none() {
-                    w.set_sync_estado("No hay un loop marcado en el arreglo".into());
+                    vs.set_sync_estado("No hay un loop marcado en el arreglo".into());
                 }
                 self.sync_dibujar(w);
                 return;
@@ -283,12 +389,13 @@ impl Estado {
     }
 
     /// Dibuja las ondas (guía, doble antes y después) y el tono en la parte visible.
-    pub fn sync_dibujar(&self, w: &Ventana) {
+    pub fn sync_dibujar(&self, _w: &Ventana) {
+        let Some(vs) = self.sync_win.as_ref().map(|v| v.clone_strong()) else { return };
         let Some(v) = &self.sync_vista else {
-            for f in [Ventana::set_sync_onda_guia, Ventana::set_sync_onda_antes, Ventana::set_sync_onda_despues, Ventana::set_sync_tono_guia, Ventana::set_sync_tono_doble] {
-                f(w, SharedString::new());
+            for f in [VentanaSync::set_sync_onda_guia, VentanaSync::set_sync_onda_antes, VentanaSync::set_sync_onda_despues, VentanaSync::set_sync_tono_guia, VentanaSync::set_sync_tono_doble] {
+                f(&vs, SharedString::new());
             }
-            w.set_sync_viendo("Elige la guía y marca una pista para ver sus ondas".into());
+            vs.set_sync_viendo("Elige la guía y marca una pista para ver sus ondas".into());
             return;
         };
         let (za, zb) = self.sync_zoom;
@@ -296,9 +403,9 @@ impl Estado {
         let (a, b) = ((za * n as f32) as usize, ((zb * n as f32) as usize).max(1));
         let tramo = |x: &[f32]| -> Vec<f32> { x.get(a.min(x.len())..b.min(x.len())).unwrap_or(&[]).to_vec() };
         let pico = |x: &[f32]| x.iter().fold(0f32, |m, s| m.max(s.abs()));
-        w.set_sync_onda_guia(trazo_onda(&tramo(&v.guia), pico(&v.guia)).into());
-        w.set_sync_onda_antes(trazo_onda(&tramo(&v.antes), pico(&v.antes)).into());
-        w.set_sync_onda_despues(v.despues.as_ref().map(|d| trazo_onda(&tramo(d), pico(d))).unwrap_or_default().into());
+        vs.set_sync_onda_guia(trazo_onda(&tramo(&v.guia), pico(&v.guia)).into());
+        vs.set_sync_onda_antes(trazo_onda(&tramo(&v.antes), pico(&v.antes)).into());
+        vs.set_sync_onda_despues(v.despues.as_ref().map(|d| trazo_onda(&tramo(d), pico(d))).unwrap_or_default().into());
         // Tono: un valor cada 10 ms.
         let sr = self.motor.sample_rate as f32;
         let corte = |t: &[Option<f32>]| -> Vec<Option<f32>> {
@@ -308,23 +415,23 @@ impl Estado {
         let (tg, td) = (corte(&v.tono_guia), corte(&v.tono_doble));
         let tonos: Vec<f32> = tg.iter().chain(&td).flatten().copied().collect();
         let (lo, hi) = tonos.iter().fold((f32::MAX, f32::MIN), |(l, h), t| (l.min(*t), h.max(*t)));
-        w.set_sync_tono_guia(if tonos.is_empty() { String::new() } else { trazo_tono(&tg, lo - 1.0, hi + 1.0) }.into());
-        w.set_sync_tono_doble(if tonos.is_empty() { String::new() } else { trazo_tono(&td, lo - 1.0, hi + 1.0) }.into());
+        vs.set_sync_tono_guia(if tonos.is_empty() { String::new() } else { trazo_tono(&tg, lo - 1.0, hi + 1.0) }.into());
+        vs.set_sync_tono_doble(if tonos.is_empty() { String::new() } else { trazo_tono(&td, lo - 1.0, hi + 1.0) }.into());
         let color = self.pistas.get(v.pista).map_or(0x4f9dff, |p| p.color);
-        w.set_sync_color(crate::color(color));
+        vs.set_sync_color(crate::color(color));
         let t0 = (v.inicio as usize + a) as f32 / sr;
         let t1 = (v.inicio as usize + b) as f32 / sr;
         let nombre = self.pistas.get(v.pista).map_or(String::new(), |p| p.nombre.clone());
         let zoom = if zb - za < 0.999 { format!(" · zoom ×{:.1}", 1.0 / (zb - za)) } else { String::new() };
-        w.set_sync_viendo(format!("{nombre} · {} – {}{zoom}", tiempo(t0), tiempo(t1)).into());
+        vs.set_sync_viendo(format!("{nombre} · {} – {}{zoom}", tiempo(t0), tiempo(t1)).into());
         // El tramo a igualar, en fracciones de lo visible (−1 si es toda la pista).
-        w.set_sync_alcance(self.sync_alcance);
+        vs.set_sync_alcance(self.sync_alcance);
         let rango = if self.sync_alcance == 0 { None } else { self.sync_rango() };
         let a0 = v.inicio as f32 + a as f32;
         let (fa, fb) = rango.map_or((-1.0, -1.0), |(ra, rb)| ((ra as f32 - a0) / (b - a) as f32, (rb as f32 - a0) / (b - a) as f32));
-        w.set_sync_marca_a(fa);
-        w.set_sync_marca_b(fb);
-        w.set_sync_texto_rango(match rango {
+        vs.set_sync_marca_a(fa);
+        vs.set_sync_marca_b(fb);
+        vs.set_sync_texto_rango(match rango {
             Some((ra, rb)) if rb > ra => format!("{} – {} ({:.1} s)", tiempo(ra as f32 / sr), tiempo(rb as f32 / sr), (rb - ra) as f32 / sr),
             _ if self.sync_alcance == 1 => "Mayús + arrastrar sobre la onda para marcar".into(),
             _ if self.sync_alcance == 2 => "no hay loop en el arreglo".into(),
@@ -333,14 +440,15 @@ impl Estado {
     }
 
     /// Iguala, en otro hilo, cada región de audio de las pistas marcadas con la guía.
-    fn sync_igualar(&mut self, w: &Ventana) {
+    fn sync_igualar(&mut self, _w: &Ventana) {
+        let Some(vs) = self.sync_win.as_ref().map(|v| v.clone_strong()) else { return };
         let Some(g) = self.sync_guia else {
-            w.set_sync_estado("Elige la voz guía".into());
+            vs.set_sync_estado("Elige la voz guía".into());
             return;
         };
         let rango = self.sync_rango();
         if self.sync_alcance != 0 && rango.is_none() {
-            w.set_sync_estado(if self.sync_alcance == 1 { "Marca la parte con Mayús + arrastrar sobre la onda" } else { "No hay un loop marcado en el arreglo" }.into());
+            vs.set_sync_estado(if self.sync_alcance == 1 { "Marca la parte con Mayús + arrastrar sobre la onda" } else { "No hay un loop marcado en el arreglo" }.into());
             return;
         }
         let mut trabajos = Vec::new();
@@ -364,13 +472,13 @@ impl Estado {
             }
         }
         if trabajos.is_empty() {
-            w.set_sync_estado(if rango.is_some() { "Las pistas marcadas no tienen audio en esa parte" } else { "Marca las pistas a igualar (con regiones de audio)" }.into());
+            vs.set_sync_estado(if rango.is_some() { "Las pistas marcadas no tienen audio en esa parte" } else { "Marca las pistas a igualar (con regiones de audio)" }.into());
             return;
         }
         let (enviar, sr, aj) = (self.sync_tx.clone(), self.motor.sample_rate as f32, self.sync_ajustes);
         self.motor.playing.store(false, Relaxed);
-        w.set_sync_ocupado(true);
-        w.set_sync_estado(format!("Igualando {} región(es)…", trabajos.len()).into());
+        vs.set_sync_ocupado(true);
+        vs.set_sync_estado(format!("Igualando {} región(es)…", trabajos.len()).into());
         std::thread::spawn(move || {
             let total = trabajos.len();
             let mut regiones = Vec::new();
@@ -409,15 +517,16 @@ impl Estado {
 
     /// Lo que llega del hilo: avance o regiones listas (se reemplazan de una vez, un solo Ctrl+Z).
     pub fn revisar_sync(&mut self, w: &Ventana) {
+        let Some(vs) = self.sync_win.as_ref().map(|v| v.clone_strong()) else { return };
         while let Ok(a) = self.sync_rx.try_recv() {
             match a {
-                Aviso::Progreso(t) => w.set_sync_estado(t.into()),
+                Aviso::Progreso(t) => vs.set_sync_estado(t.into()),
                 Aviso::Error(t) => {
-                    w.set_sync_ocupado(false);
-                    w.set_sync_estado(t.into());
+                    vs.set_sync_ocupado(false);
+                    vs.set_sync_estado(t.into());
                 }
                 Aviso::Listo { regiones, resumen } => {
-                    w.set_sync_ocupado(false);
+                    vs.set_sync_ocupado(false);
                     self.paso();
                     for (i, inicio, largo, audio, tono_guia, tono_doble) in regiones {
                         // La región que se mira: su resultado y el tono, para comparar.
@@ -433,7 +542,7 @@ impl Estado {
                     }
                     self.grafo_pendiente = true;
                     self.sync_dibujar(w);
-                    w.set_sync_estado(SharedString::from(format!("{resumen} · Ctrl+Z deshace")));
+                    vs.set_sync_estado(SharedString::from(format!("{resumen} · Ctrl+Z deshace")));
                     w.set_estado(resumen.into());
                 }
             }

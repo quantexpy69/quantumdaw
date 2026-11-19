@@ -13,6 +13,7 @@ mod clasicos;
 mod controles;
 mod masterizacion;
 mod sync_voces;
+mod flotantes;
 mod demo;
 mod dialogo;
 mod efectos;
@@ -510,6 +511,13 @@ struct Estado {
     sync_zoom: (f32, f32),
     /// Qué se iguala: 0 toda la pista, 1 la parte marcada (`sync_marca`, frames), 2 el loop.
     sync_alcance: i32,
+    /// Ventana propia de QUANTUM Sync, la escucha (carril, desde dónde) y si suena con la guía.
+    sync_win: Option<VentanaSync>,
+    sync_escucha: i32,
+    sync_escucha_inicio: usize,
+    sync_con_guia: bool,
+    /// Plugins abiertos en su propia ventana.
+    flotantes: Vec<(Arc<Fx>, VentanaPlugin)>,
     sync_marca: Option<(u64, u64)>,
     sync_ajustes: engine::igualar::Ajustes,
     sync_tx: mpsc::Sender<sync_voces::Aviso>,
@@ -2055,6 +2063,11 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
         sync_vista: None,
         sync_zoom: (0.0, 1.0),
         sync_alcance: 0,
+        sync_win: None,
+        sync_escucha: 0,
+        sync_escucha_inicio: 0,
+        sync_con_guia: false,
+        flotantes: Vec::new(),
         sync_marca: None,
         sync_ajustes: Default::default(),
         sync_tx: sync_canal.0,
@@ -4348,6 +4361,15 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
             let Some(f) = e.fx_elegidos().get(d).cloned() else {
                 return;
             };
+            // Sacar el plugin a su propia ventana (se puede mover fuera del DAW).
+            if id == "ventana-aparte" {
+                drop(e);
+                match flotantes::abrir(&estado, &debil, f.clone()) {
+                    Ok(()) => w.set_estado(format!("«{}» en su propia ventana: muévela donde quieras, incluso a otra pantalla", f.nombre()).into()),
+                    Err(err) => w.set_estado(format!("No se pudo abrir la ventana: {err}").into()),
+                }
+                return;
+            }
             if id == "abrir-ventana" {
                 match e.ventanas.abrir(&f) {
                     Ok(()) => w.set_estado(format!("Ventana de «{}» abierta", f.nombre()).into()),
@@ -5263,13 +5285,33 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
             e.globales_version += 1;
         });
     }
-    // ── QUANTUM Sync: igualar voces ──
-    {
-        let (estado, debil) = (estado.clone(), ventana.as_weak());
-        ventana.on_sync_accion(move |id, k, v| {
-            let Some(w) = debil.upgrade() else { return };
-            estado.borrow_mut().sync_accion(&w, &id, k, v);
+    // ── QUANTUM Sync: igualar voces, en su propia ventana (en el modo captura solo para su panel) ──
+    if captura.is_none() || std::env::var("QUANTUM_CAPTURA_PANEL").is_ok_and(|p| p == "sync") {
+        let vs = VentanaSync::new()?;
+        {
+            let (estado, debil) = (estado.clone(), ventana.as_weak());
+            vs.on_sync_accion(move |id, k, v| {
+                let Some(w) = debil.upgrade() else { return };
+                estado.borrow_mut().sync_accion(&w, &id, k, v);
+            });
+        }
+        let cerrar = {
+            let (estado, debil, vsd) = (estado.clone(), ventana.as_weak(), vs.as_weak());
+            move || {
+                if let Some(w) = debil.upgrade() {
+                    estado.borrow_mut().sync_parar_escucha(&w);
+                }
+                if let Some(v) = vsd.upgrade() {
+                    let _ = v.hide();
+                }
+            }
+        };
+        vs.on_cerrar(cerrar.clone());
+        vs.window().on_close_requested(move || {
+            cerrar();
+            slint::CloseRequestResponse::HideWindow
         });
+        estado.borrow_mut().sync_win = Some(vs);
     }
     // ── Masterización ──
     {
@@ -5963,6 +6005,8 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
             // Masterización: lo que llega de sus hilos y, con la vista abierta, medidores y cursor.
             e.revisar_master(&w);
             e.revisar_sync(&w);
+            e.sync_vivo(&w);
+            e.flotantes_vivo();
             if w.get_vista() == 2 {
                 e.master_vivo(&w);
             }
@@ -6638,8 +6682,13 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
                     e.sync_marca = Some(((0.95 * sr) as u64, (1.65 * sr) as u64));
                 }
                 e.sync_dibujar(&ventana);
-                ventana.set_sync_estado(format!("1 región igualada · tiempo {:.0} → {:.0} ms · afinación {:.0} → {:.0} centésimas · Ctrl+Z deshace", r.desfase_antes_ms, r.desfase_despues_ms, r.tono_antes, r.tono_despues).into());
-                ventana.invoke_mostrar_sync();
+                if let Some(vs) = e.sync_win.as_ref() {
+    vs.set_sync_estado(format!("1 región igualada · tiempo {:.0} → {:.0} ms · afinación {:.0} → {:.0} centésimas · Ctrl+Z deshace", r.desfase_antes_ms, r.desfase_despues_ms, r.tono_antes, r.tono_despues).into());
+                    vs.set_sync_con_guia(true);
+                    vs.set_sync_escucha(3);
+                    vs.set_sync_cursor(0.42);
+                    let _ = vs.show();
+                }
             }
             Ok("master") => {
                 // Dos canciones sintéticas en la vista Master, con medidores de ejemplo.
@@ -6677,6 +6726,21 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
                 ventana.set_master_tp(-1.2);
                 ventana.set_master_lra(6.3);
                 ventana.set_master_correlacion(0.82);
+            }
+            Ok("plugin-aparte") => {
+                // QUANTUM EQ en su propia ventana (en la captura se ve solo esa ventana).
+                let f = {
+                    let mut e = estado.borrow_mut();
+                    let sr = e.motor.sample_rate;
+                    let eq = Arc::new(Fx::new(FxKind::EqPro, sr));
+                    for (k, v) in [(0, 1.0), (2, 80.0), (12, 1.0), (14, 300.0), (15, -3.0), (30, 1.0), (32, 6000.0), (33, -6.0), (34, 2.0)] {
+                        eq.params[k].set(v);
+                    }
+                    e.pistas[0].fx.push(eq.clone());
+                    e.reconstruir_grafo();
+                    eq
+                };
+                flotantes::abrir(&estado, &ventana.as_weak(), f)?;
             }
             Ok("dinamica") => {
                 // QUANTUM EQ y el compresor óptico en la pista elegida, con el panel alto.
