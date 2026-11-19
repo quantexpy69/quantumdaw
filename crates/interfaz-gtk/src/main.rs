@@ -9,6 +9,8 @@ mod mixer;
 mod efectos_ui;
 mod inspector;
 mod exportar;
+mod preferencias;
+mod pianoroll;
 
 use gtk::prelude::*;
 use gtk::{Align, Application, ApplicationWindow, Box as Caja, Button, CssProvider, Image, Label, Orientation, ToggleButton, gdk, gio, glib};
@@ -284,6 +286,9 @@ struct App {
     grabacion: RefCell<nucleo::grabacion::Grabacion>,
     /// Ventanas propias de los plugins VST3 abiertas.
     ventanas: RefCell<nucleo::plugins::Ventanas>,
+    /// Cadena de efectos copiada (para pegar en otra pista) y último autoguardado.
+    cadena_copiada: RefCell<Vec<nucleo::cancion::CopiaFx>>,
+    autoguardado: Cell<std::time::Instant>,
 }
 
 impl App {
@@ -757,9 +762,14 @@ fn construir(app: &Application) {
         Ok((motor, flujos)) => (Some(Motor { motor, _flujos: Box::new(flujos) }), String::new()),
         Err(e) => (None, format!(" · sin audio: {e:#}")),
     };
-    let estado = Rc::new(App { motor, bpm: Cell::new(120.0), metrica: Cell::new((4, 4)), cargando: RefCell::new(None), dir: RefCell::new(None), cambios: Cell::new(false), metronomo: Cell::new(false), looping: Cell::new(false), atras: RefCell::new(vec![]), adelante: RefCell::new(vec![]), ultimo_paso: Cell::new(None), pistas: RefCell::new(vec![]), elegida: Cell::new(None), importando: RefCell::new(None), seguir: Cell::new(true), herramienta: Cell::new(0), iman: Cell::new(true), rejilla: Cell::new(4), region: Cell::new(None), portapapeles: RefCell::new(None), midi: RefCell::new(None), midi_nombres: RefCell::new(vec![]), cuenta: Cell::new(false), cuenta_compases: Cell::new(1), al_cambiar: RefCell::new(None), niveles: RefCell::new(vec![]), nivel_master: Cell::new(0.0), grabacion: RefCell::new(Default::default()), ventanas: RefCell::new(Default::default()) });
+    let estado = Rc::new(App { motor, bpm: Cell::new(120.0), metrica: Cell::new((4, 4)), cargando: RefCell::new(None), dir: RefCell::new(None), cambios: Cell::new(false), metronomo: Cell::new(false), looping: Cell::new(false), atras: RefCell::new(vec![]), adelante: RefCell::new(vec![]), ultimo_paso: Cell::new(None), pistas: RefCell::new(vec![]), elegida: Cell::new(None), importando: RefCell::new(None), seguir: Cell::new(true), herramienta: Cell::new(0), iman: Cell::new(true), rejilla: Cell::new(4), region: Cell::new(None), portapapeles: RefCell::new(None), midi: RefCell::new(None), midi_nombres: RefCell::new(vec![]), cuenta: Cell::new(false), cuenta_compases: Cell::new(1), al_cambiar: RefCell::new(None), niveles: RefCell::new(vec![]), nivel_master: Cell::new(0.0), grabacion: RefCell::new(Default::default()), ventanas: RefCell::new(Default::default()), cadena_copiada: RefCell::new(vec![]), autoguardado: Cell::new(std::time::Instant::now()) });
     // Plugins VST3, VST2 y LV2: se buscan en otro hilo; el catálogo de efectos los suma al terminar.
     nucleo::plugins::buscar(nucleo::plugins::carpetas(&nucleo::proyecto::Ajustes::cargar()));
+    if let Some(mo) = &estado.motor {
+        let aj = nucleo::proyecto::Ajustes::cargar();
+        mo.motor.dim_solo.store(aj.dim_solo.unwrap_or(false), Relaxed);
+        mo.motor.dim_db.set(aj.dim_db.unwrap_or(-20.0));
+    }
     estado.poner_tempo(120.0);
     estado.poner_metrica(4, 4);
     estado.conectar_midi();
@@ -850,7 +860,9 @@ fn construir(app: &Application) {
     };
     let inspector = panel("INSPECTOR", 250, -1);
     let biblioteca = panel("BIBLIOTECA", 300, -1);
-    let inferior = panel("DISPOSITIVOS", -1, 240);
+    let inferior = panel("EDITOR", -1, 260);
+    let roll = pianoroll::Roll::nuevo(&estado);
+    inferior.append(&roll.raiz);
     inspector.set_visible(false);
     // Contenido del inspector (la pista elegida), con desplazamiento.
     let insp_caja = Caja::new(Orientation::Vertical, 4);
@@ -1371,8 +1383,20 @@ fn construir(app: &Application) {
             });
         }));
     }
-    for n in ["preferencias"] {
-        accion(n, Box::new(|| {})).set_enabled(false);
+    {
+        // Abrir el editor (panel inferior) desde un doble clic en una región MIDI.
+        let app2 = app.clone();
+        accion("abrir-editor", Box::new(move || {
+            if let Some(a) = app2.lookup_action("panel").and_downcast::<gio::SimpleAction>()
+                && a.state().and_then(|s| s.get::<bool>()) == Some(false)
+            {
+                a.activate(None);
+            }
+        }));
+    }
+    {
+        let (e, v) = (estado.clone(), ventana.clone());
+        accion("preferencias", Box::new(move || preferencias::abrir(&e, &v)));
     }
     {
         // Grabar (Ctrl+R): en las pistas armadas, desde el cursor (con la cuenta previa si está
@@ -1593,7 +1617,7 @@ fn construir(app: &Application) {
         app.set_accels_for_action(a, teclas);
     }
     app.set_accels_for_action("app.rehacer", &["<Control><Shift>z", "<Control>y"]);
-    for (a, t) in [("app.renombrar", "F2"), ("app.grabar", "<Control>r"), ("app.exportar", "<Control>e"), ("app.copiar", "<Control>c"), ("app.cortar", "<Control>x"), ("app.pegar", "<Control>v"), ("app.borrar", "Delete"), ("app.atras", "comma"), ("app.adelante", "period"), ("app.importar", "<Control><Shift>i"), ("app.nueva", "<Control>n"), ("app.guardar-como", "<Control><Shift>s"), ("app.nueva-audio", "<Control>t"), ("app.nueva-instrumento", "<Control><Shift>t"), ("app.duplicar", "<Control>d"), ("app.eliminar", "<Control>Delete")] {
+    for (a, t) in [("app.renombrar", "F2"), ("app.grabar", "<Control>r"), ("app.exportar", "<Control>e"), ("app.preferencias", "<Control>comma"), ("app.copiar", "<Control>c"), ("app.cortar", "<Control>x"), ("app.pegar", "<Control>v"), ("app.borrar", "Delete"), ("app.atras", "comma"), ("app.adelante", "period"), ("app.importar", "<Control><Shift>i"), ("app.nueva", "<Control>n"), ("app.guardar-como", "<Control><Shift>s"), ("app.nueva-audio", "<Control>t"), ("app.nueva-instrumento", "<Control><Shift>t"), ("app.duplicar", "<Control>d"), ("app.eliminar", "<Control>Delete")] {
         app.set_accels_for_action(a, &[t]);
     }
 
@@ -1631,6 +1655,7 @@ fn construir(app: &Application) {
         let cuadro = Cell::new(0u32);
         let medidores = Cell::new((false, false));
         let (inspector, insp_caja) = (inspector.clone(), insp_caja.clone());
+        let roll = roll.clone();
         let insp_previo = Cell::new((Some(usize::MAX), usize::MAX));
         let (midi_luz, luz_midi) = (midi_luz.clone(), luz_midi.clone());
         let ultimo_midi = Cell::new(std::time::Instant::now());
@@ -1742,6 +1767,19 @@ fn construir(app: &Application) {
                 {
                     a.set_state(&grabando.to_variant());
                 }
+                // Autoguardado cada N minutos (Preferencias; 0 = apagado), si hay cambios y no se graba.
+                if k % 90 == 0 {
+                    let cada = nucleo::proyecto::Ajustes::cargar().autoguardado.unwrap_or(5);
+                    if cada > 0 && e.autoguardado.get().elapsed().as_secs() >= cada as u64 * 60 {
+                        e.autoguardado.set(std::time::Instant::now());
+                        if e.cambios.get() && !e.grabando() && e.dir.borrow().is_some() {
+                            estado_txt.set_text(&match e.guardar() {
+                                Ok(_) => format!("Guardado automático ({})", glib::DateTime::now_local().ok().and_then(|d| d.format("%H:%M").ok()).unwrap_or_default()),
+                                Err(t) => format!("No se pudo guardar automáticamente: {t}"),
+                            });
+                        }
+                    }
+                }
                 if k % 15 == 0 {
                     dsp.set_text(&format!("DSP {:.0} %", m.motor.carga.get() * 100.0));
                     let sr = m.motor.sample_rate as f32;
@@ -1813,6 +1851,10 @@ fn construir(app: &Application) {
                 }
             } else {
                 insp_previo.set((Some(usize::MAX), usize::MAX));
+            }
+            if roll.raiz.is_visible() && roll.raiz.is_mapped() {
+                roll.tick();
+                roll.redibujar_si_suena();
             }
             let (cambio_pistas, cambio_master) = medidores.get();
             if cambio_pistas {

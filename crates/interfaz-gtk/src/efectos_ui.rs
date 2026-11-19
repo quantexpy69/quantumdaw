@@ -43,7 +43,43 @@ fn llenar(e: &Rc<App>, k: usize, contenido: &Caja) {
     let t = Label::new(Some(&format!("EFECTOS · {nombre}")));
     t.add_css_class("leyenda");
     t.set_halign(Align::Start);
-    contenido.append(&t);
+    t.set_hexpand(true);
+    // Copiar y pegar la cadena entera (entre pistas).
+    let cab_cadena = Caja::new(Orientation::Horizontal, 4);
+    cab_cadena.append(&t);
+    let copiar = Button::with_label("Copiar cadena");
+    copiar.add_css_class("chico");
+    copiar.set_sensitive(!fx.is_empty());
+    {
+        let (e, fx) = (e.clone(), fx.clone());
+        copiar.connect_clicked(move |_| {
+            *e.cadena_copiada.borrow_mut() = fx.iter().map(|f| nucleo::cancion::CopiaFx::de(f)).collect();
+        });
+    }
+    let pegar = Button::with_label("Pegar");
+    pegar.add_css_class("chico");
+    pegar.set_sensitive(!e.cadena_copiada.borrow().is_empty());
+    pegar.set_tooltip_text(Some("Agrega al final una copia de la cadena copiada"));
+    {
+        let (e, c) = (e.clone(), contenido.clone());
+        pegar.connect_clicked(move |_| {
+            let sr = e.motor.as_ref().map_or(48_000, |m| m.motor.sample_rate);
+            let nuevos: Vec<Arc<engine::Fx>> = e.cadena_copiada.borrow().iter().filter_map(|x| x.crear(sr)).collect();
+            if nuevos.is_empty() {
+                return;
+            }
+            e.paso(false);
+            if let Some(p) = e.pistas.borrow_mut().get_mut(k) {
+                p.fx.extend(nuevos);
+            }
+            e.reconstruir();
+            avisar_cambio(&e);
+            llenar(&e, k, &c);
+        });
+    }
+    cab_cadena.append(&copiar);
+    cab_cadena.append(&pegar);
+    contenido.append(&cab_cadena);
     if fx.is_empty() {
         let l = Label::new(Some("Sin efectos todavía."));
         l.add_css_class("info");
@@ -70,6 +106,26 @@ fn llenar(e: &Rc<App>, k: usize, contenido: &Caja) {
         n.add_css_class("nombre");
         n.set_hexpand(true);
         n.set_halign(Align::Start);
+        // Subir y bajar en la cadena (el orden cambia el sonido).
+        for (texto, delta) in [("↑", -1i32), ("↓", 1)] {
+            let b = Button::with_label(texto);
+            b.add_css_class("chico");
+            let destino = i as i32 + delta;
+            b.set_sensitive(destino >= 0 && (destino as usize) < fx.len());
+            let (e, c) = (e.clone(), contenido.clone());
+            b.connect_clicked(move |_| {
+                e.paso(false);
+                if let Some(p) = e.pistas.borrow_mut().get_mut(k)
+                    && (destino as usize) < p.fx.len()
+                {
+                    p.fx.swap(i, destino as usize);
+                }
+                e.reconstruir();
+                avisar_cambio(&e);
+                llenar(&e, k, &c);
+            });
+            cab.append(&b);
+        }
         let quitar = Button::with_label("Quitar");
         quitar.add_css_class("chico");
         {
@@ -108,6 +164,22 @@ fn llenar(e: &Rc<App>, k: usize, contenido: &Caja) {
         }
         cab.append(&quitar);
         tarjeta.append(&cab);
+        // Presets del efecto (el primero vuelve todo a su valor por defecto).
+        let nombres = nucleo::presets::nombres(f);
+        if !nombres.is_empty() {
+            let refs: Vec<&str> = std::iter::once("Presets…").chain(nombres.iter().map(String::as_str)).collect();
+            let lista = gtk::DropDown::from_strings(&refs);
+            lista.add_css_class("chico");
+            let (f, e, c) = (f.clone(), e.clone(), contenido.clone());
+            lista.connect_selected_notify(move |d| {
+                let Some(i) = (d.selected() as usize).checked_sub(1) else { return };
+                nucleo::presets::aplicar(&f, i);
+                e.cambios.set(true);
+                let (e, c) = (e.clone(), c.clone());
+                gtk::glib::idle_add_local_once(move || llenar(&e, k, &c));
+            });
+            tarjeta.append(&lista);
+        }
         // Parámetros: un deslizador por cada uno, con su valor escrito al lado.
         for (j, (pn, min, max, defecto)) in f.defs().iter().copied().enumerate() {
             let Some(atomo) = f.params.get(j) else { continue };

@@ -136,6 +136,39 @@ impl Arreglo {
         let w = Rc::downgrade(a);
         doble.connect_pressed(move |_, n, x, y| {
             let Some(a) = w.upgrade() else { return };
+            // Doble clic en una región MIDI: elegirla y abrir el piano roll.
+            if n == 2 && x > CABECERA
+                && let Some((k, j, _)) = a.region_en(x, y)
+                && a.e.pistas.borrow().get(k).and_then(|p| p.clips.get(j)).is_some_and(|c| c.notes().is_some())
+            {
+                a.e.region.set(Some((k, j)));
+                a.area.queue_draw();
+                let _ = a.area.activate_action("app.abrir-editor", None);
+                return;
+            }
+            // Doble clic en un lugar vacío de una pista de instrumento: región MIDI nueva de un compás.
+            if n == 2 && x > CABECERA && y > REGLA
+                && let Some((k, _, _)) = a.pista_en(y)
+                && a.e.pistas.borrow().get(k).is_some_and(|p| p.tipo == nucleo::pista::TipoPista::Instrumento)
+            {
+                let (nm, d) = a.e.metrica.get();
+                let compas = 60.0 / a.e.bpm.get() as f64 * 4.0 / d as f64 * nm as f64 * a.sr();
+                let inicio = ((a.tiempo_en(x) * a.sr() / compas).floor() * compas) as u64;
+                a.e.paso(false);
+                let j = {
+                    let mut pistas = a.e.pistas.borrow_mut();
+                    let p = &mut pistas[k];
+                    p.clips.push(engine::Clip::new(engine::Source::Midi(std::sync::Arc::new(vec![])), inicio, compas as u64));
+                    p.clips.sort_by_key(|c| c.start);
+                    p.clips.iter().position(|c| c.start == inicio && c.notes().is_some_and(|n| n.is_empty())).unwrap_or(0)
+                };
+                a.e.region.set(Some((k, j)));
+                a.e.cambios.set(true);
+                a.e.reconstruir();
+                a.area.queue_draw();
+                let _ = a.area.activate_action("app.abrir-editor", None);
+                return;
+            }
             if n == 2 && x < CABECERA && y > REGLA
                 && let Some((_, y0, _)) = a.pista_en(y)
                 && y < y0 + 34.0

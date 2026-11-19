@@ -441,3 +441,11 @@ Se marca ✅ cuando la versión GTK lo hace igual o mejor.
 - **Ir al final (Fin)** y **cerrar preguntando si guardar**.
 
 **Falta:** autoguardado, presets y copiar/pegar cadenas, editores propios (EQ, compresor, Opto…), piano roll, Master, Sync, separador, preferencias.
+
+### Avance: autoguardado, presets, cadenas, preferencias y piano roll
+- **Autoguardado** cada N minutos (Preferencias; 5 por defecto, 0 apagado), si hay cambios y no se graba.
+- **Panel de efectos:** presets de cada efecto, subir y bajar en la cadena, copiar la cadena y pegarla en otra pista.
+- **Preferencias (Ctrl+,):** autoguardado, carpeta de proyectos, carpetas de plugins y volver a buscar, Dim Solo con su nivel, varios núcleos.
+- **Piano roll** (panel inferior, `pianoroll.rs`): doble clic en una región MIDI lo abre; doble clic en un lugar vacío de una pista de instrumento crea una región de un compás. Clic: nota nueva en la rejilla de semicorcheas; arrastrar: mover (tiempo y tono) o alargar desde el borde (Mayús: sin imán); doble clic o clic derecho: borrar; rueda sobre la nota: velocidad; teclado que suena; Ctrl+rueda zoom; cursor de reproducción. Todo se deshace.
+
+**Falta:** selección múltiple en el piano roll, partitura, editores propios (EQ, compresor, Opto, Voz Limpia), Master, Sync, separador, afinación y espectro.
