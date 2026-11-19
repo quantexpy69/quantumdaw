@@ -18,6 +18,9 @@ enum Modo {
     Mover,
     Inicio,
     Fin,
+    /// Fundidos: desde las esquinas de arriba (la barra del título).
+    FundidoEntrada,
+    FundidoSalida,
 }
 
 /// Arrastre en curso: la región (pista e índice), qué se hace y cómo estaba al empezar.
@@ -181,6 +184,7 @@ impl Arreglo {
         mov2.connect_motion(move |_, x, y| {
             let Some(a) = w.upgrade() else { return };
             let nombre = match (a.e.herramienta.get(), a.region_en(x, y)) {
+                (0, Some((_, _, Modo::FundidoEntrada | Modo::FundidoSalida))) => "e-resize",
                 (0, Some((_, _, m))) if m != Modo::Mover => "col-resize",
                 (0, Some(_)) => "grab",
                 (1, Some(_)) => "crosshair",
@@ -231,12 +235,27 @@ impl Arreglo {
         let p = pistas.get(k)?;
         let (sr, zoom, offx) = (self.sr(), self.zoom.get(), self.hadj.value());
         let x_de = |f: u64| CABECERA + f as f64 / sr * zoom - offx;
+        let ry = REGLA + k as f64 * ALTO - self.offy.get() + 4.0;
         // La de más arriba (la última dibujada) gana.
         p.clips.iter().enumerate().rev().find_map(|(j, c)| {
             let (x0, x1) = (x_de(c.start), x_de(c.start + c.len));
             (x >= x0 && x <= x1).then(|| {
                 let borde = BORDE.min((x1 - x0) / 3.0);
-                (k, j, if x - x0 <= borde { Modo::Inicio } else if x1 - x <= borde { Modo::Fin } else { Modo::Mover })
+                // En la barra del título, cerca del final de cada fundido: se arrastra el fundido.
+                let (fi, fo) = (x0 + c.fade_in as f64 / sr * zoom, x1 - c.fade_out as f64 / sr * zoom);
+                let arriba = y - ry <= 15.0;
+                let modo = if arriba && (x - fi).abs() <= 8.0 && x - x0 < (x1 - x0) / 2.0 {
+                    Modo::FundidoEntrada
+                } else if arriba && (x - fo).abs() <= 8.0 && x - x0 >= (x1 - x0) / 2.0 {
+                    Modo::FundidoSalida
+                } else if x - x0 <= borde {
+                    Modo::Inicio
+                } else if x1 - x <= borde {
+                    Modo::Fin
+                } else {
+                    Modo::Mover
+                };
+                (k, j, modo)
             })
         })
     }
@@ -359,6 +378,18 @@ impl Arreglo {
                     c.len = (o.len as i64 - d) as u64;
                 }
             }
+            Modo::FundidoEntrada => {
+                let f = (o.fade_in as f64 + dx / zoom * sr).max(0.0) as u64;
+                if let Some(c) = pistas[a.pista].clips.get_mut(a.region) {
+                    c.fade_in = f.min(c.len.saturating_sub(c.fade_out));
+                }
+            }
+            Modo::FundidoSalida => {
+                let f = (o.fade_out as f64 - dx / zoom * sr).max(0.0) as u64;
+                if let Some(c) = pistas[a.pista].clips.get_mut(a.region) {
+                    c.fade_out = f.min(c.len.saturating_sub(c.fade_in));
+                }
+            }
             Modo::Fin => {
                 let fin = (self.ajustar((o.start + o.len) as f64 / sr + dx / zoom) * sr).round() as i64;
                 let tope = o.buf().map_or(u64::MAX / 4, |b| (b.frames.len() as u64).saturating_sub(o.offset));
@@ -370,6 +401,46 @@ impl Arreglo {
         drop(pistas);
         self.e.cambios.set(true);
         self.area.queue_draw();
+    }
+
+    /// La pista y el tiempo (s) bajo un punto del arreglo (para soltar archivos).
+    pub fn lugar_en(&self, x: f64, y: f64) -> (Option<usize>, f64) {
+        let k = ((y - REGLA + self.offy.get()) / ALTO).floor();
+        let pista = (y >= REGLA && k >= 0.0 && (k as usize) < self.e.pistas.borrow().len()).then_some(k as usize);
+        (pista, self.ajustar(self.tiempo_en(x.max(CABECERA))))
+    }
+
+    /// Copia la región elegida (y la borra si `cortar`).
+    pub fn copiar_region(&self, cortar: bool) -> bool {
+        let Some((k, j)) = self.e.region.get() else { return false };
+        let Some(c) = self.e.pistas.borrow().get(k).and_then(|p| p.clips.get(j)).cloned() else { return false };
+        *self.e.portapapeles.borrow_mut() = Some(c);
+        if cortar {
+            self.borrar_region();
+        }
+        true
+    }
+
+    /// Pega la región copiada en la pista elegida, en el cursor (ajustado a la rejilla).
+    pub fn pegar_region(&self) -> Result<(), &'static str> {
+        let Some(c) = self.e.portapapeles.borrow().clone() else { return Err("No hay ninguna región copiada") };
+        let Some(k) = self.e.elegida.get() else { return Err("Elige una pista") };
+        let midi = c.notes().is_some();
+        let tipo = self.e.pistas.borrow().get(k).map(|p| p.tipo);
+        if tipo.is_none() || (midi != (tipo == Some(nucleo::pista::TipoPista::Instrumento))) {
+            return Err("Esa región no va en esta pista (audio en pistas de audio, MIDI en las de instrumento)");
+        }
+        let sr = self.sr();
+        let pos = self.e.motor.as_ref().map_or(0.0, |m| m.motor.pos.load(Relaxed) as f64 / sr);
+        self.e.paso(false);
+        let mut pistas = self.e.pistas.borrow_mut();
+        pistas[k].clips.push(engine::Clip { start: (self.ajustar(pos) * sr) as u64, ..c });
+        let j = pistas[k].clips.len() - 1;
+        drop(pistas);
+        self.e.region.set(Some((k, j)));
+        self.e.reconstruir();
+        self.actualizar_rango();
+        Ok(())
     }
 
     /// Borra la región elegida (Supr).
@@ -529,6 +600,43 @@ impl Arreglo {
                         cr.rectangle(nx, ny, (n.len as f64 / sr * zoom).max(2.0), 2.5);
                     }
                     let _ = cr.fill();
+                }
+                // Fundidos: la parte que se apaga, sombreada, con la línea y su tirador.
+                let (fi, fo) = (c.fade_in as f64 / sr * zoom, c.fade_out as f64 / sr * zoom);
+                let (arriba, abajo) = (ry + 15.0, ry + rh);
+                cr.set_source_rgba(0.0, 0.0, 0.0, 0.38);
+                if fi > 0.5 {
+                    cr.move_to(x0, arriba);
+                    cr.line_to(x0 + fi, arriba);
+                    cr.line_to(x0, abajo);
+                    cr.close_path();
+                    let _ = cr.fill();
+                }
+                if fo > 0.5 {
+                    cr.move_to(x1, arriba);
+                    cr.line_to(x1 - fo, arriba);
+                    cr.line_to(x1, abajo);
+                    cr.close_path();
+                    let _ = cr.fill();
+                }
+                cr.set_source_rgba(1.0, 1.0, 1.0, 0.75 * alfa);
+                cr.set_line_width(1.0);
+                if fi > 0.5 {
+                    cr.move_to(x0, abajo);
+                    cr.line_to(x0 + fi, arriba);
+                    let _ = cr.stroke();
+                }
+                if fo > 0.5 {
+                    cr.move_to(x1, abajo);
+                    cr.line_to(x1 - fo, arriba);
+                    let _ = cr.stroke();
+                }
+                if elegida_r {
+                    for hx in [x0 + fi, x1 - fo] {
+                        cr.arc(hx, arriba, 3.5, 0.0, 2.0 * PI);
+                        cr.set_source_rgb(1.0, 1.0, 1.0);
+                        let _ = cr.fill();
+                    }
                 }
                 let _ = cr.restore();
             }

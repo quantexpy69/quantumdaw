@@ -380,7 +380,11 @@ Se marca ✅ cuando la versión GTK lo hace igual o mejor.
 - **Guardado de regiones:** `nucleo::cancion::regiones_de` guarda las regiones editadas de todas las pistas (audio, MIDI con notas, fundidos, ganancia y línea de ganancia; la línea de ganancia ahora también se lee al abrir).
 - **Estilo unificado:** barras y paneles como franjas continuas con separadores finos, y cabeceras como filas.
 
-**Falta:** fundidos, automatización, soltar archivos, alto de pista ajustable, copiar y pegar regiones.
+- **Fundidos:** se arrastran desde las esquinas de arriba de cada región y se ven sombreados, con su línea y tiradores.
+- **Regiones:** cortar, copiar y pegar (Ctrl+X, Ctrl+C, Ctrl+V); se pegan en la pista elegida, en el cursor.
+- **Soltar archivos desde el escritorio:** sobre una pista de audio van a esa pista desde el lugar donde se sueltan; en un lugar vacío, una pista nueva por archivo.
+
+**Falta:** automatización, alto de pista ajustable.
 
 ### Distribución como Studio Pro (hecha)
 

@@ -204,7 +204,8 @@ struct Foto {
 }
 
 /// Audio importado: (nombre, ruta dentro de la canción, lo decodificado).
-type Importacion = std::sync::mpsc::Receiver<Vec<(String, String, Result<Vec<[f32; 2]>, String>)>>;
+/// Más la pista de destino (si se soltó sobre una de audio) y desde qué segundo van.
+type Importacion = std::sync::mpsc::Receiver<(Option<usize>, f64, Vec<(String, String, Result<Vec<[f32; 2]>, String>)>)>;
 
 type Carga = std::sync::mpsc::Receiver<(PathBuf, Result<nucleo::cancion::Abierta, String>)>;
 
@@ -235,6 +236,8 @@ struct App {
     iman: Cell<bool>,
     rejilla: Cell<u32>,
     region: Cell<Option<(usize, usize)>>,
+    /// Región copiada (Ctrl+C / Ctrl+X) para pegar.
+    portapapeles: RefCell<Option<engine::Clip>>,
     /// Cuenta previa: encendida y cuántos compases.
     cuenta: Cell<bool>,
     cuenta_compases: Cell<u32>,
@@ -313,7 +316,7 @@ impl App {
     }
     /// Copia los archivos a la carpeta de audio de la canción y los decodifica en otro hilo (cada uno
     /// será una pista nueva). Devuelve cuántos se copiaron.
-    fn importar(&self, archivos: Vec<PathBuf>) -> Result<usize, String> {
+    fn importar(&self, archivos: Vec<PathBuf>, destino: Option<usize>, inicio: f64) -> Result<usize, String> {
         let Some(dir) = self.dir.borrow().clone() else { return Err("Abre o crea una canción antes de importar".into()) };
         let Some(m) = &self.motor else { return Err("Sin audio".into()) };
         let carpeta = dir.join(project::AUDIO_DIR);
@@ -338,7 +341,7 @@ impl App {
         std::thread::spawn(move || {
             let rutas: Vec<PathBuf> = copias.iter().map(|c| c.2.clone()).collect();
             let decodificados = nucleo::importar::decodificar(&rutas, sr);
-            let _ = tx.send(copias.into_iter().zip(decodificados).map(|((nombre, rel, _), (_, r))| (nombre, rel, r)).collect());
+            let _ = tx.send((destino, inicio, copias.into_iter().zip(decodificados).map(|((nombre, rel, _), (_, r))| (nombre, rel, r)).collect()));
         });
         *self.importando.borrow_mut() = Some(rx);
         Ok(n)
@@ -652,7 +655,7 @@ fn construir(app: &Application) {
         Ok((motor, flujos)) => (Some(Motor { motor, _flujos: Box::new(flujos) }), String::new()),
         Err(e) => (None, format!(" · sin audio: {e:#}")),
     };
-    let estado = Rc::new(App { motor, bpm: Cell::new(120.0), metrica: Cell::new((4, 4)), cargando: RefCell::new(None), dir: RefCell::new(None), cambios: Cell::new(false), metronomo: Cell::new(false), looping: Cell::new(false), atras: RefCell::new(vec![]), adelante: RefCell::new(vec![]), ultimo_paso: Cell::new(None), pistas: RefCell::new(vec![]), elegida: Cell::new(None), importando: RefCell::new(None), seguir: Cell::new(true), herramienta: Cell::new(0), iman: Cell::new(true), rejilla: Cell::new(4), region: Cell::new(None), cuenta: Cell::new(false), cuenta_compases: Cell::new(1), al_cambiar: RefCell::new(None) });
+    let estado = Rc::new(App { motor, bpm: Cell::new(120.0), metrica: Cell::new((4, 4)), cargando: RefCell::new(None), dir: RefCell::new(None), cambios: Cell::new(false), metronomo: Cell::new(false), looping: Cell::new(false), atras: RefCell::new(vec![]), adelante: RefCell::new(vec![]), ultimo_paso: Cell::new(None), pistas: RefCell::new(vec![]), elegida: Cell::new(None), importando: RefCell::new(None), seguir: Cell::new(true), herramienta: Cell::new(0), iman: Cell::new(true), rejilla: Cell::new(4), region: Cell::new(None), portapapeles: RefCell::new(None), cuenta: Cell::new(false), cuenta_compases: Cell::new(1), al_cambiar: RefCell::new(None) });
     estado.poner_tempo(120.0);
     estado.poner_metrica(4, 4);
     // QUANTUM_ABRIR=carpeta: abre esa canción al arrancar (pruebas y capturas).
@@ -765,6 +768,20 @@ fn construir(app: &Application) {
     {
         let a = arr.clone();
         *estado.al_cambiar.borrow_mut() = Some(Rc::new(move || a.redibujar()));
+    }
+    // Soltar archivos de audio desde el escritorio: sobre una pista de audio van a esa pista, en el
+    // lugar donde se sueltan; en un lugar vacío, una pista nueva por archivo.
+    {
+        let soltar = gtk::DropTarget::new(gdk::FileList::static_type(), gdk::DragAction::COPY);
+        let (a, e) = (arr.clone(), estado.clone());
+        soltar.connect_drop(move |_, valor, x, y| {
+            let Ok(lista) = valor.get::<gdk::FileList>() else { return false };
+            let archivos: Vec<PathBuf> = lista.files().iter().filter_map(|f| f.path()).collect();
+            let (pista, tiempo) = a.lugar_en(x, y);
+            let audio = pista.filter(|&k| e.pistas.borrow().get(k).is_some_and(|p| p.tipo == nucleo::pista::TipoPista::Audio));
+            e.importar(archivos, audio, tiempo).is_ok()
+        });
+        arr.raiz.add_controller(soltar);
     }
     let marco = Caja::new(Orientation::Vertical, 0);
     marco.add_css_class("panel");
@@ -1014,6 +1031,23 @@ fn construir(app: &Application) {
             }
         }));
     }
+    for (nombre, cortar) in [("copiar", false), ("cortar", true)] {
+        let (a, avisar) = (arr.clone(), avisar.clone());
+        accion(nombre, Box::new(move || {
+            if a.copiar_region(cortar) {
+                avisar(if cortar { "Región cortada: Ctrl+V la pega en el cursor" } else { "Región copiada: Ctrl+V la pega en el cursor" });
+            } else {
+                avisar("Elige una región primero");
+            }
+        }));
+    }
+    {
+        let (a, avisar) = (arr.clone(), avisar.clone());
+        accion("pegar", Box::new(move || avisar(match a.pegar_region() {
+            Ok(()) => "Región pegada",
+            Err(t) => t,
+        })));
+    }
     // Pistas: nueva de audio o instrumento, renombrar, duplicar y eliminar la elegida.
     for (nombre, tipo) in [("nueva-audio", nucleo::pista::TipoPista::Audio), ("nueva-instrumento", nucleo::pista::TipoPista::Instrumento)] {
         let (e, l, avisar) = (estado.clone(), lista.clone(), avisar.clone());
@@ -1137,14 +1171,14 @@ fn construir(app: &Application) {
                 if archivos.is_empty() {
                     return;
                 }
-                avisar(&match e2.importar(archivos) {
+                avisar(&match e2.importar(archivos, None, 0.0) {
                     Ok(n) => format!("Importando {n} archivo(s)…"),
                     Err(t) => t,
                 });
             });
         }));
     }
-    for n in [ "exportar", "preferencias", "cortar", "copiar", "pegar", "nueva-bus", "final", "grabar"] {
+    for n in [ "exportar", "preferencias", "nueva-bus", "final", "grabar"] {
         accion(n, Box::new(|| {})).set_enabled(false);
     }
     {
@@ -1329,7 +1363,7 @@ fn construir(app: &Application) {
         app.set_accels_for_action(a, teclas);
     }
     app.set_accels_for_action("app.rehacer", &["<Control><Shift>z", "<Control>y"]);
-    for (a, t) in [("app.renombrar", "F2"), ("app.borrar", "Delete"), ("app.atras", "comma"), ("app.adelante", "period"), ("app.importar", "<Control><Shift>i"), ("app.nueva", "<Control>n"), ("app.guardar-como", "<Control><Shift>s"), ("app.nueva-audio", "<Control>t"), ("app.nueva-instrumento", "<Control><Shift>t"), ("app.duplicar", "<Control>d"), ("app.eliminar", "<Control>Delete")] {
+    for (a, t) in [("app.renombrar", "F2"), ("app.copiar", "<Control>c"), ("app.cortar", "<Control>x"), ("app.pegar", "<Control>v"), ("app.borrar", "Delete"), ("app.atras", "comma"), ("app.adelante", "period"), ("app.importar", "<Control><Shift>i"), ("app.nueva", "<Control>n"), ("app.guardar-como", "<Control><Shift>s"), ("app.nueva-audio", "<Control>t"), ("app.nueva-instrumento", "<Control><Shift>t"), ("app.duplicar", "<Control>d"), ("app.eliminar", "<Control>Delete")] {
         app.set_accels_for_action(a, &[t]);
     }
 
@@ -1377,7 +1411,12 @@ fn construir(app: &Application) {
                         *e.dir.borrow_mut() = Some(dir.clone());
                         // QUANTUM_IMPORTAR=archivo: lo importa al abrir (pruebas).
                         if let Some(a) = std::env::var_os("QUANTUM_IMPORTAR") {
-                            let _ = e.importar(vec![PathBuf::from(a)]);
+                            // QUANTUM_IMPORTAR_EN=pista:segundo (desde 0), como al soltar sobre esa pista.
+                            let (destino, inicio) = std::env::var("QUANTUM_IMPORTAR_EN").ok().and_then(|v| {
+                                let (k, t) = v.split_once(':')?;
+                                Some((k.parse().ok(), t.parse().unwrap_or(0.0)))
+                            }).unwrap_or((None, 0.0));
+                            let _ = e.importar(vec![PathBuf::from(a)], destino, inicio);
                         }
                         // Los botones de loop y metrónomo, como quedó la canción.
                         for (n, v) in [("loop", e.looping.get()), ("metronomo", e.metronomo.get())] {
@@ -1437,18 +1476,30 @@ fn construir(app: &Application) {
             }
             // Audio importado: una pista nueva por archivo.
             let importado = e.importando.borrow().as_ref().and_then(|rx| rx.try_recv().ok());
-            if let Some(lista_imp) = importado {
+            if let Some((destino, inicio, lista_imp)) = importado {
                 *e.importando.borrow_mut() = None;
                 e.paso(false);
                 let (mut hechas, mut errores) = (0, Vec::new());
+                let sr = e.motor.as_ref().map_or(48_000.0, |m| m.motor.sample_rate as f64);
+                // Sobre una pista de audio: uno detrás del otro en esa pista; si no, una pista nueva
+                // por archivo. Todos desde el segundo donde se soltaron.
+                let mut cursor = (inicio * sr) as u64;
                 for (nombre, rel, r) in lista_imp {
                     match r {
                         Ok(frames) if !frames.is_empty() => {
-                            let n = e.pistas.borrow().len();
+                            let largo = frames.len() as u64;
                             let clip = engine::Clip::audio(engine::AudioBuf::new(rel, frames), 0);
-                            let p = nucleo::pista::Pista::nueva(nombre, nucleo::pista::COLORES[n % nucleo::pista::COLORES.len()], nucleo::pista::TipoPista::Audio, vec![clip]);
-                            e.pistas.borrow_mut().push(p);
-                            e.elegida.set(Some(n));
+                            let mut clip = clip;
+                            clip.start = if destino.is_some() { cursor } else { (inicio * sr) as u64 };
+                            if let Some(k) = destino.filter(|&k| e.pistas.borrow().get(k).is_some_and(|p| p.tipo == nucleo::pista::TipoPista::Audio)) {
+                                e.pistas.borrow_mut()[k].clips.push(clip);
+                                cursor += largo;
+                            } else {
+                                let n = e.pistas.borrow().len();
+                                let p = nucleo::pista::Pista::nueva(nombre, nucleo::pista::COLORES[n % nucleo::pista::COLORES.len()], nucleo::pista::TipoPista::Audio, vec![clip]);
+                                e.pistas.borrow_mut().push(p);
+                                e.elegida.set(Some(n));
+                            }
                             hechas += 1;
                         }
                         Ok(_) => errores.push(format!("{nombre}: está vacío")),
@@ -1457,7 +1508,7 @@ fn construir(app: &Application) {
                 }
                 e.reconstruir();
                 mostrar_pistas(&lista, &e);
-                estado_txt.set_text(&if errores.is_empty() { format!("{hechas} pista(s) importada(s) · Ctrl+S para guardar") } else { format!("{hechas} importada(s) · {}", errores.join(" · ")) });
+                estado_txt.set_text(&if errores.is_empty() { format!("{hechas} archivo(s) importado(s) · Ctrl+S para guardar") } else { format!("{hechas} importada(s) · {}", errores.join(" · ")) });
             }
             // Título de la ventana: la canción y un punto si hay cambios sin guardar.
             let titulo = titulo_previo.borrow();
