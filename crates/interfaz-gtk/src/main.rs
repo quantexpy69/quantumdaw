@@ -28,15 +28,17 @@ window.quantum {
 popovermenubar { background: transparent; padding: 0 6px; border-bottom: 1px solid rgba(255,255,255,0.05); }
 popovermenubar > item { padding: 4px 10px; border-radius: 6px; color: #c9ced8; }
 popovermenubar > item:selected { background: rgba(255,255,255,0.08); color: white; }
-.barra { padding: 8px 12px; border-bottom: 1px solid rgba(255,255,255,0.07); }
+.barra { padding: 0 6px; min-height: 48px; background: rgba(255,255,255,0.025); border-bottom: 1px solid rgba(255,255,255,0.08); }
 .logo { font-size: 15px; font-weight: 800; letter-spacing: 1.5px; }
 .version { font-size: 9px; color: #6b7280; }
+/* Grupos de una franja continua: sin cajas propias, separados por una línea fina. */
 .capsula {
     min-height: 36px;
-    background: rgba(255,255,255,0.035);
-    border: 1px solid rgba(255,255,255,0.10);
-    border-radius: 10px;
-    padding: 0 3px;
+    background: transparent;
+    border: none;
+    border-right: 1px solid rgba(255,255,255,0.08);
+    border-radius: 0;
+    padding: 0 8px;
 }
 .capsula > button, .capsula > menubutton > button {
     min-height: 28px;
@@ -60,19 +62,22 @@ popovermenubar > item:selected { background: rgba(255,255,255,0.08); color: whit
 .rejilla { font-size: 10px; font-weight: 700; }
 .visor {
     min-height: 36px;
-    background: rgba(255,255,255,0.035);
-    border: 1px solid rgba(255,255,255,0.07);
-    border-radius: 10px;
+    background: transparent;
+    border: none;
+    border-right: 1px solid rgba(255,255,255,0.08);
+    border-radius: 0;
     padding: 0 12px;
 }
 .valor { font-size: 15px; font-weight: 800; font-feature-settings: "tnum"; }
 .valor.sonando { color: #4cc38a; }
 .leyenda { font-size: 8px; font-weight: 700; letter-spacing: 1px; color: #6b7280; }
+/* Paneles pegados entre sí, separados por líneas finas (sin márgenes ni bordes redondeados). */
 .panel {
     background: rgba(0,0,0,0.22);
-    border: 1px solid rgba(255,255,255,0.07);
-    border-radius: 12px;
-    margin: 8px;
+    border: none;
+    border-right: 1px solid rgba(255,255,255,0.08);
+    border-radius: 0;
+    margin: 0;
 }
 .panel .titulo { font-size: 10px; font-weight: 800; letter-spacing: 1px; color: #8b93a3; margin: 10px 12px; }
 .centro .grande { font-size: 18px; font-weight: 800; }
@@ -87,8 +92,8 @@ button.ms { min-width: 24px; min-height: 22px; padding: 0; border-radius: 6px; f
 button.ms.mute:checked { background: #d9a43a; color: #1a1205; }
 button.ms.solo:checked { background: #3b6fe0; color: white; }
 .cursor-reproduccion { background: white; }
-.arreglo { border-radius: 12px; }
-.transporte-barra { padding: 7px 12px; border-top: 1px solid rgba(255,255,255,0.07); background: rgba(0,0,0,0.28); }
+.arreglo { border-radius: 0; }
+.transporte-barra { padding: 0 6px; min-height: 50px; border-top: 1px solid rgba(255,255,255,0.08); background: rgba(255,255,255,0.025); }
 .dato-valor { font-size: 12px; font-weight: 800; font-feature-settings: "tnum"; }
 .estado { padding: 4px 12px; color: #8b93a3; font-size: 10px; border-top: 1px solid rgba(255,255,255,0.07); }
 "#;
@@ -224,6 +229,12 @@ struct App {
     importando: RefCell<Option<Importacion>>,
     /// Seguir la reproducción y qué hacer cuando cambian las pistas (redibujar el arreglo).
     seguir: Cell<bool>,
+    /// Herramienta (0 puntero, 1 cuchilla, 2 goma, 3 silenciar, 4 lápiz), imán, paso de la rejilla
+    /// (1 compás, 2 = 1/2, 4 = 1/4…) y la región elegida (pista, índice).
+    herramienta: Cell<u8>,
+    iman: Cell<bool>,
+    rejilla: Cell<u32>,
+    region: Cell<Option<(usize, usize)>>,
     /// Cuenta previa: encendida y cuántos compases.
     cuenta: Cell<bool>,
     cuenta_compases: Cell<u32>,
@@ -294,6 +305,7 @@ impl App {
         self.poner_metrica(f.metrica.0, f.metrica.1);
         *self.pistas.borrow_mut() = f.pistas;
         self.elegida.set(f.elegida);
+        self.region.set(None);
         self.reconstruir();
         self.cambios.set(true);
         self.ultimo_paso.set(None);
@@ -640,7 +652,7 @@ fn construir(app: &Application) {
         Ok((motor, flujos)) => (Some(Motor { motor, _flujos: Box::new(flujos) }), String::new()),
         Err(e) => (None, format!(" · sin audio: {e:#}")),
     };
-    let estado = Rc::new(App { motor, bpm: Cell::new(120.0), metrica: Cell::new((4, 4)), cargando: RefCell::new(None), dir: RefCell::new(None), cambios: Cell::new(false), metronomo: Cell::new(false), looping: Cell::new(false), atras: RefCell::new(vec![]), adelante: RefCell::new(vec![]), ultimo_paso: Cell::new(None), pistas: RefCell::new(vec![]), elegida: Cell::new(None), importando: RefCell::new(None), seguir: Cell::new(true), cuenta: Cell::new(false), cuenta_compases: Cell::new(1), al_cambiar: RefCell::new(None) });
+    let estado = Rc::new(App { motor, bpm: Cell::new(120.0), metrica: Cell::new((4, 4)), cargando: RefCell::new(None), dir: RefCell::new(None), cambios: Cell::new(false), metronomo: Cell::new(false), looping: Cell::new(false), atras: RefCell::new(vec![]), adelante: RefCell::new(vec![]), ultimo_paso: Cell::new(None), pistas: RefCell::new(vec![]), elegida: Cell::new(None), importando: RefCell::new(None), seguir: Cell::new(true), herramienta: Cell::new(0), iman: Cell::new(true), rejilla: Cell::new(4), region: Cell::new(None), cuenta: Cell::new(false), cuenta_compases: Cell::new(1), al_cambiar: RefCell::new(None) });
     estado.poner_tempo(120.0);
     estado.poner_metrica(4, 4);
     // QUANTUM_ABRIR=carpeta: abre esa canción al arrancar (pruebas y capturas).
@@ -649,11 +661,12 @@ fn construir(app: &Application) {
     }
 
     // ── Barra superior ──
-    let barra = Caja::new(Orientation::Horizontal, 8);
+    let barra = Caja::new(Orientation::Horizontal, 0);
     barra.add_css_class("barra");
     barra.set_vexpand(false);
     let logo = Caja::new(Orientation::Vertical, 0);
     logo.set_valign(Align::Center);
+    logo.add_css_class("capsula");
     let nombre = Label::new(Some("QUANTUM"));
     nombre.add_css_class("logo");
     let version = Label::new(Some(&format!("v{} · GTK", env!("CARGO_PKG_VERSION"))));
@@ -774,7 +787,7 @@ fn construir(app: &Application) {
 
     // ── Barra de transporte (abajo): rendimiento, kHz y latencia, tiempo de grabación; tiempo,
     // compás y transporte; metrónomo, tempo, métrica y vúmetro ──
-    let abajo = Caja::new(Orientation::Horizontal, 5);
+    let abajo = Caja::new(Orientation::Horizontal, 0);
     abajo.add_css_class("transporte-barra");
     let dato = |titulo: &str| {
         let c = capsula();
@@ -993,6 +1006,14 @@ fn construir(app: &Application) {
             avisar(if !hecho { "No hay nada para deshacer" } else if adelante { "Rehecho" } else { "Deshecho" });
         }));
     }
+    {
+        let (a, avisar) = (arr.clone(), avisar.clone());
+        accion("borrar", Box::new(move || {
+            if a.borrar_region() {
+                avisar("Región borrada");
+            }
+        }));
+    }
     // Pistas: nueva de audio o instrumento, renombrar, duplicar y eliminar la elegida.
     for (nombre, tipo) in [("nueva-audio", nucleo::pista::TipoPista::Audio), ("nueva-instrumento", nucleo::pista::TipoPista::Instrumento)] {
         let (e, l, avisar) = (estado.clone(), lista.clone(), avisar.clone());
@@ -1123,7 +1144,7 @@ fn construir(app: &Application) {
             });
         }));
     }
-    for n in [ "exportar", "preferencias", "cortar", "copiar", "pegar", "borrar", "nueva-bus", "final", "grabar"] {
+    for n in [ "exportar", "preferencias", "cortar", "copiar", "pegar", "nueva-bus", "final", "grabar"] {
         accion(n, Box::new(|| {})).set_enabled(false);
     }
     {
@@ -1214,14 +1235,25 @@ fn construir(app: &Application) {
             avisar(if v { "Metrónomo encendido" } else { "Metrónomo apagado" });
         }));
     }
-    interruptor_accion("iman", true, Box::new(|_| {}));
     {
-        let r = rejilla.clone();
-        eleccion("rejilla", "4", Box::new(move |v| r.set_label(&format!("1/{v}"))));
+        let e = estado.clone();
+        interruptor_accion("iman", true, Box::new(move |v| e.iman.set(v)));
     }
     {
-        let avisar = avisar.clone();
-        eleccion("herramienta", "0", Box::new(move |v| avisar(["Puntero", "Cuchilla", "Goma", "Silenciar regiones", "Lápiz"][v.parse::<usize>().unwrap_or(0).min(4)])));
+        let r = rejilla.clone();
+        let e = estado.clone();
+        eleccion("rejilla", "4", Box::new(move |v| {
+            r.set_label(&format!("1/{v}"));
+            e.rejilla.set(v.parse().unwrap_or(4));
+        }));
+    }
+    {
+        let (avisar, e) = (avisar.clone(), estado.clone());
+        eleccion("herramienta", "0", Box::new(move |v| {
+            let k = v.parse::<usize>().unwrap_or(0).min(4);
+            e.herramienta.set(k as u8);
+            avisar(["Puntero: mover regiones, recortar desde los bordes", "Cuchilla: clic divide la región", "Goma: clic borra la región", "Silenciar: clic apaga o prende la región", "Lápiz"][k]);
+        }));
     }
     {
         let t = titulo_vista.clone();
@@ -1297,7 +1329,7 @@ fn construir(app: &Application) {
         app.set_accels_for_action(a, teclas);
     }
     app.set_accels_for_action("app.rehacer", &["<Control><Shift>z", "<Control>y"]);
-    for (a, t) in [("app.renombrar", "F2"), ("app.atras", "comma"), ("app.adelante", "period"), ("app.importar", "<Control><Shift>i"), ("app.nueva", "<Control>n"), ("app.guardar-como", "<Control><Shift>s"), ("app.nueva-audio", "<Control>t"), ("app.nueva-instrumento", "<Control><Shift>t"), ("app.duplicar", "<Control>d"), ("app.eliminar", "<Control>Delete")] {
+    for (a, t) in [("app.renombrar", "F2"), ("app.borrar", "Delete"), ("app.atras", "comma"), ("app.adelante", "period"), ("app.importar", "<Control><Shift>i"), ("app.nueva", "<Control>n"), ("app.guardar-como", "<Control><Shift>s"), ("app.nueva-audio", "<Control>t"), ("app.nueva-instrumento", "<Control><Shift>t"), ("app.duplicar", "<Control>d"), ("app.eliminar", "<Control>Delete")] {
         app.set_accels_for_action(a, &[t]);
     }
 
@@ -1363,6 +1395,7 @@ fn construir(app: &Application) {
                         let n_pistas = c.pistas.len();
                         *e.pistas.borrow_mut() = c.pistas;
                         e.elegida.set((n_pistas > 0).then_some(0));
+                        e.region.set(None);
                         mostrar_pistas(&lista, &e);
                         estado_txt.set_text(&if c.avisos.is_empty() { format!("«{}» abierta", c.titulo) } else { format!("«{}» abierta · {}", c.titulo, c.avisos.join(" · ")) });
                     }

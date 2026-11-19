@@ -373,7 +373,14 @@ Se marca ✅ cuando la versión GTK lo hace igual o mejor.
 - **Cursor de reproducción aparte** (no redibuja las ondas) que sigue la reproducción.
 - **Clics:** en la regla y en los carriles llevan el cursor; en las cabeceras eligen la pista; M y S funcionan.
 
-**Falta:** elegir, mover, recortar, dividir y borrar regiones; fundidos; automatización; soltar archivos; alto de pista ajustable.
+- **Edición de regiones:**
+  - puntero: elegir, mover (también a otra pista del mismo tipo) y recortar desde los bordes;
+  - cuchilla: dividir; goma: borrar; silenciar; Supr borra la elegida;
+  - el imán ajusta a la rejilla; todo se deshace.
+- **Guardado de regiones:** `nucleo::cancion::regiones_de` guarda las regiones editadas de todas las pistas (audio, MIDI con notas, fundidos, ganancia y línea de ganancia; la línea de ganancia ahora también se lee al abrir).
+- **Estilo unificado:** barras y paneles como franjas continuas con separadores finos, y cabeceras como filas.
+
+**Falta:** fundidos, automatización, soltar archivos, alto de pista ajustable, copiar y pegar regiones.
 
 ### Distribución como Studio Pro (hecha)
 

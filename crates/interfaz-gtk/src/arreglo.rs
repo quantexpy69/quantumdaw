@@ -5,7 +5,32 @@
 use crate::App;
 use gtk::prelude::*;
 use gtk::{cairo, gdk, glib};
-use std::{cell::Cell, f64::consts::PI, rc::Rc, sync::atomic::Ordering::Relaxed};
+use std::{
+    cell::{Cell, RefCell},
+    f64::consts::PI,
+    rc::Rc,
+    sync::atomic::Ordering::Relaxed,
+};
+
+/// Qué hace un arrastre con el puntero sobre una región.
+#[derive(Clone, Copy, PartialEq)]
+enum Modo {
+    Mover,
+    Inicio,
+    Fin,
+}
+
+/// Arrastre en curso: la región (pista e índice), qué se hace y cómo estaba al empezar.
+struct Arrastre {
+    pista: usize,
+    region: usize,
+    modo: Modo,
+    original: engine::Clip,
+    y0: f64,
+}
+
+/// Distancia (px) al borde de una región para recortarla en vez de moverla.
+const BORDE: f64 = 7.0;
 
 /// Ancho de las cabeceras, alto de la regla y de cada pista (px).
 pub const CABECERA: f64 = 220.0;
@@ -21,6 +46,7 @@ pub struct Arreglo {
     pub zoom: Cell<f64>,
     offy: Cell<f64>,
     mouse_x: Cell<f64>,
+    arrastre: RefCell<Option<Arrastre>>,
     e: Rc<App>,
 }
 
@@ -68,7 +94,7 @@ impl Arreglo {
         cursor.set_can_target(false);
         cursor.set_margin_bottom(14);
         raiz.add_overlay(&cursor);
-        let a = Rc::new(Self { raiz, area, cursor, hadj, zoom: Cell::new(40.0), offy: Cell::new(0.0), mouse_x: Cell::new(0.0), e });
+        let a = Rc::new(Self { raiz, area, cursor, hadj, zoom: Cell::new(40.0), offy: Cell::new(0.0), mouse_x: Cell::new(0.0), arrastre: RefCell::new(None), e });
         Self::conectar(&a);
         a
     }
@@ -121,48 +147,243 @@ impl Arreglo {
             glib::Propagation::Stop
         });
         a.area.add_controller(rueda);
-        // Clic: en la regla lleva el cursor; en una cabecera elige la pista (o M / S); en un
-        // carril elige la pista y lleva el cursor.
-        let clic = gtk::GestureClick::new();
+        // Presionar y arrastrar: en la regla lleva el cursor; en una cabecera elige la pista (o M /
+        // S); sobre una región actúa la herramienta (puntero: mover o recortar desde un borde;
+        // cuchilla: dividir; goma: borrar; silenciar); en un lugar vacío elige la pista y lleva el
+        // cursor.
+        let gesto = gtk::GestureDrag::new();
         let w = Rc::downgrade(a);
-        clic.connect_pressed(move |g, _, x, y| {
-            let Some(a) = w.upgrade() else { return };
-            a.area.grab_focus();
-            let tiempo = ((x - CABECERA + a.hadj.value()) / a.zoom.get()).max(0.0);
-            let pista = ((y - REGLA + a.offy.get()) / ALTO).floor();
-            let n = a.e.pistas.borrow().len();
-            if y < REGLA {
-                if x > CABECERA {
-                    a.llevar_cursor(tiempo);
-                }
-                return;
+        gesto.connect_drag_begin(move |_, x, y| {
+            if let Some(a) = w.upgrade() {
+                a.area.grab_focus();
+                a.presionar(x, y);
             }
-            if pista < 0.0 || pista as usize >= n {
-                return;
-            }
-            let k = pista as usize;
-            let y0 = REGLA + k as f64 * ALTO - a.offy.get();
-            if x < CABECERA {
-                // M y S: cajitas a la derecha de la cabecera.
-                let (mx, sx, by) = (CABECERA - 62.0, CABECERA - 34.0, y0 + ALTO - 30.0);
-                let dentro = |bx: f64| x >= bx && x <= bx + 24.0 && y >= by && y <= by + 20.0;
-                let pistas = a.e.pistas.borrow();
-                if dentro(mx) {
-                    let m = &pistas[k].params.mute;
-                    m.store(!m.load(Relaxed), Relaxed);
-                    a.e.cambios.set(true);
-                } else if dentro(sx) {
-                    let s = &pistas[k].params.solo;
-                    s.store(!s.load(Relaxed), Relaxed);
-                    a.e.cambios.set(true);
-                }
-            } else if g.current_button() == 1 {
-                a.llevar_cursor(tiempo);
-            }
-            a.e.elegida.set(Some(k));
-            a.area.queue_draw();
         });
-        a.area.add_controller(clic);
+        let w = Rc::downgrade(a);
+        gesto.connect_drag_update(move |_, dx, dy| {
+            if let Some(a) = w.upgrade() {
+                a.arrastrar(dx, dy);
+            }
+        });
+        let w = Rc::downgrade(a);
+        gesto.connect_drag_end(move |_, _, _| {
+            if let Some(a) = w.upgrade()
+                && a.arrastre.borrow_mut().take().is_some()
+            {
+                a.e.reconstruir();
+                a.actualizar_rango();
+            }
+        });
+        a.area.add_controller(gesto);
+        // Al pasar sobre el borde de una región con el puntero: cursor de recortar.
+        let mov2 = gtk::EventControllerMotion::new();
+        let w = Rc::downgrade(a);
+        mov2.connect_motion(move |_, x, y| {
+            let Some(a) = w.upgrade() else { return };
+            let nombre = match (a.e.herramienta.get(), a.region_en(x, y)) {
+                (0, Some((_, _, m))) if m != Modo::Mover => "col-resize",
+                (0, Some(_)) => "grab",
+                (1, Some(_)) => "crosshair",
+                (2 | 3, Some(_)) => "pointer",
+                _ => "default",
+            };
+            a.area.set_cursor_from_name(Some(nombre));
+        });
+        a.area.add_controller(mov2);
+    }
+
+    /// Segundos de la x (en la zona de carriles).
+    fn tiempo_en(&self, x: f64) -> f64 {
+        ((x - CABECERA + self.hadj.value()) / self.zoom.get()).max(0.0)
+    }
+
+    /// Paso de la rejilla (s): compás o la figura elegida.
+    fn rejilla(&self) -> f64 {
+        let (n, d) = self.e.metrica.get();
+        let negra = 60.0 / self.e.bpm.get() as f64;
+        match self.e.rejilla.get() {
+            1 => negra * 4.0 / d as f64 * n as f64,
+            v => negra * 4.0 / v.max(1) as f64,
+        }
+    }
+
+    /// Con el imán, el tiempo más cercano de la rejilla.
+    fn ajustar(&self, t: f64) -> f64 {
+        if self.e.iman.get() {
+            let g = self.rejilla();
+            (t / g).round() * g
+        } else {
+            t
+        }
+    }
+
+    /// La región bajo (x, y): pista, índice y si está sobre un borde.
+    fn region_en(&self, x: f64, y: f64) -> Option<(usize, usize, Modo)> {
+        if x < CABECERA || y < REGLA {
+            return None;
+        }
+        let k = ((y - REGLA + self.offy.get()) / ALTO).floor();
+        if k < 0.0 {
+            return None;
+        }
+        let k = k as usize;
+        let pistas = self.e.pistas.borrow();
+        let p = pistas.get(k)?;
+        let (sr, zoom, offx) = (self.sr(), self.zoom.get(), self.hadj.value());
+        let x_de = |f: u64| CABECERA + f as f64 / sr * zoom - offx;
+        // La de más arriba (la última dibujada) gana.
+        p.clips.iter().enumerate().rev().find_map(|(j, c)| {
+            let (x0, x1) = (x_de(c.start), x_de(c.start + c.len));
+            (x >= x0 && x <= x1).then(|| {
+                let borde = BORDE.min((x1 - x0) / 3.0);
+                (k, j, if x - x0 <= borde { Modo::Inicio } else if x1 - x <= borde { Modo::Fin } else { Modo::Mover })
+            })
+        })
+    }
+
+    fn presionar(&self, x: f64, y: f64) {
+        let tiempo = self.tiempo_en(x);
+        let n = self.e.pistas.borrow().len();
+        if y < REGLA {
+            if x > CABECERA {
+                self.llevar_cursor(tiempo);
+            }
+            return;
+        }
+        let pista = ((y - REGLA + self.offy.get()) / ALTO).floor();
+        if pista < 0.0 || pista as usize >= n {
+            return;
+        }
+        let k = pista as usize;
+        self.e.elegida.set(Some(k));
+        if x < CABECERA {
+            let y0 = REGLA + k as f64 * ALTO - self.offy.get();
+            let (mx, sx, by) = (CABECERA - 62.0, CABECERA - 34.0, y0 + ALTO - 30.0);
+            let dentro = |bx: f64| x >= bx && x <= bx + 24.0 && y >= by && y <= by + 20.0;
+            let pistas = self.e.pistas.borrow();
+            if dentro(mx) {
+                let m = &pistas[k].params.mute;
+                m.store(!m.load(Relaxed), Relaxed);
+                self.e.cambios.set(true);
+            } else if dentro(sx) {
+                let s = &pistas[k].params.solo;
+                s.store(!s.load(Relaxed), Relaxed);
+                self.e.cambios.set(true);
+            }
+            drop(pistas);
+            self.area.queue_draw();
+            return;
+        }
+        let Some((k, j, modo)) = self.region_en(x, y) else {
+            self.e.region.set(None);
+            self.llevar_cursor(tiempo);
+            self.area.queue_draw();
+            return;
+        };
+        self.e.region.set(Some((k, j)));
+        let sr = self.sr();
+        match self.e.herramienta.get() {
+            // Cuchilla: divide la región en el tiempo del clic (ajustado a la rejilla).
+            1 => {
+                let corte = (self.ajustar(tiempo) * sr) as u64;
+                let c = self.e.pistas.borrow()[k].clips[j].clone();
+                if corte > c.start + (0.01 * sr) as u64 && corte + ((0.01 * sr) as u64) < c.start + c.len {
+                    self.e.paso(false);
+                    let d = corte - c.start;
+                    let izquierda = engine::Clip { len: d, fade_out: 0, ..c.clone() };
+                    let derecha = engine::Clip { start: corte, offset: c.offset + d, len: c.len - d, fade_in: 0, ..c };
+                    let mut pistas = self.e.pistas.borrow_mut();
+                    pistas[k].clips[j] = izquierda;
+                    pistas[k].clips.insert(j + 1, derecha);
+                    drop(pistas);
+                    self.e.reconstruir();
+                }
+            }
+            // Goma: la borra.
+            2 => {
+                self.e.paso(false);
+                self.e.pistas.borrow_mut()[k].clips.remove(j);
+                self.e.region.set(None);
+                self.e.reconstruir();
+            }
+            // Silenciar: la apaga o la vuelve a prender.
+            3 => {
+                self.e.paso(false);
+                let mut pistas = self.e.pistas.borrow_mut();
+                let c = &mut pistas[k].clips[j];
+                c.gain = if c.gain > 0.0 { 0.0 } else { 1.0 };
+                drop(pistas);
+                self.e.reconstruir();
+            }
+            // Puntero: empieza a mover o a recortar.
+            _ => {
+                self.e.paso(false);
+                let original = self.e.pistas.borrow()[k].clips[j].clone();
+                *self.arrastre.borrow_mut() = Some(Arrastre { pista: k, region: j, modo, original, y0: y });
+            }
+        }
+        self.area.queue_draw();
+    }
+
+    fn arrastrar(&self, dx: f64, dy: f64) {
+        let mut ar = self.arrastre.borrow_mut();
+        let Some(a) = ar.as_mut() else { return };
+        let (sr, zoom) = (self.sr(), self.zoom.get());
+        let o = &a.original;
+        let min = (0.01 * sr) as u64;
+        let mut pistas = self.e.pistas.borrow_mut();
+        match a.modo {
+            Modo::Mover => {
+                let inicio = self.ajustar((o.start as f64 / sr + dx / zoom).max(0.0));
+                // A otra pista del mismo tipo, si el mouse bajó o subió de carril.
+                let destino = ((a.y0 + dy - REGLA + self.offy.get()) / ALTO).floor();
+                if destino >= 0.0 && (destino as usize) < pistas.len() && destino as usize != a.pista && pistas[destino as usize].tipo == pistas[a.pista].tipo {
+                    let c = pistas[a.pista].clips.remove(a.region);
+                    let d = destino as usize;
+                    pistas[d].clips.push(c);
+                    (a.pista, a.region) = (d, pistas[d].clips.len() - 1);
+                    self.e.elegida.set(Some(d));
+                    self.e.region.set(Some((a.pista, a.region)));
+                }
+                if let Some(c) = pistas[a.pista].clips.get_mut(a.region) {
+                    c.start = (inicio * sr) as u64;
+                }
+            }
+            Modo::Inicio => {
+                let nuevo = (self.ajustar(o.start as f64 / sr + dx / zoom) * sr).round() as i64;
+                // Ni antes del principio del material ni dejarla en nada.
+                let d = (nuevo - o.start as i64).clamp(-(o.offset as i64), o.len as i64 - min as i64);
+                if let Some(c) = pistas[a.pista].clips.get_mut(a.region) {
+                    c.start = (o.start as i64 + d).max(0) as u64;
+                    c.offset = (o.offset as i64 + d) as u64;
+                    c.len = (o.len as i64 - d) as u64;
+                }
+            }
+            Modo::Fin => {
+                let fin = (self.ajustar((o.start + o.len) as f64 / sr + dx / zoom) * sr).round() as i64;
+                let tope = o.buf().map_or(u64::MAX / 4, |b| (b.frames.len() as u64).saturating_sub(o.offset));
+                if let Some(c) = pistas[a.pista].clips.get_mut(a.region) {
+                    c.len = ((fin - o.start as i64).max(min as i64) as u64).min(tope);
+                }
+            }
+        }
+        drop(pistas);
+        self.e.cambios.set(true);
+        self.area.queue_draw();
+    }
+
+    /// Borra la región elegida (Supr).
+    pub fn borrar_region(&self) -> bool {
+        let Some((k, j)) = self.e.region.get() else { return false };
+        if self.e.pistas.borrow().get(k).is_none_or(|p| j >= p.clips.len()) {
+            return false;
+        }
+        self.e.paso(false);
+        self.e.pistas.borrow_mut()[k].clips.remove(j);
+        self.e.region.set(None);
+        self.e.reconstruir();
+        self.area.queue_draw();
+        true
     }
 
     fn llevar_cursor(&self, segundos: f64) {
@@ -249,7 +470,7 @@ impl Arreglo {
             let _ = cr.fill();
             let (r, g, b) = rgb(p.color);
             let apagada = p.params.mute.load(Relaxed);
-            for c in &p.clips {
+            for (j_region, c) in p.clips.iter().enumerate() {
                 let (x0, x1) = (x_de(c.start as f64 / sr), x_de((c.start + c.len) as f64 / sr));
                 if x1 < CABECERA || x0 > ancho {
                     continue;
@@ -257,12 +478,19 @@ impl Arreglo {
                 let (ry, rh) = (y + 4.0, ALTO - 9.0);
                 // Solo la parte visible del rectángulo (las regiones largas no pesan nada).
                 let (vx0, vx1) = (x0.max(CABECERA - 8.0), x1.min(ancho + 8.0));
-                let alfa = if apagada { 0.45 } else { 1.0 };
+                let silenciada = c.gain <= 0.0;
+                let elegida_r = self.e.region.get() == Some((k, j_region));
+                let alfa = if apagada || silenciada { 0.45 } else { 1.0 };
                 redondeado(cr, vx0, ry, (vx1 - vx0).max(3.0), rh, 5.0);
                 cr.set_source_rgba(r, g, b, 0.26 * alfa);
                 let _ = cr.fill_preserve();
-                cr.set_source_rgba(r, g, b, 0.75 * alfa);
-                cr.set_line_width(1.0);
+                if elegida_r {
+                    cr.set_source_rgba(1.0, 1.0, 1.0, 0.95);
+                    cr.set_line_width(2.0);
+                } else {
+                    cr.set_source_rgba(r, g, b, 0.75 * alfa);
+                    cr.set_line_width(1.0);
+                }
                 let _ = cr.stroke();
                 // Barra del título.
                 let _ = cr.save();
@@ -273,7 +501,7 @@ impl Arreglo {
                 let _ = cr.fill();
                 let nombre = c.buf().map(|b| std::path::Path::new(&b.file).file_stem().map_or(b.file.clone(), |s| s.to_string_lossy().to_string())).unwrap_or_else(|| "MIDI".into());
                 cr.set_source_rgba(1.0, 1.0, 1.0, 0.95 * alfa);
-                texto(cr, x0.max(CABECERA) + 6.0, ry + 11.0, &nombre, 10.0, true);
+                texto(cr, x0.max(CABECERA) + 6.0, ry + 11.0, &if silenciada { format!("{nombre} · silenciada") } else { nombre }, 10.0, true);
                 // Onda: el pico de cada columna de píxeles, desde los bloques precalculados.
                 if let Some(buf) = c.buf() {
                     let (medio, amp) = (ry + 15.0 + (rh - 15.0) / 2.0, (rh - 19.0) / 2.0);
@@ -370,30 +598,34 @@ impl Arreglo {
                 continue;
             }
             let (r, g, b) = rgb(p.color);
-            redondeado(cr, 6.0, y + 4.0, CABECERA - 12.0, ALTO - 8.0, 8.0);
-            cr.set_source_rgba(1.0, 1.0, 1.0, if elegida == Some(k) { 0.08 } else { 0.035 });
-            let _ = cr.fill_preserve();
-            cr.set_source_rgba(if elegida == Some(k) { 0.36 } else { 1.0 }, if elegida == Some(k) { 0.55 } else { 1.0 }, 1.0, if elegida == Some(k) { 0.8 } else { 0.07 });
-            cr.set_line_width(1.0);
-            let _ = cr.stroke();
-            redondeado(cr, 12.0, y + 12.0, 5.0, ALTO - 24.0, 2.5);
+            // Fila continua (como el carril): la elegida, teñida; una línea fina abajo.
+            if elegida == Some(k) {
+                cr.set_source_rgba(0.23, 0.43, 0.88, 0.16);
+                cr.rectangle(0.0, y, CABECERA, ALTO);
+                let _ = cr.fill();
+            }
+            cr.set_source_rgba(1.0, 1.0, 1.0, 0.05);
+            cr.rectangle(0.0, y + ALTO - 1.0, CABECERA, 1.0);
+            let _ = cr.fill();
+            // El color de la pista: franja a la izquierda de toda la fila.
             cr.set_source_rgb(r, g, b);
+            cr.rectangle(0.0, y, 4.0, ALTO - 1.0);
             let _ = cr.fill();
             cr.set_source_rgba(0.6, 0.64, 0.7, 1.0);
-            texto(cr, 26.0, y + 26.0, &(k + 1).to_string(), 11.0, true);
+            texto(cr, 14.0, y + 26.0, &(k + 1).to_string(), 11.0, true);
             cr.set_source_rgba(0.92, 0.94, 0.97, 1.0);
             let mut nombre = p.nombre.clone();
             if nombre.chars().count() > 20 {
                 nombre = nombre.chars().take(19).collect::<String>() + "…";
             }
-            texto(cr, 44.0, y + 26.0, &nombre, 12.0, true);
+            texto(cr, 34.0, y + 26.0, &nombre, 12.0, true);
             let tipo = match p.tipo {
                 nucleo::pista::TipoPista::Instrumento => "Instrumento",
                 nucleo::pista::TipoPista::Video => "Video",
                 nucleo::pista::TipoPista::Audio => "Audio",
             };
             cr.set_source_rgba(0.55, 0.58, 0.64, 1.0);
-            texto(cr, 26.0, y + ALTO - 15.0, tipo, 9.5, false);
+            texto(cr, 14.0, y + ALTO - 15.0, tipo, 9.5, false);
             for (i, (t, activo, (ar, ag, ab))) in [("M", p.params.mute.load(Relaxed), (0.85, 0.64, 0.23)), ("S", p.params.solo.load(Relaxed), (0.23, 0.43, 0.88))].into_iter().enumerate() {
                 let bx = CABECERA - 62.0 + i as f64 * 28.0;
                 let by = y + ALTO - 30.0;

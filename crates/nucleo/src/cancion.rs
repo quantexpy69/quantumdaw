@@ -264,6 +264,7 @@ pub fn pista_de(i: usize, ts: &TrackState, dir: &Path, sr: u32, cargados: &mut H
                 fade_in: frames(c.fade_in),
                 fade_out: frames(c.fade_out),
                 gain: 10f32.powf(c.gain_db / 20.0),
+                ganancia: (!c.ganancia.is_empty()).then(|| Arc::new(c.ganancia.iter().map(|&(t, db)| (frames(t), db)).collect())),
                 ..Clip::new(Source::Midi(Arc::new(notas)), frames(c.start), largo.max(1))
             });
         }
@@ -297,6 +298,7 @@ pub fn pista_de(i: usize, ts: &TrackState, dir: &Path, sr: u32, cargados: &mut H
                 fade_in: frames(c.fade_in),
                 fade_out: frames(c.fade_out),
                 gain: 10f32.powf(c.gain_db / 20.0),
+                ganancia: (!c.ganancia.is_empty()).then(|| Arc::new(c.ganancia.iter().map(|&(t, db)| (frames(t), db)).collect())),
                 ..Clip::audio(buf, 0)
             });
         }
@@ -439,14 +441,25 @@ pub fn guardar_ajustes(dir: &Path, a: &Ajustes) -> anyhow::Result<()> {
 /// (`Pista::original`: regiones, efectos, instrumento, automatización…) y toma de la pista su nombre,
 /// color, mezcla, envíos y salida; las pistas nuevas se guardan vacías. Lo demás de la canción queda
 /// como estaba.
-/// Las regiones de audio de una pista como se guardan (el archivo es la ruta dentro de la canción).
+/// Las regiones de una pista como se guardan: las de audio (el archivo es la ruta dentro de la
+/// canción) y las MIDI (con sus notas), con fundidos, ganancia y línea de ganancia.
 pub fn regiones_de(t: &Pista, sr: u32) -> Vec<project::ClipState> {
     let s = |f: u64| f as f64 / sr as f64;
     t.clips
         .iter()
-        .filter_map(|c| {
-            let b = c.buf()?;
-            Some(project::ClipState { file: b.file.clone(), start: s(c.start), offset: s(c.offset), len: s(c.len), fade_in: s(c.fade_in), fade_out: s(c.fade_out), gain_db: 20.0 * c.gain.max(1e-6).log10(), ..Default::default() })
+        .map(|c| {
+            let mut cs = project::ClipState { start: s(c.start), offset: s(c.offset), len: s(c.len), fade_in: s(c.fade_in), fade_out: s(c.fade_out), gain_db: if c.gain <= 0.0 { -144.0 } else { 20.0 * c.gain.log10() }, ..Default::default() };
+            if let Some(b) = c.buf() {
+                cs.file = b.file.clone();
+            }
+            if let Some(notas) = c.notes() {
+                cs.notes = notas.iter().map(|n| (s(n.start), s(n.len), n.key, n.vel)).collect();
+                cs.notes_extra = notas.iter().map(|n| (n.gain, n.attack)).collect();
+            }
+            if let Some(g) = &c.ganancia {
+                cs.ganancia = g.iter().map(|&(f, db)| (s(f), db)).collect();
+            }
+            cs
         })
         .collect()
 }
@@ -464,9 +477,10 @@ pub fn guardar(dir: &Path, a: &Ajustes, pistas: &[Pista], sr: u32) -> anyhow::Re
                     TipoPista::Video => TrackKind::Video,
                     TipoPista::Audio => TrackKind::AudioStereo,
                 };
-                n.clips = regiones_de(t, sr);
                 n
             });
+            // Las regiones como están ahora (se pueden haber movido, recortado o dividido).
+            ts.clips = regiones_de(t, sr);
             ts.name = t.nombre.clone();
             ts.color = a_rgb(t.color);
             ts.gain = t.params.gain.get();
