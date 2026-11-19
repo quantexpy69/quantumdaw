@@ -359,28 +359,42 @@ component VistaRegion inherits Rectangle {
     width: Math.max(4px, (largo-estirado > 0 ? largo-estirado : region.largo) * zoom * 1px);
     y: 4px;
     height: alto-carril - 9px;
-    border-radius: Tema.r-chico;
-    background: @linear-gradient(180deg, tono.with-alpha(region.elegida ? 0.46 : 0.30) 0%, tono.with-alpha(region.elegida ? 0.38 : 0.24) 100%);
-    border-width: region.elegida ? 2px : 1px;
-    border-color: largo-estirado > 0 ? Tema.mute : (region.elegida ? white.with-alpha(0.85) : tono.with-alpha(0.7));
     clip: true;
     opacity: apagada ? 0.55 : 1;
+    // Lo que se ve de los carriles (coordenadas del contenido). El dibujante no acepta rectángulos de
+    // más de 32 767 px: el fondo, la onda y las barras se dibujan solo en la parte visible.
+    in property <length> vis-a: 0px;
+    in property <length> vis-b: 100000px;
+    property <length> va: Math.clamp(vis-a - self.x, 0px, self.width);
+    property <length> vb: Math.clamp(vis-b - self.x, va, self.width);
+    Rectangle {
+        x: va;
+        width: vb - va;
+        border-radius: Tema.r-chico;
+        background: @linear-gradient(180deg, tono.with-alpha(region.elegida ? 0.46 : 0.30) 0%, tono.with-alpha(region.elegida ? 0.38 : 0.24) 100%);
+        border-width: region.elegida ? 2px : 1px;
+        border-color: largo-estirado > 0 ? Tema.mute : (region.elegida ? white.with-alpha(0.85) : tono.with-alpha(0.7));
+    }
     // Onda (su altura sale de la parte en Rust: el deslizador de la esquina y la ganancia).
     // Los trazados vienen en píxeles del cuerpo: la caja es del mismo tamaño que el elemento.
     if !region.midi: Image {
-        x: 0;
+        x: va;
         y: 17px;
         height: parent.height - 17px;
-        width: parent.width;
+        width: vb - va;
+        source-clip-x: root.width > 0 ? va / root.width * self.source.width : 0;
+        source-clip-width: root.width > 0 ? Math.max(1, (vb - va) / root.width * self.source.width) : self.source.width;
         source: region.imagen;
         image-fit: fill;
         colorize: apagada ? #9a9fa788 : tono.brighter(0.6).with-alpha(0.85);
     }
     // Región MIDI: sus notas como barras finas.
     if region.midi: Path {
+        x: va;
         y: 17px;
         height: parent.height - 17px;
-        width: parent.width;
+        width: vb - va;
+        viewbox-x: va / 1px;
         viewbox-width: self.width / 1px;
         viewbox-height: self.height / 1px;
         fill: apagada ? #9a9fa7aa : tono.brighter(0.7);
@@ -413,6 +427,8 @@ component VistaRegion inherits Rectangle {
     }
     // Silenciada (ganancia en cero): velo gris y la palabra.
     if region.ganancia < -100: Rectangle {
+        x: va;
+        width: vb - va;
         y: 17px;
         height: parent.height - 17px;
         background: #14161acc;
@@ -420,6 +436,8 @@ component VistaRegion inherits Rectangle {
     }
     // Título: nombre, ganancia si no es 0 dB y el estirado mientras se arrastra.
     Rectangle {
+        x: va;
+        width: vb - va;
         y: 0;
         height: 17px;
         background: region.ganancia < -100 ? #3a3d44 : tono.with-alpha(0.82);
@@ -515,6 +533,8 @@ component VistaRegion inherits Rectangle {
     if herramienta == 0 && !region.midi: Rectangle {
         // Raya de ganancia.
         Rectangle {
+            x: va;
+            width: vb - va;
             y: y-ganancia - 1px;
             height: 2px;
             background: zona-gan.has-hover || zona-gan.pressed ? Tema.mute : white.with-alpha(0.45);
@@ -768,6 +788,10 @@ export component VistaArreglo inherits Rectangle {
     }
     // Hasta el final de la canción o hasta el cursor (mientras se graba, la toma todavía no cuenta en
     // el largo y la vista tiene que poder seguirla).
+    // Lo que se ve de los carriles, en coordenadas del contenido (con margen). El dibujante por
+    // software no acepta rectángulos de más de 32 767 px: lo largo se dibuja recortado a esto.
+    property <length> vis-a: Math.max(0px, - carriles.content-x - 64px);
+    property <length> vis-b: - carriles.content-x + carriles.width + 64px;
     property <length> ancho-contenido: Math.max(carriles.width, (Math.max(total, cursor) + compas * 4) * zoom * 1px);
     property <int> compases: Math.ceil((total + compas * 4) / compas);
     background: transparent;
@@ -895,8 +919,10 @@ export component VistaArreglo inherits Rectangle {
                 pure function corrido(x: length) -> float {
                     return (x - abs-al-tocar) / 1px / zoom;
                 }
-                x: loop-inicio * zoom * 1px;
-                width: Math.max(6px, (loop-fin - loop-inicio) * zoom * 1px);
+                // Más de 30 000 px: recortado a lo visible (el dibujante no acepta rectángulos tan largos).
+                property <bool> enorme: (loop-fin - loop-inicio) * zoom * 1px > 30000px;
+                x: enorme ? Math.max(loop-inicio * zoom * 1px, vis-a) : loop-inicio * zoom * 1px;
+                width: enorme ? Math.max(6px, Math.min(loop-fin * zoom * 1px, vis-b) - self.x) : Math.max(6px, (loop-fin - loop-inicio) * zoom * 1px);
                 y: 1px;
                 height: 11px;
                 border-radius: 3px;
@@ -1053,9 +1079,10 @@ export component VistaArreglo inherits Rectangle {
                 property <float> fin-al-tocar;
                 property <int> modo;
                 property <float> corrido: (zona-acorde.absolute-position.x + zona-acorde.mouse-x - abs-al-tocar) / 1px / zoom;
-                x: c.inicio * zoom * 1px + 1px;
+                property <bool> enorme: (c.fin - c.inicio) * zoom * 1px > 30000px;
+                x: enorme ? Math.max(c.inicio * zoom * 1px + 1px, vis-a) : c.inicio * zoom * 1px + 1px;
                 y: 2px;
-                width: Math.max(4px, (c.fin - c.inicio) * zoom * 1px - 2px);
+                width: enorme ? Math.max(4px, Math.min(c.fin * zoom * 1px - 1px, vis-b) - self.x) : Math.max(4px, (c.fin - c.inicio) * zoom * 1px - 2px);
                 height: Medidas.alto-acordes - 5px;
                 border-radius: 4px;
                 background: c.valido ? (zona-acorde.has-hover ? #6a4fd6 : #5a43b8) : #5b5f69;
@@ -1125,9 +1152,10 @@ export component VistaArreglo inherits Rectangle {
                 property <int> modo;
                 property <bool> movida;
                 property <float> corrido: (zona-seccion.absolute-position.x + zona-seccion.mouse-x - abs-al-tocar) / 1px / zoom;
-                x: s.inicio * zoom * 1px + 1px;
+                property <bool> enorme: (s.fin - s.inicio) * zoom * 1px > 30000px;
+                x: enorme ? Math.max(s.inicio * zoom * 1px + 1px, vis-a) : s.inicio * zoom * 1px + 1px;
                 y: Medidas.alto-acordes + Medidas.alto-tempo + 2px;
-                width: Math.max(6px, (s.fin - s.inicio) * zoom * 1px - 2px);
+                width: enorme ? Math.max(6px, Math.min(s.fin * zoom * 1px - 1px, vis-b) - self.x) : Math.max(6px, (s.fin - s.inicio) * zoom * 1px - 2px);
                 height: Medidas.alto-secciones - 5px;
                 border-radius: 4px;
                 background: zona-seccion.has-hover ? s.color : s.color.darker(0.25);
@@ -1212,9 +1240,10 @@ export component VistaArreglo inherits Rectangle {
             for t[i] in tempos: Rectangle {
                 property <length> ay0;
                 property <float> bpm0;
-                x: t.inicio * zoom * 1px;
+                // Recortado a lo visible (el último tramo llega hasta el final de la canción).
+                x: Math.max(t.inicio * zoom * 1px, vis-a);
                 y: Medidas.alto-acordes + 2px;
-                width: Math.max(2px, (t.fin - t.inicio) * zoom * 1px);
+                width: Math.max(2px, Math.min(t.fin * zoom * 1px, vis-b) - self.x);
                 height: Medidas.alto-tempo - 5px;
                 // Más rápido, más claro.
                 background: Tema.play.with-alpha(0.06 + Math.clamp((t.bpm - 60) / 140, 0, 1) * 0.16);
@@ -1383,9 +1412,9 @@ export component VistaArreglo inherits Rectangle {
             width: ancho-contenido;
             height: p.alto * 1px;
             property <bool> apagada: i < canales.length && (canales[i].mute || !canales[i].audible);
-            background: i == elegido || p.marcada ? Tema.seleccion : (apagada ? #00000026 : transparent);
+            Rectangle { x: vis-a; width: vis-b - vis-a; background: i == elegido || p.marcada ? Tema.seleccion : (apagada ? #00000026 : transparent); }
             ZonaSoltar { z: 100; destino: i; }
-            Rectangle { y: parent.height - 1px; height: 1px; background: #ffffff0d; }
+            Rectangle { x: vis-a; width: vis-b - vis-a; y: parent.height - 1px; height: 1px; background: #ffffff0d; }
             // Clic: elige la pista y lleva el cursor. Arrastrar en un lugar vacío: recuadro de
             // selección de regiones (con Ctrl o Mayús se suma a lo elegido).
             TouchArea {
@@ -1460,6 +1489,8 @@ export component VistaArreglo inherits Rectangle {
             }
             for r[j] in p.regiones: VistaRegion {
                 region: r;
+                vis-a: vis-a;
+                vis-b: vis-b;
                 zoom: zoom;
                 tono: apagada ? Callado.tono : (i < canales.length ? canales[i].color : Tema.acento);
                 apagada: apagada;
@@ -1491,7 +1522,7 @@ export component VistaArreglo inherits Rectangle {
             // Automatización a la vista: curva violeta encima de las regiones. Clic agrega un punto,
             // arrastrar lo mueve, doble clic lo borra.
             if p.auto-visible: Rectangle {
-                background: #0000004d;
+                Rectangle { x: vis-a; width: vis-b - vis-a; background: #0000004d; }
                 // Qué se automatiza: abajo a la izquierda (arriba está el título de las regiones).
                 Rectangle {
                     x: - carriles.content-x + 6px;
@@ -1502,7 +1533,7 @@ export component VistaArreglo inherits Rectangle {
                     background: #2a1f45d0;
                     etiqueta-auto := Text { text: p.auto-param == 0 ? "Automatización: volumen" : (p.auto-param == 1 ? "Automatización: panorama" : "Curva de tono: −12 a +12 semitonos (centro = original)"); font-size: 9.5px; font-weight: 700; color: #cdb4ff; horizontal-alignment: center; vertical-alignment: center; }
                 }
-                if p.auto-param >= 1: Rectangle { y: parent.height / 2; height: 1px; background: #ffffff22; }
+                if p.auto-param >= 1: Rectangle { x: vis-a; width: vis-b - vis-a; y: parent.height / 2; height: 1px; background: #ffffff22; }
                 // Con el lápiz: arrastrar dibuja la curva; si no, clic agrega un punto.
                 TouchArea {
                     mouse-cursor: herramienta == 4 ? MouseCursor.crosshair : MouseCursor.default;
@@ -1526,10 +1557,11 @@ export component VistaArreglo inherits Rectangle {
                     }
                 }
                 Path {
-                    x: 0;
+                    x: Math.min(vis-a, p.auto-ancho * zoom * 1px);
                     y: 0;
-                    width: p.auto-ancho * zoom * 1px;
+                    width: Math.max(0px, Math.min(p.auto-ancho * zoom * 1px, vis-b) - self.x);
                     height: parent.height;
+                    viewbox-x: self.x / 1px;
                     viewbox-width: self.width / 1px;
                     viewbox-height: self.height / 1px;
                     stroke: #b07cff;
@@ -1577,8 +1609,8 @@ export component VistaArreglo inherits Rectangle {
         }
         // Zona del loop sobre los carriles.
         if loop: Rectangle {
-            x: loop-inicio * zoom * 1px;
-            width: (loop-fin - loop-inicio) * zoom * 1px;
+            x: Math.max(loop-inicio * zoom * 1px, vis-a);
+            width: Math.max(0px, Math.min(loop-fin * zoom * 1px, vis-b) - self.x);
             height: Math.max(carriles.height, alto-total * 1px);
             background: Tema.acento.with-alpha(0.04);
         }

@@ -6727,6 +6727,15 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
                 ventana.set_master_lra(6.3);
                 ventana.set_master_correlacion(0.82);
             }
+            Ok("zoom-largo") => {
+                // Mucho zoom con la pista elegida: el tramo de tempo y la fila miden cientos de miles
+                // de píxeles (antes cerraba el programa con el dibujante por software).
+                ventana.set_zoom(400.0);
+                ventana.set_elegido(0);
+                ventana.set_loop(true);
+                ventana.set_loop_inicio(0.0);
+                ventana.set_loop_fin(300.0);
+            }
             Ok("plugin-aparte") => {
                 // QUANTUM EQ en su propia ventana (en la captura se ve solo esa ventana).
                 let f = {
