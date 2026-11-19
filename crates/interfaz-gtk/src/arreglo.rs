@@ -37,8 +37,8 @@ const BORDE: f64 = 7.0;
 
 /// Ancho de las cabeceras y alto de la regla (px); cada pista tiene su alto (`Pista::alto`).
 pub const CABECERA: f64 = 220.0;
-/// Donde empiezan los botones FX · I · A · M · S de la cabecera (deja lugar al vúmetro).
-const BOTONES: f64 = CABECERA - 156.0;
+/// Donde empiezan los botones R · FX · I · A · M · S de la cabecera (deja lugar al vúmetro).
+const BOTONES: f64 = CABECERA - 184.0;
 pub const REGLA: f64 = 26.0;
 
 /// Automatización que se está editando: pista, punto que se arrastra (si hay) y último tiempo del
@@ -455,11 +455,21 @@ impl Arreglo {
         self.e.elegida.set(Some(k));
         if x < CABECERA {
             let by = y0 + h - 30.0;
-            let boton = (0..5).find(|&i| {
+            let boton = (0..6).find(|&i| {
                 let bx = BOTONES + i as f64 * 28.0;
                 x >= bx && x <= bx + 24.0 && y >= by && y <= by + 20.0
             });
+            let boton = boton.map(|i| i as i32 - 1);
             match boton {
+                // R: armar la pista para grabar.
+                Some(-1) => {
+                    let pistas = self.e.pistas.borrow();
+                    let a = &pistas[k].params.arm;
+                    a.store(!a.load(Relaxed), Relaxed);
+                    drop(pistas);
+                    self.area.queue_draw();
+                    return;
+                }
                 // FX: la cadena de efectos de la pista, para agregar y editar aquí mismo.
                 Some(0) => {
                     self.area.queue_draw();
@@ -486,7 +496,7 @@ impl Arreglo {
                 }
                 _ => {}
             }
-            let dentro = |i: usize| boton == Some(i);
+            let dentro = |i: i32| boton == Some(i);
             let (mx, sx) = (3, 4);
             let pistas = self.e.pistas.borrow();
             if dentro(mx) {
@@ -889,6 +899,41 @@ impl Arreglo {
                 }
                 let _ = cr.restore();
             }
+            // Toma en curso: región roja con la onda que va entrando, en las pistas de audio armadas.
+            if let Some(m) = self.e.motor.as_ref().map(|m| &m.motor)
+                && m.recording.load(Relaxed)
+                && p.tipo == nucleo::pista::TipoPista::Audio
+                && p.params.arm.load(Relaxed)
+            {
+                let rec = self.e.grabacion.borrow();
+                let ini = nucleo::grabacion::Grabacion::inicio(m) as f64 / sr;
+                let largo = (rec.picos.len() * nucleo::grabacion::BLOQUE) as f64 / sr;
+                let (x0, x1) = (x_de(ini), x_de(ini + largo).max(x_de(ini) + 4.0));
+                redondeado(cr, x0, y + 3.0, x1 - x0, h - 7.0, 5.0);
+                cr.set_source_rgba(0.85, 0.28, 0.24, 0.28);
+                let _ = cr.fill_preserve();
+                cr.set_source_rgba(0.92, 0.32, 0.27, 0.9);
+                cr.set_line_width(1.0);
+                let _ = cr.stroke();
+                let medio = y + h / 2.0;
+                let escala = (h - 14.0) / 2.0;
+                let por_px = (rec.picos.len() as f64 / (x1 - x0).max(1.0)).max(1.0);
+                let (a, b) = ((CABECERA - x0).max(0.0), (ancho - x0).min(x1 - x0));
+                cr.set_source_rgba(1.0, 0.82, 0.8, 0.95);
+                let mut px = a;
+                while px < b {
+                    let i0 = (px * por_px) as usize;
+                    let i1 = (((px + 1.0) * por_px) as usize).min(rec.picos.len());
+                    if i0 < i1 {
+                        let (mn, mx) = rec.picos[i0..i1].iter().fold((0f32, 0f32), |(a, b), &(mn, mx)| (a.min(mn), b.max(mx)));
+                        cr.rectangle(x0 + px, medio - mx as f64 * escala, 1.0, ((mx - mn) as f64 * escala).max(1.0));
+                    }
+                    px += 1.0;
+                }
+                let _ = cr.fill();
+                cr.set_source_rgb(1.0, 1.0, 1.0);
+                texto(cr, x0 + 6.0, y + 16.0, "Grabando…", 10.0, true);
+            }
             // Automatización a la vista: velo, curva y puntos (volumen o panorama).
             if p.auto_visible {
                 cr.set_source_rgba(0.06, 0.06, 0.09, 0.55);
@@ -1032,6 +1077,7 @@ impl Arreglo {
                 texto(cr, 34.0, y + 41.0, tipo, 9.5, false);
             }
             let botones = [
+                ("●", p.params.arm.load(Relaxed), (0.85, 0.28, 0.24)),
                 ("FX", !p.fx.is_empty(), (0.18, 0.62, 0.6)),
                 ("I", p.params.monitor.load(Relaxed), (0.3, 0.72, 0.42)),
                 ("A", p.auto_visible, (0.55, 0.38, 0.95)),
@@ -1049,7 +1095,16 @@ impl Arreglo {
                 }
                 let _ = cr.fill();
                 cr.set_source_rgba(1.0, 1.0, 1.0, if activo { 1.0 } else { 0.75 });
-                texto(cr, bx + if t.len() == 2 { 5.0 } else { 9.0 }, by + 14.0, t, if t.len() == 2 { 9.0 } else { 10.0 }, true);
+                if t == "●" {
+                    // Armar: un círculo dibujado (la fuente simple no trae el carácter).
+                    if !activo {
+                        cr.set_source_rgba(0.92, 0.36, 0.3, 0.9);
+                    }
+                    cr.arc(bx + 12.0, by + 10.0, 4.5, 0.0, std::f64::consts::TAU);
+                    let _ = cr.fill();
+                    continue;
+                }
+                texto(cr, bx + if t == "FX" { 5.0 } else if t == "●" { 7.0 } else { 9.0 }, by + 14.0, t, if t == "FX" { 9.0 } else { 10.0 }, true);
             }
             let _ = cr.restore();
         }

@@ -7,6 +7,7 @@ mod arreglo;
 mod inicio;
 mod mixer;
 mod efectos_ui;
+mod inspector;
 
 use gtk::prelude::*;
 use gtk::{Align, Application, ApplicationWindow, Box as Caja, Button, CssProvider, Image, Label, Orientation, ToggleButton, gdk, gio, glib};
@@ -278,9 +279,37 @@ struct App {
     /// y los usan el vúmetro de abajo, el mixer y las cabeceras del arreglo.
     niveles: RefCell<Vec<f32>>,
     nivel_master: Cell<f32>,
+    /// La toma en curso (colas del motor y picos para la vista).
+    grabacion: RefCell<nucleo::grabacion::Grabacion>,
 }
 
 impl App {
+    /// ¿Se está grabando o esperando la cuenta previa para grabar?
+    fn grabando(&self) -> bool {
+        self.motor.as_ref().is_some_and(|m| m.motor.recording.load(Relaxed) || m.motor.grabar_tras_cuenta.load(Relaxed))
+    }
+
+    /// Termina la toma (o cancela la cuenta previa) y coloca lo grabado; devuelve el aviso.
+    fn terminar_grabacion(&self) -> String {
+        let Some(m) = &self.motor else { return String::new() };
+        if m.motor.recording.load(Relaxed) {
+            self.paso(false);
+        }
+        let dir = self.dir.borrow().clone();
+        let nombres = self.midi_nombres.borrow().clone();
+        let t = self.grabacion.borrow_mut().terminar(&m.motor, &mut self.pistas.borrow_mut(), dir.as_deref(), |p| p.teclado.as_ref().and_then(|t| nombres.iter().position(|n| n == t)).map(|k| k as u8));
+        if t.is_empty() {
+            return "Grabación cancelada".into();
+        }
+        self.cambios.set(true);
+        self.reconstruir();
+        let f = self.al_cambiar.borrow().clone();
+        if let Some(f) = f {
+            f();
+        }
+        t
+    }
+
     /// Lee los medidores del motor (una vez por cuadro) y aplica la caída; dice si algo cambió.
     fn medir(&self) -> (bool, bool) {
         let Some(m) = &self.motor else { return (false, false) };
@@ -725,7 +754,7 @@ fn construir(app: &Application) {
         Ok((motor, flujos)) => (Some(Motor { motor, _flujos: Box::new(flujos) }), String::new()),
         Err(e) => (None, format!(" · sin audio: {e:#}")),
     };
-    let estado = Rc::new(App { motor, bpm: Cell::new(120.0), metrica: Cell::new((4, 4)), cargando: RefCell::new(None), dir: RefCell::new(None), cambios: Cell::new(false), metronomo: Cell::new(false), looping: Cell::new(false), atras: RefCell::new(vec![]), adelante: RefCell::new(vec![]), ultimo_paso: Cell::new(None), pistas: RefCell::new(vec![]), elegida: Cell::new(None), importando: RefCell::new(None), seguir: Cell::new(true), herramienta: Cell::new(0), iman: Cell::new(true), rejilla: Cell::new(4), region: Cell::new(None), portapapeles: RefCell::new(None), midi: RefCell::new(None), midi_nombres: RefCell::new(vec![]), cuenta: Cell::new(false), cuenta_compases: Cell::new(1), al_cambiar: RefCell::new(None), niveles: RefCell::new(vec![]), nivel_master: Cell::new(0.0) });
+    let estado = Rc::new(App { motor, bpm: Cell::new(120.0), metrica: Cell::new((4, 4)), cargando: RefCell::new(None), dir: RefCell::new(None), cambios: Cell::new(false), metronomo: Cell::new(false), looping: Cell::new(false), atras: RefCell::new(vec![]), adelante: RefCell::new(vec![]), ultimo_paso: Cell::new(None), pistas: RefCell::new(vec![]), elegida: Cell::new(None), importando: RefCell::new(None), seguir: Cell::new(true), herramienta: Cell::new(0), iman: Cell::new(true), rejilla: Cell::new(4), region: Cell::new(None), portapapeles: RefCell::new(None), midi: RefCell::new(None), midi_nombres: RefCell::new(vec![]), cuenta: Cell::new(false), cuenta_compases: Cell::new(1), al_cambiar: RefCell::new(None), niveles: RefCell::new(vec![]), nivel_master: Cell::new(0.0), grabacion: RefCell::new(Default::default()) });
     estado.poner_tempo(120.0);
     estado.poner_metrica(4, 4);
     estado.conectar_midi();
@@ -818,6 +847,16 @@ fn construir(app: &Application) {
     let biblioteca = panel("BIBLIOTECA", 300, -1);
     let inferior = panel("DISPOSITIVOS", -1, 240);
     inspector.set_visible(false);
+    // Contenido del inspector (la pista elegida), con desplazamiento.
+    let insp_caja = Caja::new(Orientation::Vertical, 4);
+    insp_caja.set_margin_start(10);
+    insp_caja.set_margin_end(10);
+    insp_caja.set_margin_bottom(10);
+    let insp_desplazar = gtk::ScrolledWindow::new();
+    insp_desplazar.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
+    insp_desplazar.set_vexpand(true);
+    insp_desplazar.set_child(Some(&insp_caja));
+    inspector.append(&insp_desplazar);
     inferior.set_visible(false);
     let mixer_hook: Rc<RefCell<Option<Rc<mixer::Mixer>>>>;
     // Página de inicio en pestañas (Canciones, Proyectos, Audio, MIDI).
@@ -1155,6 +1194,18 @@ fn construir(app: &Application) {
         }));
     }
     {
+        let (e, l, avisar) = (estado.clone(), lista.clone(), avisar.clone());
+        accion("nueva-bus", Box::new(move || {
+            e.paso(false);
+            let i = inspector::nueva_bus(&e);
+            e.elegida.set(Some(i));
+            e.cambios.set(true);
+            e.reconstruir();
+            mostrar_pistas(&l, &e);
+            avisar("Bus agregado: envíale pistas desde el inspector (I) o desde la tira del mixer");
+        }));
+    }
+    {
         let (e, l, v) = (estado.clone(), lista.clone(), ventana.clone());
         accion("renombrar", Box::new(move || {
             let Some(k) = e.elegida.get().filter(|&k| k < e.pistas.borrow().len()) else { return };
@@ -1268,8 +1319,26 @@ fn construir(app: &Application) {
             });
         }));
     }
-    for n in [ "exportar", "preferencias", "nueva-bus", "final", "grabar"] {
+    for n in ["exportar", "preferencias", "final"] {
         accion(n, Box::new(|| {})).set_enabled(false);
+    }
+    {
+        // Grabar (Ctrl+R): en las pistas armadas, desde el cursor (con la cuenta previa si está
+        // encendida); otra vez, Espacio o ■ terminan y colocan la toma.
+        let (e, avisar) = (estado.clone(), avisar.clone());
+        interruptor_accion("grabar", false, Box::new(move |_| {
+            if e.grabando() {
+                avisar(&e.terminar_grabacion());
+                return;
+            }
+            let Some(m) = &e.motor else { return };
+            let cuenta = if e.cuenta.get() { e.cuenta_compases.get() } else { 0 };
+            let r = e.grabacion.borrow_mut().empezar(&m.motor, &e.pistas.borrow(), cuenta);
+            match r {
+                Ok(t) => avisar(&t),
+                Err(t) => avisar(&t),
+            }
+        }));
     }
     {
         let app = app.clone();
@@ -1278,6 +1347,10 @@ fn construir(app: &Application) {
     {
         let (e, avisar) = (estado.clone(), avisar.clone());
         accion("reproducir", Box::new(move || {
+            if e.grabando() {
+                avisar(&e.terminar_grabacion());
+                return;
+            }
             if let Some(m) = &e.motor {
                 let v = !m.motor.playing.load(Relaxed);
                 if v && e.cuenta.get() {
@@ -1292,8 +1365,12 @@ fn construir(app: &Application) {
         }));
     }
     {
-        let e = estado.clone();
+        let (e, avisar) = (estado.clone(), avisar.clone());
         accion("detener", Box::new(move || {
+            if e.grabando() {
+                avisar(&e.terminar_grabacion());
+                return;
+            }
             if let Some(m) = &e.motor
                 && !m.motor.playing.swap(false, Relaxed)
             {
@@ -1464,7 +1541,7 @@ fn construir(app: &Application) {
         app.set_accels_for_action(a, teclas);
     }
     app.set_accels_for_action("app.rehacer", &["<Control><Shift>z", "<Control>y"]);
-    for (a, t) in [("app.renombrar", "F2"), ("app.copiar", "<Control>c"), ("app.cortar", "<Control>x"), ("app.pegar", "<Control>v"), ("app.borrar", "Delete"), ("app.atras", "comma"), ("app.adelante", "period"), ("app.importar", "<Control><Shift>i"), ("app.nueva", "<Control>n"), ("app.guardar-como", "<Control><Shift>s"), ("app.nueva-audio", "<Control>t"), ("app.nueva-instrumento", "<Control><Shift>t"), ("app.duplicar", "<Control>d"), ("app.eliminar", "<Control>Delete")] {
+    for (a, t) in [("app.renombrar", "F2"), ("app.grabar", "<Control>r"), ("app.copiar", "<Control>c"), ("app.cortar", "<Control>x"), ("app.pegar", "<Control>v"), ("app.borrar", "Delete"), ("app.atras", "comma"), ("app.adelante", "period"), ("app.importar", "<Control><Shift>i"), ("app.nueva", "<Control>n"), ("app.guardar-como", "<Control><Shift>s"), ("app.nueva-audio", "<Control>t"), ("app.nueva-instrumento", "<Control><Shift>t"), ("app.duplicar", "<Control>d"), ("app.eliminar", "<Control>Delete")] {
         app.set_accels_for_action(a, &[t]);
     }
 
@@ -1501,6 +1578,8 @@ fn construir(app: &Application) {
         let (dsp, khz, disco, loop_txt, vu, nivel_vu) = (dsp.clone(), khz.clone(), disco.clone(), loop_txt.clone(), vu.clone(), nivel_vu.clone());
         let cuadro = Cell::new(0u32);
         let medidores = Cell::new((false, false));
+        let (inspector, insp_caja) = (inspector.clone(), insp_caja.clone());
+        let insp_previo = Cell::new((Some(usize::MAX), usize::MAX));
         let (midi_luz, luz_midi) = (midi_luz.clone(), luz_midi.clone());
         let ultimo_midi = Cell::new(std::time::Instant::now());
         let apagar_en = Cell::new(std::time::Instant::now());
@@ -1590,6 +1669,20 @@ fn construir(app: &Application) {
                 }
                 let k = cuadro.get().wrapping_add(1);
                 cuadro.set(k);
+                // Grabación: vaciar las colas del motor y que la toma crezca en el arreglo; el botón
+                // ● sigue el estado real (la cuenta previa termina y arranca sola).
+                if m.motor.recording.load(Relaxed) {
+                    e.grabacion.borrow_mut().vaciar(&m.motor);
+                    if k % 3 == 0 {
+                        arr.redibujar();
+                    }
+                }
+                let grabando = e.grabando();
+                if let Some(a) = app.lookup_action("grabar").and_downcast::<gio::SimpleAction>()
+                    && a.state().and_then(|s| s.get::<bool>()) != Some(grabando)
+                {
+                    a.set_state(&grabando.to_variant());
+                }
                 if k % 15 == 0 {
                     dsp.set_text(&format!("DSP {:.0} %", m.motor.carga.get() * 100.0));
                     let sr = m.motor.sample_rate as f32;
@@ -1653,6 +1746,15 @@ fn construir(app: &Application) {
             drop(titulo);
             let (pos, sonando, sr) = e.motor.as_ref().map_or((0, false, 48_000), |m| (m.motor.pos.load(Relaxed), m.motor.playing.load(Relaxed), m.motor.sample_rate));
             arr.tick(pos as f64 / sr as f64, sonando, e.seguir.get());
+            // Inspector: se vuelve a llenar cuando cambia la pista elegida o la cantidad de pistas.
+            if inspector.is_visible() {
+                let ahora = (e.elegida.get(), e.pistas.borrow().len());
+                if insp_previo.replace(ahora) != ahora {
+                    inspector::llenar(&e, ahora.0.filter(|&k| k < ahora.1), &insp_caja);
+                }
+            } else {
+                insp_previo.set((Some(usize::MAX), usize::MAX));
+            }
             let (cambio_pistas, cambio_master) = medidores.get();
             if cambio_pistas {
                 arr.medidores();

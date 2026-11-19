@@ -5,6 +5,7 @@ pub mod cancion;
 pub mod clasicos;
 pub mod demo;
 pub mod efectos;
+pub mod grabacion;
 pub mod importar;
 pub mod informe;
 pub mod intercambio;

@@ -425,3 +425,9 @@ Se marca ✅ cuando la versión GTK lo hace igual o mejor.
 - Mixer: I · M · S, cuatro ranuras de inserts (clic: panel de efectos), doble clic en el nombre para renombrar.
 - Panel de efectos (`efectos_ui.rs`): agregar desde el catálogo, encender/apagar, quitar y editar parámetros.
 - Grupo central de la barra de transporte en un recuadro de otro tono.
+
+### Avance: grabación, buses, envíos e inspector
+- **Grabación** (`nucleo::grabacion`, sin interfaz): botón ● en cada cabecera para armar; Ctrl+R o el ● del transporte graban desde el cursor (con cuenta previa si está encendida); Espacio, ■ o ● terminan. La toma crece en rojo con su onda; al terminar se compensa la latencia, el audio se escribe en «Audio Files» y el MIDI va a las pistas de instrumento. Se deshace.
+- **Buses:** Pista → Nueva pista de bus, o «+ Bus nuevo» desde los envíos.
+- **Inspector (I):** nombre, entrada y ganancia de entrada, polaridad, retardo, transponer y velocidad (instrumentos), salida (Master o bus), envíos con nivel y quitar, y la cadena de efectos.
+- **Mixer:** fila de ruteo en cada tira (salida y envíos); el clic abre el inspector de esa pista.

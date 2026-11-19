@@ -56,9 +56,23 @@ fn db_txt(gain: f32) -> String {
 const INSERTS: f64 = 84.0;
 const RANURA: f64 = 16.0;
 
+/// Texto de ruteo de la pista `k`: salida y envíos («→ Bus 1 · 2 env.»).
+fn ruteo_de(pistas: &[nucleo::pista::Pista], k: usize) -> String {
+    let p = &pistas[k];
+    let mut salida = match p.salida.and_then(|s| pistas.get(s)) {
+        Some(b) => b.nombre.clone(),
+        None => "Master".into(),
+    };
+    if salida.chars().count() > 9 {
+        salida = salida.chars().take(8).collect::<String>() + "…";
+    }
+    let flecha = if p.bus { "BUS ·" } else { "Sale:" };
+    if p.envios.is_empty() { format!("{flecha} {salida}") } else { format!("{flecha} {salida} · {}", p.envios.len()) }
+}
+
 /// Zona del fader en una tira de alto `h`: desde y hasta.
 fn zona_fader(h: f64) -> (f64, f64) {
-    (INSERTS + 4.0 * RANURA + 14.0, h - 34.0)
+    (INSERTS + 5.0 * RANURA + 14.0, h - 34.0)
 }
 
 impl Mixer {
@@ -187,6 +201,8 @@ impl Mixer {
             if x < x0 + 10.0 + tercio { Zona::Monitor } else if x < x0 + 10.0 + 2.0 * tercio { Zona::Mute } else { Zona::Solo }
         } else if y >= INSERTS && y < INSERTS + 4.0 * RANURA && tira.is_some() {
             Zona::Inserts
+        } else if y >= INSERTS + 4.0 * RANURA && y < INSERTS + 5.0 * RANURA + 2.0 && tira.is_some() {
+            Zona::Ruteo
         } else if y >= f0 - 8.0 && y <= f1 + 8.0 {
             Zona::Fader
         } else {
@@ -217,6 +233,13 @@ impl Mixer {
                 if let Some(k) = tira {
                     self.area.queue_draw();
                     crate::efectos_ui::abrir(&self.e, k, &self.area, x, y);
+                    return;
+                }
+            }
+            Zona::Ruteo => {
+                if let Some(k) = tira {
+                    self.area.queue_draw();
+                    crate::inspector::abrir(&self.e, k, &self.area, x, y);
                     return;
                 }
             }
@@ -276,16 +299,16 @@ impl Mixer {
             }
             let c = p.color;
             let rgb = (((c >> 16) & 255) as f64 / 255.0, ((c >> 8) & 255) as f64 / 255.0, (c & 255) as f64 / 255.0);
-            self.tira(cr, x0, ANCHO, alto, &format!("{}  {}", k + 1, p.nombre), rgb, &p.params, niveles.get(k).copied().unwrap_or(0.0), elegida == Some(k), true, Some(&p.fx));
+            self.tira(cr, x0, ANCHO, alto, &format!("{}  {}", k + 1, p.nombre), rgb, &p.params, niveles.get(k).copied().unwrap_or(0.0), elegida == Some(k), true, Some(&p.fx), Some(&ruteo_de(&pistas, k)));
         }
         let _ = cr.restore();
         if let Some(m) = &self.e.motor {
-            self.tira(cr, ancho - MASTER, MASTER, alto, "MASTER", (0.36, 0.55, 0.95), &m.motor.master, self.e.nivel_master.get(), false, false, None);
+            self.tira(cr, ancho - MASTER, MASTER, alto, "MASTER", (0.36, 0.55, 0.95), &m.motor.master, self.e.nivel_master.get(), false, false, None, None);
         }
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn tira(&self, cr: &cairo::Context, x0: f64, w: f64, h: f64, nombre: &str, (r, g, b): (f64, f64, f64), p: &engine::Params, nivel: f32, elegida: bool, con_ms: bool, fx: Option<&[Arc<engine::Fx>]>) {
+    fn tira(&self, cr: &cairo::Context, x0: f64, w: f64, h: f64, nombre: &str, (r, g, b): (f64, f64, f64), p: &engine::Params, nivel: f32, elegida: bool, con_ms: bool, fx: Option<&[Arc<engine::Fx>]>, ruteo: Option<&str>) {
         // Fondo, separador y el color arriba.
         cr.set_source_rgba(1.0, 1.0, 1.0, if elegida { 0.06 } else { 0.0 });
         cr.rectangle(x0, 0.0, w, h);
@@ -362,6 +385,15 @@ impl Mixer {
                 texto(cr, x0 + w / 2.0, y + 11.0, &t, 8.5, false, true);
             }
         }
+        // Ruteo: a dónde sale y cuántos envíos tiene (clic: salida, envíos y ajustes de la pista).
+        if let Some(t) = ruteo {
+            let y = INSERTS + 4.0 * RANURA + 2.0;
+            redondeado(cr, x0 + 8.0, y, w - 16.0, RANURA - 2.0, 3.0);
+            cr.set_source_rgba(0.36, 0.55, 0.95, 0.22);
+            let _ = cr.fill();
+            cr.set_source_rgba(0.85, 0.89, 0.97, 0.95);
+            texto(cr, x0 + w / 2.0, y + 11.0, t, 8.5, false, true);
+        }
         // Fader con escala y medidor.
         let (f0, f1) = zona_fader(h);
         let pos_y = |pos: f64| f1 - pos * (f1 - f0);
@@ -410,6 +442,7 @@ enum Zona {
     Mute,
     Solo,
     Inserts,
+    Ruteo,
     Nada,
 }
 

@@ -1,0 +1,317 @@
+//! Inspector de la pista elegida: nombre, entrada y su ganancia, polaridad, retardo, transponer y
+//! velocidad (instrumentos), salida (Master o un bus), envíos a buses y su cadena de efectos.
+//! El mismo contenido va en el panel lateral (I) y en un panel flotante desde la tira del mixer.
+use crate::App;
+use gtk::prelude::*;
+use gtk::{Align, Box as Caja, Button, Label, Orientation};
+use nucleo::pista::{EntradaAudio, TipoPista};
+use std::{rc::Rc, sync::atomic::Ordering::Relaxed};
+
+fn leyenda(t: &str) -> Label {
+    let l = Label::new(Some(t));
+    l.add_css_class("leyenda");
+    l.set_halign(Align::Start);
+    l.set_margin_top(6);
+    l
+}
+
+/// Fila «etiqueta · control» compacta.
+fn fila(t: &str, control: &impl IsA<gtk::Widget>) -> Caja {
+    let f = Caja::new(Orientation::Horizontal, 6);
+    let l = Label::new(Some(t));
+    l.add_css_class("info");
+    l.set_width_chars(10);
+    l.set_xalign(0.0);
+    f.append(&l);
+    control.set_hexpand(true);
+    f.append(control);
+    f
+}
+
+fn avisar_cambio(e: &Rc<App>) {
+    e.cambios.set(true);
+    let f = e.al_cambiar.borrow().clone();
+    if let Some(f) = f {
+        f();
+    }
+}
+
+/// Las entradas que se pueden elegir con `canales` canales en la interfaz de audio.
+fn entradas(canales: usize) -> Vec<(EntradaAudio, String)> {
+    let mut v = vec![(EntradaAudio::Ninguna, "Ninguna".to_string())];
+    for c in (0..canales.saturating_sub(1)).step_by(2) {
+        v.push((EntradaAudio::Estereo(c), format!("Estéreo {}+{}", c + 1, c + 2)));
+    }
+    for c in 0..canales {
+        v.push((EntradaAudio::Mono(c), format!("Mono {}", c + 1)));
+    }
+    v
+}
+
+/// Vuelve a llenar `caja` con el inspector de la pista `k` (o un aviso si no hay pista elegida).
+pub fn llenar(e: &Rc<App>, k: Option<usize>, caja: &Caja) {
+    while let Some(h) = caja.first_child() {
+        caja.remove(&h);
+    }
+    let datos = k.and_then(|k| e.pistas.borrow().get(k).map(|p| (p.nombre.clone(), p.tipo, p.bus, p.entrada, p.salida, p.envios.clone(), p.params.clone(), p.fx.len())));
+    let (Some(k), Some((nombre, tipo, es_bus, entrada, salida, envios, params, n_fx))) = (k, datos) else {
+        let l = Label::new(Some("Elige una pista para ver sus ajustes."));
+        l.add_css_class("info");
+        l.set_halign(Align::Start);
+        caja.append(&l);
+        return;
+    };
+    // Nombre (se aplica al escribir).
+    let nombre_e = gtk::Entry::new();
+    nombre_e.set_text(&nombre);
+    {
+        let e = e.clone();
+        nombre_e.connect_changed(move |w| {
+            let t = w.text().trim().to_string();
+            if t.is_empty() {
+                return;
+            }
+            if let Some(p) = e.pistas.borrow_mut().get_mut(k) {
+                p.nombre = t;
+            }
+            avisar_cambio(&e);
+        });
+    }
+    caja.append(&leyenda(&format!("PISTA {} · {}", k + 1, if es_bus { "BUS" } else { match tipo { TipoPista::Audio => "AUDIO", TipoPista::Instrumento => "INSTRUMENTO", TipoPista::Video => "VIDEO" } })));
+    caja.append(&nombre_e);
+
+    // Entrada (pistas de audio que no son bus) y su ganancia.
+    if tipo == TipoPista::Audio && !es_bus {
+        caja.append(&leyenda("ENTRADA"));
+        let canales = e.motor.as_ref().map_or(0, |m| m.motor.in_channels);
+        let opciones = entradas(canales);
+        let nombres: Vec<&str> = opciones.iter().map(|(_, n)| n.as_str()).collect();
+        let lista = gtk::DropDown::from_strings(&nombres);
+        lista.set_selected(opciones.iter().position(|(o, _)| *o == entrada).unwrap_or(0) as u32);
+        {
+            let e = e.clone();
+            lista.connect_selected_notify(move |d| {
+                let Some((o, _)) = opciones.get(d.selected() as usize) else { return };
+                if let Some(p) = e.pistas.borrow_mut().get_mut(k) {
+                    p.entrada = *o;
+                }
+                e.reconstruir();
+                avisar_cambio(&e);
+            });
+        }
+        caja.append(&fila("Entrada", &lista));
+        let g = gtk::Scale::with_range(Orientation::Horizontal, -24.0, 24.0, 0.5);
+        g.set_value(20.0 * (params.in_gain.get().max(1e-6) as f64).log10());
+        g.set_draw_value(true);
+        g.set_value_pos(gtk::PositionType::Right);
+        g.add_mark(0.0, gtk::PositionType::Bottom, None);
+        {
+            let (p, e) = (params.clone(), e.clone());
+            g.connect_value_changed(move |s| {
+                p.in_gain.set(10f32.powf(s.value() as f32 / 20.0));
+                e.cambios.set(true);
+            });
+        }
+        caja.append(&fila("Ganancia dB", &g));
+    }
+
+    // Polaridad y retardo.
+    caja.append(&leyenda("SEÑAL"));
+    let fase = gtk::Switch::new();
+    fase.set_halign(Align::Start);
+    fase.set_active(params.invert.load(Relaxed));
+    {
+        let (p, e) = (params.clone(), e.clone());
+        fase.connect_state_set(move |_, v| {
+            p.invert.store(v, Relaxed);
+            e.cambios.set(true);
+            gtk::glib::Propagation::Proceed
+        });
+    }
+    caja.append(&fila("Polaridad Ø", &fase));
+    let sr = e.motor.as_ref().map_or(48_000, |m| m.motor.sample_rate) as f64;
+    let retardo = gtk::SpinButton::with_range(-200.0, 200.0, 0.5);
+    retardo.set_digits(1);
+    retardo.set_value(params.retardo.load(Relaxed) as f64 * 1000.0 / sr);
+    {
+        let (p, e) = (params.clone(), e.clone());
+        retardo.connect_value_changed(move |s| {
+            p.retardo.store((s.value() * sr / 1000.0).round() as i64, Relaxed);
+            e.cambios.set(true);
+        });
+    }
+    caja.append(&fila("Retardo ms", &retardo));
+    if tipo == TipoPista::Instrumento {
+        let tr = gtk::SpinButton::with_range(-24.0, 24.0, 1.0);
+        tr.set_value(params.transponer.load(Relaxed) as f64);
+        {
+            let (p, e) = (params.clone(), e.clone());
+            tr.connect_value_changed(move |s| {
+                p.transponer.store(s.value() as i32, Relaxed);
+                e.cambios.set(true);
+            });
+        }
+        caja.append(&fila("Transponer", &tr));
+        let vel = gtk::Scale::with_range(Orientation::Horizontal, -100.0, 100.0, 1.0);
+        vel.set_value(params.velocidad.get() as f64);
+        vel.set_draw_value(true);
+        vel.set_value_pos(gtk::PositionType::Right);
+        {
+            let (p, e) = (params.clone(), e.clone());
+            vel.connect_value_changed(move |s| {
+                p.velocidad.set(s.value() as f32);
+                e.cambios.set(true);
+            });
+        }
+        caja.append(&fila("Velocidad %", &vel));
+    }
+
+    // Salida: Master o un bus (los buses no salen a otro bus, así no hay ciclos).
+    let buses: Vec<(usize, String)> = e.pistas.borrow().iter().enumerate().filter(|(j, p)| p.bus && *j != k).map(|(j, p)| (j, p.nombre.clone())).collect();
+    caja.append(&leyenda("SALIDA Y ENVÍOS"));
+    if !es_bus {
+        let mut nombres = vec!["Master".to_string()];
+        nombres.extend(buses.iter().map(|(_, n)| n.clone()));
+        let refs: Vec<&str> = nombres.iter().map(String::as_str).collect();
+        let sal = gtk::DropDown::from_strings(&refs);
+        sal.set_selected(salida.and_then(|s| buses.iter().position(|(j, _)| *j == s)).map_or(0, |i| i as u32 + 1));
+        {
+            let (e, buses) = (e.clone(), buses.clone());
+            sal.connect_selected_notify(move |d| {
+                let i = d.selected() as usize;
+                if let Some(p) = e.pistas.borrow_mut().get_mut(k) {
+                    p.salida = if i == 0 { None } else { buses.get(i - 1).map(|b| b.0) };
+                }
+                e.reconstruir();
+                avisar_cambio(&e);
+            });
+        }
+        caja.append(&fila("Salida", &sal));
+    }
+    // Envíos: nivel (posición de fader) y quitar.
+    for (i, (destino, g)) in envios.iter().copied().enumerate() {
+        let nombre_bus = e.pistas.borrow().get(destino).map(|p| p.nombre.clone()).unwrap_or_default();
+        let f = Caja::new(Orientation::Horizontal, 4);
+        let l = Label::new(Some(&format!("→ {nombre_bus}")));
+        l.add_css_class("info");
+        l.set_width_chars(10);
+        l.set_xalign(0.0);
+        l.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        let s = gtk::Scale::with_range(Orientation::Horizontal, 0.0, 1.0, 0.005);
+        s.set_hexpand(true);
+        s.set_value(engine::fader_pos(g) as f64);
+        let db = Label::new(Some(&db_txt(g)));
+        db.add_css_class("valor-fx");
+        db.set_width_chars(6);
+        {
+            let (e, db) = (e.clone(), db.clone());
+            s.connect_value_changed(move |s| {
+                let g = engine::fader_gain(s.value() as f32);
+                db.set_text(&db_txt(g));
+                if let Some(env) = e.pistas.borrow_mut().get_mut(k).and_then(|p| p.envios.get_mut(i)) {
+                    env.1 = g;
+                }
+                e.reconstruir();
+                e.cambios.set(true);
+            });
+        }
+        let quitar = Button::with_label("×");
+        quitar.add_css_class("chico");
+        {
+            let (e, c) = (e.clone(), caja.clone());
+            quitar.connect_clicked(move |_| {
+                e.paso(false);
+                if let Some(p) = e.pistas.borrow_mut().get_mut(k)
+                    && i < p.envios.len()
+                {
+                    p.envios.remove(i);
+                }
+                e.reconstruir();
+                avisar_cambio(&e);
+                llenar(&e, Some(k), &c);
+            });
+        }
+        f.append(&l);
+        f.append(&s);
+        f.append(&db);
+        f.append(&quitar);
+        caja.append(&f);
+    }
+    if !es_bus {
+        let agregar = Caja::new(Orientation::Horizontal, 4);
+        agregar.add_css_class("linked");
+        let destinos: Vec<(Option<usize>, String)> = buses.iter().filter(|(j, _)| !envios.iter().any(|en| en.0 == *j)).map(|(j, n)| (Some(*j), format!("→ {n}"))).chain([(None, "+ Bus nuevo".to_string())]).collect();
+        let flujo = gtk::FlowBox::new();
+        flujo.set_selection_mode(gtk::SelectionMode::None);
+        flujo.set_max_children_per_line(3);
+        for (destino, t) in destinos {
+            let b = Button::with_label(&t);
+            b.add_css_class("chico");
+            b.set_tooltip_text(Some("Agregar un envío (después del fader) a este bus"));
+            let (e, c) = (e.clone(), caja.clone());
+            b.connect_clicked(move |_| {
+                e.paso(false);
+                let b = destino.unwrap_or_else(|| nueva_bus(&e));
+                if let Some(p) = e.pistas.borrow_mut().get_mut(k)
+                    && !p.envios.iter().any(|en| en.0 == b)
+                {
+                    p.envios.push((b, 10f32.powf(-12.0 / 20.0)));
+                }
+                e.reconstruir();
+                avisar_cambio(&e);
+                llenar(&e, Some(k), &c);
+            });
+            flujo.insert(&b, -1);
+        }
+        caja.append(&flujo);
+    }
+
+    // Efectos: abre el panel de la cadena.
+    caja.append(&leyenda("EFECTOS"));
+    let fx = Button::with_label(&if n_fx == 0 { "Agregar efectos…".to_string() } else { format!("{n_fx} efecto(s) · editar…") });
+    {
+        let e = e.clone();
+        fx.connect_clicked(move |b| {
+            let (w, h) = (b.width() as f64, b.height() as f64);
+            crate::efectos_ui::abrir(&e, k, b, w / 2.0, h);
+        });
+    }
+    caja.append(&fx);
+}
+
+fn db_txt(g: f32) -> String {
+    if g <= 1e-6 { "−∞".into() } else { format!("{:+.1}", 20.0 * g.log10()) }
+}
+
+/// Agrega una pista bus al final (sin entrada) y devuelve su índice.
+pub fn nueva_bus(e: &Rc<App>) -> usize {
+    let mut pistas = e.pistas.borrow_mut();
+    let n = pistas.iter().filter(|p| p.bus).count() + 1;
+    let i = pistas.len();
+    let mut p = nucleo::pista::Pista::nueva(format!("Bus {n}"), nucleo::pista::COLORES[(i + 5) % nucleo::pista::COLORES.len()], TipoPista::Audio, vec![]);
+    p.bus = true;
+    p.entrada = EntradaAudio::Ninguna;
+    pistas.push(p);
+    i
+}
+
+/// El inspector de la pista `k` en un panel flotante (desde la tira del mixer).
+pub fn abrir(e: &Rc<App>, k: usize, sobre: &impl IsA<gtk::Widget>, x: f64, y: f64) {
+    let pop = gtk::Popover::new();
+    pop.set_parent(sobre);
+    pop.set_pointing_to(Some(&gtk::gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
+    pop.add_css_class("panel-efectos");
+    let caja = Caja::new(Orientation::Vertical, 4);
+    caja.set_margin_top(8);
+    caja.set_margin_bottom(8);
+    caja.set_margin_start(10);
+    caja.set_margin_end(10);
+    caja.set_size_request(280, -1);
+    llenar(e, Some(k), &caja);
+    pop.set_child(Some(&caja));
+    pop.connect_closed(|p| {
+        let p = p.clone();
+        gtk::glib::idle_add_local_once(move || p.unparent());
+    });
+    pop.popup();
+}
