@@ -1,0 +1,326 @@
+# Roadmap: la interfaz de QUANTUM en GTK 4
+
+Plan para rehacer la interfaz de QUANTUM con **Rust + GTK 4** (gtk4-rs), sin perder nada de lo que
+hoy hace la interfaz de Slint y sin dejar nunca de tener un DAW que funcione.
+
+- **Estado:** planificado, sin empezar.
+- **Rama sugerida:** `interfaz-gtk`, a partir de `interfaz-nueva`.
+- **Regla de oro:** la interfaz de Slint (`quantum-nuevo`) sigue siendo la que se instala hasta que
+  la de GTK la iguale en todo (etapa 8). Las dos conviven en el repositorio mientras tanto.
+
+---
+
+## 1. Por qué GTK
+
+| Tema | Slint (hoy) | GTK 4 |
+|---|---|---|
+| Créditos | La licencia gratuita exige mostrar el crédito de Slint en la app (o pagar, o usar GPL). | Ninguno dentro de la app. |
+| Licencia | Royalty-free con atribución / GPL / comercial. | gtk4-rs: MIT. GTK, GLib, Pango, GDK: LGPL 2.1+. Cairo: LGPL/MPL. Permite software cerrado si se enlaza de forma dinámica. |
+| Dibujo | Software (el de GPU dibujaba mal el texto en NVIDIA X11). Límite de 32 767 px por rectángulo, que ya causó cierres. | GSK con GPU (OpenGL/Vulkan) y respaldo Cairo. Sin ese límite práctico. |
+| Wayland | winit 0.30 no recibe archivos soltados en Wayland: hoy se fuerza X11. | Nativo, también arrastrar y soltar (`DropTarget`). |
+| Varias ventanas y pantallas | Posible, con límites (tema, captura). | Nativo (`gtk::Window`). |
+| Accesibilidad, IME, portapapeles, diálogos | Parcial (usamos `rfd` para los diálogos). | Completo (`FileDialog`, AT-SPI, métodos de entrada). |
+| Multiplataforma | Linux, Windows y macOS. | Linux excelente. Windows bien (más peso al instalar). macOS funciona, con menos integración nativa. |
+
+**Obligaciones de la LGPL** (no son créditos en pantalla):
+
+- Enlazar GTK de forma **dinámica**, que es lo normal con gtk4-rs.
+- En Windows y macOS, donde se distribuyen las bibliotecas de GTK junto a QUANTUM:
+  - incluir el texto de la LGPL y los avisos de copyright en la carpeta del programa (por ejemplo `licencias/`);
+  - permitir que el usuario cambie esas bibliotecas por otras versiones, cosa que el enlace dinámico ya cumple.
+- En Linux GTK viene con el sistema: no hay que distribuir nada.
+- **No usar libadwaita** como base visual: es LGPL igual, pero da aspecto «GNOME», que no queremos en Windows y macOS. El aspecto lo da nuestro propio CSS (ver §4.4).
+
+---
+
+## 2. Qué se conserva y qué se rehace
+
+- **Se conserva sin tocar:**
+  - `crates/engine`: audio, DSP, efectos, plugins, MIDI, IA de separación, Sync, Opto, EQ, etc.
+  - `crates/project`: formato de canción y exportación.
+- **Se separa (etapa 0):** la lógica de la interfaz que no es de Slint pasa a un crate nuevo `crates/nucleo`. Hoy vive mezclada en `crates/interfaz`: `main.rs` tiene 7 223 líneas, unas 218 llamadas a la ventana de Slint, y 35 módulos más. Las dos interfaces van a usar este núcleo.
+- **Se rehace:** todo lo visual, que hoy son unas 11 100 líneas de `.slint` en 18 archivos, más el cableado de eventos y la actualización de vistas.
+
+Volumen estimado de la interfaz nueva: entre 15 000 y 20 000 líneas de Rust. Los widgets propios dibujados a mano (arreglo, ondas, mixer, editores) son la mayor parte.
+
+---
+
+## 3. Arquitectura nueva
+
+```
+crates/
+  engine/          (igual)
+  project/         (igual)
+  nucleo/          NUEVO: estado de la canción y lógica de edición, sin interfaz
+  interfaz/        Slint (la actual), usa nucleo; se borra en la etapa 8
+  interfaz-gtk/    NUEVO: binario `quantum-gtk`, usa nucleo
+    src/
+      main.rs            arranque, gtk::Application, ventana principal
+      app/               acciones (gio::SimpleAction), atajos, menús (gio::Menu)
+      tema/              CSS con los colores de QUANTUM, íconos SVG, fuentes
+      widgets/           widgets propios (subclases de gtk::Widget con snapshot)
+        arreglo/         regla, carriles globales, pistas, regiones, automatización
+        onda.rs          texturas de onda por nivel de zoom (gdk::MemoryTexture)
+        perilla.rs, fader.rs, medidor.rs, deslizador.rs
+        mixer/           tiras, inserts micro, envíos, buses
+        dispositivos/    tarjetas, editor de EQ, editor de dinámica, Voz Limpia
+        pianoroll.rs, partitura.rs, afinacion.rs, espectro.rs
+      ventanas/          Master, Sync, separador, metrónomo, importar, exportar, preferencias…
+      vivo.rs            refresco a 30–60 fps (glib::timeout / tick callback)
+      captura.rs         capturas PNG sin pantalla para revisar el diseño
+```
+
+### 3.1 El núcleo (`nucleo`)
+
+- **`Estado`** sin tipos de interfaz:
+  - pistas, regiones, selección, historial (`paso`/`gesto`), canción y ajustes;
+  - acordes, tempo, secciones;
+  - automatización, controles MIDI (MIDI Learn) y grabación;
+  - importar, separar con IA, masterización, Sync, presets y afinación.
+- **Vistas como datos puros:** en vez de `ModelRc`, cada módulo devuelve `struct`s simples que cada interfaz convierte a sus widgets. Por ejemplo `RegionVista`, `CanalVista`, `DispositivoVista`, `CancionMaster`.
+- **Avisos:** los hilos (decodificar, separar, exportar, igualar) siguen usando canales (`mpsc`). La interfaz los revisa en su temporizador.
+- **Pruebas:** las 27 de la interfaz que no son visuales pasan al núcleo. La interfaz de Slint sigue funcionando igual: es la prueba de que la separación no rompió nada.
+
+### 3.2 Modelo de hilos
+
+- GTK corre en el hilo principal. El motor ya es *lock-free* (atómicos, `ArcSwap`, colas `rtrb`), así que no cambia nada.
+- **Refresco en vivo** (medidores, cursor, visores, aguja del Opto, ondas que se graban):
+  - `widget.add_tick_callback` en los widgets animados, sincronizado con la pantalla;
+  - `glib::timeout_add_local(33 ms)` para el resto.
+- **Hilos de trabajo:** `glib::MainContext::spawn_local` con `async-channel` reemplaza el sondeo de canales donde convenga.
+
+### 3.3 Dibujo de lo pesado
+
+- **Arreglo, mixer y editores:** widgets propios que dibujan en `snapshot()` con GSK, con la GPU.
+  - Solo se dibuja lo visible, y las ondas como texturas.
+  - Nada de miles de widgets hijos: una región **no** es un widget, es un rectángulo dibujado.
+- **Ondas:** picos precalculados (como hoy `AudioBuf::peaks`) y luego texturas por región y nivel de zoom, en un caché LRU. Una onda cambia solo al editar o grabar.
+- **Texto:** Pango, con la fuente Noto Sans incluida. Bravura para la partitura.
+- **Respaldo:** si una máquina no tiene GPU, GSK usa Cairo y todo sigue funcionando.
+
+---
+
+## 4. Decisiones técnicas
+
+1. **Versiones:** GTK ≥ 4.12 (Ubuntu 24.04 trae 4.14), crate `gtk4` 0.9 con la característica `v4_12`, y `glib`, `gio`, `gdk4`, `gsk4`, `pango`, `graphene` de la misma familia.
+2. **Diálogos:** `gtk::FileDialog`, que reemplaza `rfd`. Sigue existiendo el modo `QUANTUM_SIN_DIALOGOS` para pruebas.
+3. **Menús y atajos:**
+   - barra de menús con `gio::Menu` y `PopoverMenuBar`;
+   - acciones `app.*` y `win.*`, con atajos por `set_accels_for_action` y `ShortcutController`;
+   - los mismos atajos de hoy: V, C, E, U, P, N, L, F, K, B, I, D, X, Ctrl+Z, etc.
+4. **Tema:**
+   - un CSS propio con los colores de `tema.slint` (fondo degradado, vidrio translúcido, acento, colores de pista y medidores);
+   - modo oscuro siempre; los íconos SVG actuales se reutilizan.
+5. **Arrastrar y soltar:**
+   - archivos desde el sistema con `DropTarget`, `gdk::FileList`, en Wayland y X11;
+   - dentro del DAW, con `DragSource` o con eventos propios del widget de arreglo.
+6. **Ventanas de plugins:**
+   - las nuestras son `gtk::Window` aparte (como hoy con ⧉);
+   - las de VST3, VST2 y LV2 siguen siendo ventanas nativas propias, como ahora en `plugins.rs`. GTK 4 no incrusta ventanas ajenas, y no hace falta.
+7. **Wayland:**
+   - se elimina la línea que forzaba X11 (`WAYLAND_DISPLAY`) y el renderizador por software forzado;
+   - los VST con ventana X11 siguen funcionando con XWayland.
+8. **Capturas para revisar el diseño:** `QUANTUM_CAPTURA=archivo.png`.
+   - La ventana se dibuja con `gtk::WidgetPaintable` y el renderizador de GSK, y se guarda como PNG.
+   - En una máquina sin pantalla corre con `GDK_BACKEND=broadway` o bajo Xvfb.
+   - Se mantienen los paneles de captura actuales (`mixer`, `dinamica`, `master`, `sync`…).
+
+---
+
+## 5. Etapas
+
+Cada etapa termina con un binario `quantum-gtk` que se puede abrir y probar, una lista de qué probar
+y capturas. Las horas son esfuerzo de desarrollo estimado; el calendario depende de cuántas sesiones
+se le dediquen.
+
+### Etapa 0 — Preparar el terreno (≈ 1 semana)
+
+- Crear `crates/nucleo` y mudar la lógica sin interfaz:
+  - `historial`, `cancion`, `proyecto`, `importar`, `secciones`, `asistente`, `tono`;
+  - `separar`, `masterizacion`, la lógica de `sync_voces`, `controles` y la lógica de `efectos` (textos de valores, perillas, presets);
+  - `grabacion`, `midi`, `afinar` y `librerias`.
+- Convertir las funciones `vista_*` en productoras de datos puros. El adaptador a Slint queda en `crates/interfaz`.
+- Crear `crates/interfaz-gtk` con una ventana vacía y compilarlo en Linux, Windows y macOS: compilación en CI y paquete mínimo.
+- **Listo cuando:**
+  - la interfaz de Slint funciona igual que antes y pasan todas las pruebas;
+  - `quantum-gtk` abre una ventana con el tema de QUANTUM en los tres sistemas.
+
+### Etapa 1 — Esqueleto y transporte (≈ 1 semana)
+
+- Ventana principal con:
+  - barra de menús (Archivo, Editar, Pista, Ver, Transporte, Ayuda);
+  - barra superior: logo, vistas Arreglo/Mixer/Master, transporte, herramientas, rejilla, zoom, tiempo, compás con metrónomo, BPM, métrica y paneles;
+  - barra de estado y paneles laterales vacíos (inspector y navegador).
+- Atajos de teclado, más abrir, guardar y guardar como.
+- Diálogo de cerrar sin guardar (guardar, no guardar, cancelar). El cierre real del programa ya funciona.
+- Pantalla de arranque y bienvenida: recientes, nuevo y demo.
+- Tempo: escribirlo, arrastrarlo o elegirlo con clic derecho. Métrica.
+- Responsivo desde el inicio: la barra se compacta en ventanas angostas.
+- **Listo cuando:** abre y guarda canciones, reproduce, para y graba con la barra, y el metrónomo suena.
+
+### Etapa 2 — El arreglo (≈ 3 semanas, la más importante)
+
+- Widget propio `Arreglo`:
+  - regla con compases y tiempos, más loop (arrastrar, encender o apagar con doble clic);
+  - carriles globales: Acordes, Tempo (tramos, arrastrar BPM) y Arreglo (secciones: duplicar, mover y borrar con *ripple*);
+  - cabeceras de pista: número, nombre editable, M, S, grabar, I (monitor), A (automatización), entrada, volumen, color, Dim;
+  - cabeceras que se arrastran para mover pistas, con su menú de clic derecho (incluye MIDI Learn, Sync, subir y bajar);
+  - regiones de audio con onda (texturas) y regiones MIDI con notas.
+- Edición de regiones:
+  - elegir, recuadro, mover (también a otra pista), copiar con Ctrl;
+  - recortar bordes, estirar, dividir con la cuchilla, borrar con la goma, silenciar;
+  - fundidos de entrada y salida, fundido cruzado al juntar, raya de ganancia.
+- Rejilla e imán, zoom con Ctrl+rueda, rueda configurable, alto de pista (ideal 92 px), escala de onda.
+- Automatización:
+  - carril de volumen, panorama o tono, con puntos (agregar, mover, borrar);
+  - lápiz (P) y modo Escribir con la perilla MIDI;
+  - curvas de tono en las regiones de audio.
+- Cursor y seguimiento: seguir la reproducción y saltar donde se graba, para no perder la grabación de vista.
+- Ondas que crecen mientras se graba.
+- Soltar archivos de audio desde el sistema: a una pista o a una pista nueva, en el lugar donde se sueltan.
+- Deshacer y rehacer con el historial del núcleo.
+- **Listo cuando:**
+  - se puede grabar, importar y editar una canción completa solo con la interfaz GTK;
+  - 60 fps con 30 pistas y zoom alto, sin el límite de tamaño que cerraba la de Slint.
+
+### Etapa 3 — Mixer e inspector (≈ 2 semanas)
+
+- Vista Mixer:
+  - tiras con fader, panorama, medidores con pico y M/S/grabar;
+  - entrada y salida, envíos a buses, master;
+  - vista micro de los inserts, con barras deslizables por parámetro, «Efectos abiertos» y Dim Solo con su nivel en dB.
+- Panel inferior Mixer en el arreglo (X), con alto ajustable.
+- Inspector: nombre, salida, envíos, fase, retardo, transponer, velocidad, automatización (Leer/Escribir/Apagada) y control MIDI (Aprender/Olvidar).
+- MIDI Learn en faders, panoramas y parámetros de efectos.
+- **Listo cuando:** se puede mezclar una canción completa (buses, envíos, master) y las perillas del A-49 mueven lo aprendido.
+
+### Etapa 4 — Efectos y plugins (≈ 3 semanas)
+
+- Panel Dispositivos (D):
+  - cadena de tarjetas: encender, quitar, mover, copiar, pegar cadena, presets, restablecer;
+  - las tarjetas se ajustan al ancho del panel.
+- Tarjeta genérica: perillas por parámetro con texto de valor, doble clic para restablecer y rueda.
+- Editores propios:
+  - **QUANTUM EQ:** curva, nodos, piano, analizador antes y después, M/S, bandas dinámicas con la curva viva, auto ganancia y escala;
+  - **Compresor y QUANTUM Opto:** aguja con inercia, curva de transferencia con el punto, historial, Comprimir/Limitar;
+  - **Voz Limpia:** espectrograma en vivo;
+  - **Curves, Tune, Pro** y el resto de los nativos.
+- Navegador de efectos: categorías, búsqueda, vista previa que se puede probar antes de agregar, y Sync en el grupo Voz.
+- Cualquier plugin en ventana aparte (⧉), que se puede mover a otra pantalla.
+- VST3, VST2 y LV2: escaneo, catálogo y ventana propia del plugin; instrumentos de plugin.
+- **Listo cuando:** todos los efectos nativos y los plugins se agregan, se editan y suenan igual que en Slint, con los presets.
+
+### Etapa 5 — Editores (≈ 3 semanas)
+
+- Piano roll: notas (agregar, mover, alargar, velocidad), rejilla, teclado que suena y regiones MIDI nuevas.
+- Partitura, con Bravura.
+- Afinación de voz: notas, arrastrar al semitono, dibujar el tono, enderezar, vibrato, sibilancias y escuchar.
+- Espectro: reparación por zonas (bajar, borrar, reparar), zoom y escuchar.
+- Asistente de acordes: sugerencias por complejidad, escuchar y poner.
+- Teclado MIDI en pantalla y teclados externos, con la etiqueta de su entrada.
+- **Listo cuando:** cada editor hace lo mismo que su versión en Slint, con sus atajos.
+
+### Etapa 6 — Ventanas y herramientas (≈ 2 semanas)
+
+- **Master:** canciones, ganancia y pausa, línea de tiempo, objetivos de entrega, LUFS (momentáneo, corto, integrado), true peak, LRA, correlación, historial, igualar, cadena de master y exportar el disco.
+- **QUANTUM Sync** en su ventana:
+  - guía y pistas a igualar, Tiempo/Tono/Volumen/Margen;
+  - alcance: toda la pista, parte marcada o loop;
+  - ondas Guía/Antes/Igualado con cabeceras para escuchar, «con la guía», zoom y cursor.
+- Separador con IA (motores procesador y GPU, instalar desde la app, instrumentos con color y dibujo, avance y cancelar).
+- Metrónomo y batería: modos, 15 estilos × 5 variaciones, patrón propio y renderizar.
+- Importar con modos de reparto y nombres de pista.
+- Exportar: WAV, FLAC, MP3, OGG, stems y la cola. Exportar a REAPER y a Ardour.
+- Preferencias: audio (dispositivo, frecuencia, búfer), autoguardado, rueda del mouse, carpetas.
+- Librerías de instrumentos: catálogo, descargar e instalar, instrumentos sampleados.
+- Pista de video.
+- **Listo cuando:** cada ventana funciona y se puede mover a otra pantalla cuando corresponde.
+
+### Etapa 7 — Paridad, rendimiento y empaquetado (≈ 2 semanas)
+
+- Repasar la lista de paridad (§6) completa, punto por punto.
+- **Rendimiento:**
+  - 60 fps al reproducir con medidores;
+  - CPU de la interfaz por debajo del 5 % en reposo y del 15 % reproduciendo (la de Slint por software está en ~14 %);
+  - abrir una canción de 30 pistas en menos de 2 s.
+- **Paquetes:**
+  - **Linux:** binario que usa el GTK del sistema, `install.sh` actualizado y Flatpak con el runtime de GNOME (opcional).
+  - **Windows:** GTK de gvsbuild o MSYS2 junto al `.exe`, instalador (`packaging/windows`) y carpeta `licencias/` con la LGPL.
+  - **macOS:** `.app` con las bibliotecas de GTK dentro (bundle propio o `gtk-mac-bundler`), firma y notarización, y licencias.
+- **Listo cuando:** los paquetes de los tres sistemas instalan y abren QUANTUM GTK en máquinas limpias.
+
+### Etapa 8 — Cambio y retiro de Slint (≈ 2–3 días)
+
+- `install.sh` y los paquetes instalan `quantum-gtk` como `quantum-daw`.
+- Una versión con las dos interfaces disponibles (`quantum-daw --slint`), por si hace falta volver.
+- Después: borrar `crates/interfaz`, `slint`, `slint-build`, `rfd` y el crédito de Slint de la app.
+- **Listo cuando:** ya nadie usa la interfaz de Slint y el repositorio no depende de ella.
+
+**Total estimado:** de 17 a 19 semanas de desarrollo. Desde la etapa 2 en adelante ya se puede usar
+QUANTUM GTK para el trabajo diario en partes: grabar y editar primero, mezclar después.
+
+---
+
+## 6. Lista de paridad (todo lo que la interfaz de Slint hace hoy)
+
+Se marca ✅ cuando la versión GTK lo hace igual o mejor.
+
+- **Canción**
+  - [ ] Nueva, abrir, guardar, guardar como, recientes y autoguardado.
+  - [ ] Cerrar preguntando si guardar (guardar / no guardar / cancelar).
+  - [ ] Demo, bienvenida y arranque.
+- **Transporte**
+  - [ ] Play, stop, grabar, inicio, final, loop y seguir.
+  - [ ] Cuenta previa, metrónomo (clic y batería), tempo (escribir, arrastrar, lista) y métrica.
+- **Arreglo**
+  - [ ] Pistas de audio, instrumento, bus y video.
+  - [ ] Renombrar, duplicar, color, mover arrastrando, subir y bajar, alto ideal.
+  - [ ] Regiones: mover, copiar, recortar, estirar, dividir, borrar, silenciar, fundidos, fundido cruzado y ganancia.
+  - [ ] Acordes, Tempo, Arreglo (secciones con *ripple*) y rejilla con imán.
+  - [ ] Automatización (puntos, lápiz, Escribir con MIDI) y curva de tono en audio.
+  - [ ] Soltar archivos desde el sistema e importar (mp3, mpeg, wav, flac, ogg, m4a, aiff…).
+  - [ ] Grabación con onda en vivo y vista que sigue la grabación.
+- **Mixer**
+  - [ ] Faders, panorama, medidores, M/S, entradas y salidas, envíos y buses, master.
+  - [ ] Inserts en vista micro con barras, Dim Solo y MIDI Learn.
+- **Inspector**
+  - [ ] Pista (fase, retardo, transponer, velocidad), automatización Leer/Escribir/Apagada y control MIDI.
+- **Efectos**
+  - [ ] Cadena, presets, copiar y pegar cadena, ventana aparte.
+  - [ ] EQ (con bandas dinámicas), Compresor, Opto y Voz Limpia con sus editores.
+  - [ ] Todos los nativos y los Pro.
+  - [ ] VST3, VST2 y LV2 con su ventana; instrumentos de plugin.
+- **Editores**
+  - [ ] Piano roll, partitura, afinación, espectro y asistente de acordes.
+- **Herramientas**
+  - [ ] Master (LUFS, objetivos, exportar disco).
+  - [ ] Sync (ondas, escucha, alcance).
+  - [ ] Separador IA (CPU y GPU).
+- **Otros**
+  - [ ] Exportar audio y stems, REAPER, Ardour.
+  - [ ] Preferencias de audio, librerías de instrumentos y teclados MIDI.
+- **Interfaz**
+  - [ ] Responsiva, ventanas en otras pantallas, Wayland nativo, capturas PNG para revisar el diseño.
+
+---
+
+## 7. Riesgos y cómo se manejan
+
+| Riesgo | Manejo |
+|---|---|
+| Separar el núcleo rompe la interfaz actual | La etapa 0 se hace con la interfaz de Slint funcionando y todas las pruebas pasando en cada paso. |
+| Rendimiento del arreglo con muchas pistas | Widget propio con dibujo solo de lo visible y ondas como texturas en caché; medir desde la etapa 2. |
+| GTK en Windows y macOS (peso, aspecto, empaquetado) | CI en los tres sistemas desde la etapa 0; CSS propio (no Adwaita); probar los paquetes temprano. |
+| Ventanas de VST en Wayland | Siguen como ventanas X11 propias (XWayland); igual que hoy. |
+| Diferencias de comportamiento entre las dos interfaces | Lista de paridad (§6) y las mismas capturas de revisión en las dos. |
+| El trabajo se hace largo | Cada etapa deja algo usable; Slint sigue instalado hasta la etapa 8. |
+
+---
+
+## 8. Cómo se trabaja cada etapa
+
+1. Rama propia desde `interfaz-gtk`, con un commit por funcionalidad.
+2. Compilar y pasar todas las pruebas (`cargo test -p engine -p nucleo -p interfaz -p interfaz-gtk`).
+3. Capturas PNG de lo nuevo en `capturas-novedades/`.
+4. Instalar `quantum-gtk` en paralelo a `quantum-daw` (no lo reemplaza hasta la etapa 8).
+5. Lista de qué probar en la app real.
