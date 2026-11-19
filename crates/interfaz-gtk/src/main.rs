@@ -1,14 +1,20 @@
-//! QUANTUM en GTK 4: esqueleto de la etapa 0 del roadmap (docs/roadmap-gtk.md).
+//! QUANTUM en GTK 4: la ventana principal con la barra de menús completa, la barra superior con los
+//! íconos de QUANTUM y el motor de audio real (transporte, metrónomo, tempo y métrica).
 //!
-//! Por ahora: la ventana principal con el tema de QUANTUM, la barra superior (vistas, transporte,
-//! herramientas, tiempo, BPM y métrica) y la barra de estado. Los botones todavía no hacen nada: se
-//! conectan al motor en la etapa 1, cuando la lógica de la interfaz esté en `crates/nucleo`.
+//! Lo que necesita la canción cargada (abrir, guardar, editar pistas) aparece en los menús pero
+//! desactivado hasta la etapa 0, parte 2, del roadmap (docs/roadmap-gtk.md).
 use gtk::prelude::*;
-use gtk::{Align, Application, ApplicationWindow, Box as Caja, Button, CssProvider, Label, Orientation, ToggleButton, gdk, glib};
+use gtk::{Align, Application, ApplicationWindow, Box as Caja, Button, CssProvider, Image, Label, Orientation, ToggleButton, gdk, gio, glib};
+use std::{
+    cell::Cell,
+    rc::Rc,
+    sync::{Arc, atomic::Ordering::Relaxed},
+};
 
 const ID: &str = "app.quantum.daw.gtk";
 
-/// Colores de QUANTUM (los mismos de `crates/interfaz/ui/tema.slint`), como CSS de GTK.
+/// Colores de QUANTUM (los de `tema.slint`). Todo en la misma grilla: cápsulas de 36 px, botones de
+/// 28 px con radio de 7 px, íconos de 16 px.
 const TEMA: &str = r#"
 window.quantum {
     background: linear-gradient(180deg, #121823 0%, #0d1118 45%, #0a0d13 100%);
@@ -16,91 +22,250 @@ window.quantum {
     font-family: "Noto Sans", sans-serif;
     font-size: 11px;
 }
+popovermenubar { background: transparent; padding: 0 6px; border-bottom: 1px solid rgba(255,255,255,0.05); }
+popovermenubar > item { padding: 4px 10px; border-radius: 6px; color: #c9ced8; }
+popovermenubar > item:selected { background: rgba(255,255,255,0.08); color: white; }
 .barra { padding: 8px 12px; border-bottom: 1px solid rgba(255,255,255,0.07); }
 .logo { font-size: 15px; font-weight: 800; letter-spacing: 1.5px; }
 .version { font-size: 9px; color: #6b7280; }
 .capsula {
-    background: rgba(255,255,255,0.03);
-    border: 1px solid rgba(255,255,255,0.11);
-    border-radius: 12px;
-    padding: 3px;
+    min-height: 36px;
+    background: rgba(255,255,255,0.035);
+    border: 1px solid rgba(255,255,255,0.10);
+    border-radius: 10px;
+    padding: 0 3px;
 }
-.capsula button {
-    background: transparent;
+.capsula > button, .capsula > menubutton > button {
+    min-height: 28px;
+    min-width: 28px;
+    padding: 0 6px;
+    margin: 4px 1px;
+    border-radius: 7px;
     border: none;
     box-shadow: none;
+    background: transparent;
     color: #c9ced8;
-    min-height: 26px;
-    min-width: 30px;
-    padding: 0 8px;
-    border-radius: 8px;
+    font-weight: 600;
 }
-.capsula button:hover { background: rgba(255,255,255,0.08); }
-.capsula button:checked, .capsula button.activo { background: #3b6fe0; color: white; }
-.capsula button.play { background: #3b6fe0; color: white; border-radius: 14px; }
-.capsula button.play:hover { background: #4d80f0; }
-.capsula button.grabar { color: #e5534b; }
+.capsula > button:hover, .capsula > menubutton > button:hover { background: rgba(255,255,255,0.08); }
+.capsula > button:checked { background: #3b6fe0; color: white; }
+.capsula > button.ambar:checked { background: #d9a43a; }
+.capsula > button.play { background: #3b6fe0; min-width: 34px; border-radius: 9px; }
+.capsula > button.play:hover { background: #4d80f0; }
+.capsula > button.grabar:checked { background: #d9473e; }
+.separador { min-width: 1px; margin: 9px 3px; background: rgba(255,255,255,0.10); }
+.rejilla { font-size: 10px; font-weight: 700; }
 .visor {
-    background: rgba(255,255,255,0.03);
-    border: 1px solid rgba(255,255,255,0.06);
-    border-radius: 12px;
-    padding: 3px 14px 5px 14px;
-}
-.visor .valor { font-size: 15px; font-weight: 800; font-feature-settings: "tnum"; }
-.visor .leyenda { font-size: 8px; letter-spacing: 1px; color: #6b7280; margin-bottom: 1px; }
-.lienzo {
-    background: rgba(0,0,0,0.25);
-    border: 1px solid rgba(255,255,255,0.07);
-    border-radius: 14px;
-    margin: 8px 12px;
-}
-.lienzo .titulo { font-size: 18px; font-weight: 800; }
-.lienzo .detalle { color: #8b93a3; }
-.reciente {
-    background: rgba(255,255,255,0.03);
+    min-height: 36px;
+    background: rgba(255,255,255,0.035);
     border: 1px solid rgba(255,255,255,0.07);
     border-radius: 10px;
-    padding: 8px 14px;
-    min-width: 420px;
+    padding: 0 12px;
 }
-.reciente .nombre { font-size: 12px; font-weight: 700; }
-.reciente .info { color: #8b93a3; font-size: 10px; }
-.seccion { font-size: 9.5px; font-weight: 800; letter-spacing: 1px; color: #8b93a3; margin-top: 18px; }
+.valor { font-size: 15px; font-weight: 800; font-feature-settings: "tnum"; }
+.valor.sonando { color: #4cc38a; }
+.leyenda { font-size: 8px; font-weight: 700; letter-spacing: 1px; color: #6b7280; }
+.panel {
+    background: rgba(0,0,0,0.22);
+    border: 1px solid rgba(255,255,255,0.07);
+    border-radius: 12px;
+    margin: 8px;
+}
+.panel .titulo { font-size: 10px; font-weight: 800; letter-spacing: 1px; color: #8b93a3; margin: 10px 12px; }
+.centro .grande { font-size: 18px; font-weight: 800; }
+.centro .detalle { color: #8b93a3; }
 .estado { padding: 4px 12px; color: #8b93a3; font-size: 10px; border-top: 1px solid rgba(255,255,255,0.07); }
 "#;
 
+/// Íconos de QUANTUM (los SVG de la interfaz de Slint), pintados del color de la barra y dibujados al
+/// doble de tamaño para que se vean nítidos en pantallas HiDPI.
+fn icono(nombre: &str) -> Image {
+    let svg: &[u8] = match nombre {
+        "inicio" => include_bytes!("../../interfaz/ui/iconos/inicio.svg"),
+        "detener" => include_bytes!("../../interfaz/ui/iconos/detener.svg"),
+        "reproducir" => include_bytes!("../../interfaz/ui/iconos/reproducir.svg"),
+        "pausa" => include_bytes!("../../interfaz/ui/iconos/pausa.svg"),
+        "grabar" => include_bytes!("../../interfaz/ui/iconos/grabar.svg"),
+        "final" => include_bytes!("../../interfaz/ui/iconos/final.svg"),
+        "loop" => include_bytes!("../../interfaz/ui/iconos/loop.svg"),
+        "seguir" => include_bytes!("../../interfaz/ui/iconos/seguir.svg"),
+        "puntero" => include_bytes!("../../interfaz/ui/iconos/puntero.svg"),
+        "cuchilla" => include_bytes!("../../interfaz/ui/iconos/cuchilla.svg"),
+        "borrar" => include_bytes!("../../interfaz/ui/iconos/borrar.svg"),
+        "silenciar" => include_bytes!("../../interfaz/ui/iconos/silenciar.svg"),
+        "lapiz" => include_bytes!("../../interfaz/ui/iconos/lapiz.svg"),
+        "iman" => include_bytes!("../../interfaz/ui/iconos/iman.svg"),
+        "lupa-menos" => include_bytes!("../../interfaz/ui/iconos/lupa-menos.svg"),
+        "lupa-mas" => include_bytes!("../../interfaz/ui/iconos/lupa-mas.svg"),
+        "metronomo" => include_bytes!("../../interfaz/ui/iconos/metronomo.svg"),
+        "inspector" => include_bytes!("../../interfaz/ui/iconos/inspector.svg"),
+        "panel" => include_bytes!("../../interfaz/ui/iconos/panel.svg"),
+        "biblioteca" => include_bytes!("../../interfaz/ui/iconos/biblioteca.svg"),
+        _ => b"",
+    };
+    let texto = String::from_utf8_lossy(svg).replace("#000", "#dfe3ea").replacen("<svg ", "<svg width=\"32\" height=\"32\" ", 1);
+    let img = match gdk::Texture::from_bytes(&glib::Bytes::from_owned(texto.into_bytes())) {
+        Ok(t) => Image::from_paintable(Some(&t)),
+        Err(_) => Image::new(),
+    };
+    img.set_pixel_size(16);
+    img
+}
+
 fn capsula() -> Caja {
-    let c = Caja::new(Orientation::Horizontal, 2);
+    let c = Caja::new(Orientation::Horizontal, 0);
     c.add_css_class("capsula");
     c.set_valign(Align::Center);
     c
 }
 
-fn boton(texto: &str, ayuda: &str) -> Button {
-    let b = Button::with_label(texto);
+fn separador() -> Caja {
+    let s = Caja::new(Orientation::Horizontal, 0);
+    s.add_css_class("separador");
+    s
+}
+
+/// Botón con ícono ligado a una acción (`app.algo` o `app.algo::valor`).
+fn boton(icono_: &str, accion: &str, ayuda: &str) -> Button {
+    let b = Button::new();
+    b.set_child(Some(&icono(icono_)));
+    b.set_detailed_action_name(accion);
     b.set_tooltip_text(Some(ayuda));
     b
 }
 
-/// Un visor de la barra (tiempo, posición, BPM, métrica): valor grande y leyenda.
-fn visor(valor: &str, leyenda: &str) -> Caja {
+fn interruptor(icono_: &str, accion: &str, ayuda: &str) -> ToggleButton {
+    let b = ToggleButton::new();
+    b.set_child(Some(&icono(icono_)));
+    b.set_detailed_action_name(accion);
+    b.set_tooltip_text(Some(ayuda));
+    b
+}
+
+/// Visor de la barra: valor grande arriba y leyenda abajo, centrados.
+fn visor(leyenda: &str, ancho: i32) -> (Caja, Label) {
     let c = Caja::new(Orientation::Vertical, 0);
     c.add_css_class("visor");
     c.set_valign(Align::Center);
-    let v = Label::new(Some(valor));
+    c.set_size_request(ancho, 36);
+    let dentro = Caja::new(Orientation::Vertical, 0);
+    dentro.set_valign(Align::Center);
+    dentro.set_vexpand(true);
+    let v = Label::new(None);
     v.add_css_class("valor");
     let l = Label::new(Some(leyenda));
     l.add_css_class("leyenda");
-    c.append(&v);
-    c.append(&l);
-    c
+    dentro.append(&v);
+    dentro.append(&l);
+    c.append(&dentro);
+    (c, v)
 }
 
-fn barra_superior() -> Caja {
+/// El motor de audio y sus flujos, que tienen que seguir vivos.
+struct Motor {
+    motor: Arc<engine::Engine>,
+    _flujos: Box<dyn std::any::Any>,
+}
+
+/// Lo que comparten las acciones y el refresco.
+struct App {
+    motor: Option<Motor>,
+    bpm: Cell<f32>,
+    metrica: Cell<(u32, u32)>,
+}
+
+impl App {
+    fn poner_tempo(&self, bpm: f32) {
+        let bpm = bpm.clamp(20.0, 300.0).round();
+        self.bpm.set(bpm);
+        if let Some(m) = &self.motor {
+            m.motor.tempo.store(Arc::new(vec![(0, bpm)]));
+        }
+    }
+    fn poner_metrica(&self, n: u32, d: u32) {
+        self.metrica.set((n, d));
+        if let Some(m) = &self.motor {
+            m.motor.beats.store(n, Relaxed);
+            m.motor.unit.store(d, Relaxed);
+        }
+    }
+}
+
+/// La barra de menús: Archivo, Editar, Pista, Ver, Transporte y Ayuda.
+fn menus() -> gio::Menu {
+    let seccion = |items: &[(&str, &str)]| {
+        let m = gio::Menu::new();
+        for (t, a) in items {
+            m.append(Some(t), Some(a));
+        }
+        m
+    };
+    let menu = |secciones: &[gio::Menu]| {
+        let m = gio::Menu::new();
+        for s in secciones {
+            m.append_section(None, s);
+        }
+        m
+    };
+    let barra = gio::Menu::new();
+    barra.append_submenu(Some("Archivo"), &menu(&[
+        seccion(&[("Nueva canción", "app.nueva"), ("Abrir…", "app.abrir"), ("Guardar", "app.guardar"), ("Guardar como…", "app.guardar-como")]),
+        seccion(&[("Importar audio…", "app.importar"), ("Exportar…", "app.exportar")]),
+        seccion(&[("Preferencias…", "app.preferencias")]),
+        seccion(&[("Salir", "app.salir")]),
+    ]));
+    barra.append_submenu(Some("Editar"), &menu(&[
+        seccion(&[("Deshacer", "app.deshacer"), ("Rehacer", "app.rehacer")]),
+        seccion(&[("Cortar", "app.cortar"), ("Copiar", "app.copiar"), ("Pegar", "app.pegar"), ("Borrar", "app.borrar")]),
+        seccion(&[("Puntero", "app.herramienta::0"), ("Cuchilla", "app.herramienta::1"), ("Goma", "app.herramienta::2"), ("Silenciar regiones", "app.herramienta::3"), ("Lápiz", "app.herramienta::4")]),
+    ]));
+    barra.append_submenu(Some("Pista"), &menu(&[
+        seccion(&[("Nueva pista de audio", "app.nueva-audio"), ("Nueva pista de instrumento", "app.nueva-instrumento"), ("Nueva pista de bus", "app.nueva-bus")]),
+        seccion(&[("Cambiar nombre…", "app.renombrar"), ("Duplicar pista", "app.duplicar"), ("Eliminar pista", "app.eliminar")]),
+    ]));
+    let ver = menu(&[
+        seccion(&[("Arreglo", "app.vista::0"), ("Mixer", "app.vista::1"), ("Master", "app.vista::2")]),
+        seccion(&[("Inspector", "app.inspector"), ("Panel inferior", "app.panel"), ("Biblioteca", "app.biblioteca")]),
+        seccion(&[("Acercar", "app.acercar"), ("Alejar", "app.alejar"), ("Ajustar a la rejilla", "app.iman")]),
+    ]);
+    ver.append_submenu(Some("Paso de la rejilla"), &seccion(&[("Compás", "app.rejilla::1"), ("1/2", "app.rejilla::2"), ("1/4", "app.rejilla::4"), ("1/8", "app.rejilla::8"), ("1/16", "app.rejilla::16")]));
+    barra.append_submenu(Some("Ver"), &ver);
+    let transporte = menu(&[
+        seccion(&[("Reproducir / pausa", "app.reproducir"), ("Detener", "app.detener"), ("Grabar", "app.grabar")]),
+        seccion(&[("Ir al inicio", "app.inicio"), ("Ir al final", "app.final")]),
+        seccion(&[("Loop", "app.loop"), ("Seguir la reproducción", "app.seguir"), ("Metrónomo", "app.metronomo")]),
+        seccion(&[("Subir el tempo", "app.tempo-mas"), ("Bajar el tempo", "app.tempo-menos")]),
+    ]);
+    transporte.append_submenu(Some("Métrica"), &seccion(&[("2/4", "app.metrica::2/4"), ("3/4", "app.metrica::3/4"), ("4/4", "app.metrica::4/4"), ("5/4", "app.metrica::5/4"), ("6/8", "app.metrica::6/8"), ("7/8", "app.metrica::7/8")]));
+    barra.append_submenu(Some("Transporte"), &transporte);
+    barra.append_submenu(Some("Ayuda"), &menu(&[seccion(&[("Atajos de teclado", "app.atajos"), ("Acerca de QUANTUM", "app.acerca")])]));
+    barra
+}
+
+fn construir(app: &Application) {
+    if let Some(ajustes) = gtk::Settings::default() {
+        ajustes.set_gtk_application_prefer_dark_theme(true);
+    }
+    let proveedor = CssProvider::new();
+    proveedor.load_from_string(TEMA);
+    if let Some(pantalla) = gdk::Display::default() {
+        gtk::style_context_add_provider_for_display(&pantalla, &proveedor, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
+    }
+
+    // Motor de audio con la configuración guardada (la misma que usa la interfaz de Slint).
+    let ajustes = nucleo::proyecto::Ajustes::cargar();
+    let (motor, aviso_motor) = match engine::Engine::start(&ajustes.audio()) {
+        Ok((motor, flujos)) => (Some(Motor { motor, _flujos: Box::new(flujos) }), String::new()),
+        Err(e) => (None, format!(" · sin audio: {e:#}")),
+    };
+    let estado = Rc::new(App { motor, bpm: Cell::new(120.0), metrica: Cell::new((4, 4)) });
+    estado.poner_tempo(120.0);
+    estado.poner_metrica(4, 4);
+
+    // ── Barra superior ──
     let barra = Caja::new(Orientation::Horizontal, 8);
     barra.add_css_class("barra");
-
-    // Logo.
+    barra.set_vexpand(false);
     let logo = Caja::new(Orientation::Vertical, 0);
     logo.set_valign(Align::Center);
     let nombre = Label::new(Some("QUANTUM"));
@@ -112,117 +277,348 @@ fn barra_superior() -> Caja {
     logo.append(&version);
     barra.append(&logo);
 
-    // Vistas: Arreglo, Mixer y Master (solo una a la vez).
     let vistas = capsula();
-    let arreglo = ToggleButton::with_label("Arreglo");
-    arreglo.set_active(true);
-    let mixer = ToggleButton::with_label("Mixer");
-    mixer.set_group(Some(&arreglo));
-    let master = ToggleButton::with_label("Master");
-    master.set_group(Some(&arreglo));
-    for b in [&arreglo, &mixer, &master] {
-        vistas.append(b);
+    for (k, t) in ["Arreglo", "Mixer", "Master"].iter().enumerate() {
+        let b = ToggleButton::with_label(t);
+        b.set_detailed_action_name(&format!("app.vista::{k}"));
+        vistas.append(&b);
     }
     barra.append(&vistas);
 
-    // Transporte.
     let transporte = capsula();
-    transporte.append(&boton("⏮", "Ir al inicio (Inicio)"));
-    transporte.append(&boton("■", "Detener"));
-    let play = boton("▶", "Reproducir (Espacio)");
+    transporte.append(&boton("inicio", "app.inicio", "Ir al inicio (Inicio)"));
+    transporte.append(&boton("detener", "app.detener", "Detener (otra vez: al inicio)"));
+    let play = boton("reproducir", "app.reproducir", "Reproducir / pausa (Espacio)");
     play.add_css_class("play");
     transporte.append(&play);
-    let grabar = boton("●", "Grabar en las pistas armadas (Ctrl+R)");
+    let grabar = interruptor("grabar", "app.grabar", "Grabar en las pistas armadas (Ctrl+R)");
     grabar.add_css_class("grabar");
     transporte.append(&grabar);
-    transporte.append(&boton("⏭", "Ir al final (Fin)"));
-    transporte.append(&boton("⟲", "Loop (L)"));
+    transporte.append(&boton("final", "app.final", "Ir al final (Fin)"));
+    transporte.append(&separador());
+    transporte.append(&interruptor("loop", "app.loop", "Loop (L)"));
+    transporte.append(&interruptor("seguir", "app.seguir", "Seguir la reproducción (F)"));
     barra.append(&transporte);
 
-    // Herramientas.
     let herramientas = capsula();
-    for (t, a) in [("↖", "Puntero (V)"), ("✂", "Cuchilla (C)"), ("⌫", "Goma (E)"), ("🔇", "Silenciar regiones (U)"), ("✎", "Lápiz: automatización (P)")] {
-        herramientas.append(&boton(t, a));
+    for (k, (i, a)) in [("puntero", "Puntero (V)"), ("cuchilla", "Cuchilla (C)"), ("borrar", "Goma (E)"), ("silenciar", "Silenciar regiones (U)"), ("lapiz", "Lápiz: automatización (P)")].iter().enumerate() {
+        herramientas.append(&interruptor(i, &format!("app.herramienta::{k}"), a));
     }
+    herramientas.append(&separador());
+    let iman = interruptor("iman", "app.iman", "Ajustar a la rejilla (N)");
+    iman.add_css_class("ambar");
+    herramientas.append(&iman);
+    let rejilla = gtk::MenuButton::new();
+    rejilla.set_label("1/4");
+    rejilla.set_always_show_arrow(false);
+    rejilla.add_css_class("rejilla");
+    rejilla.set_tooltip_text(Some("Paso de la rejilla"));
+    let menu_rejilla = gio::Menu::new();
+    for (t, v) in [("Compás", 1), ("1/2", 2), ("1/4", 4), ("1/8", 8), ("1/16", 16)] {
+        menu_rejilla.append(Some(t), Some(&format!("app.rejilla::{v}")));
+    }
+    rejilla.set_menu_model(Some(&menu_rejilla));
+    herramientas.append(&rejilla);
+    herramientas.append(&separador());
+    herramientas.append(&boton("lupa-menos", "app.alejar", "Alejar (Ctrl+−)"));
+    herramientas.append(&boton("lupa-mas", "app.acercar", "Acercar (Ctrl++)"));
     barra.append(&herramientas);
 
-    barra.append(&visor("0:00.0", "TIEMPO"));
-    barra.append(&visor("1.1.1", "POSICIÓN"));
-    barra.append(&visor("120", "BPM"));
-    barra.append(&visor("4/4", "MÉTRICA"));
+    let (caja_tiempo, tiempo) = visor("TIEMPO", 96);
+    barra.append(&caja_tiempo);
+    let compas = capsula();
+    compas.append(&interruptor("metronomo", "app.metronomo", "Metrónomo (K)"));
+    let (caja_pos, posicion) = visor("POSICIÓN", 82);
+    caja_pos.remove_css_class("visor");
+    compas.append(&caja_pos);
+    barra.append(&compas);
+    let (caja_bpm, bpm) = visor("BPM", 66);
+    caja_bpm.set_tooltip_text(Some("Tempo: rueda del mouse ±1 (Mayús ±10) · Ctrl ↑ / Ctrl ↓"));
+    barra.append(&caja_bpm);
+    let (caja_metrica, metrica) = visor("MÉTRICA", 66);
+    caja_metrica.set_tooltip_text(Some("Métrica: clic para elegir"));
+    barra.append(&caja_metrica);
 
     let espacio = Caja::new(Orientation::Horizontal, 0);
     espacio.set_hexpand(true);
     barra.append(&espacio);
-
     let paneles = capsula();
-    for (t, a) in [("◧", "Inspector (I)"), ("⬓", "Panel inferior (D / X)"), ("◨", "Biblioteca (B)")] {
-        paneles.append(&boton(t, a));
-    }
+    paneles.append(&interruptor("inspector", "app.inspector", "Inspector (I)"));
+    paneles.append(&interruptor("panel", "app.panel", "Panel inferior (D)"));
+    paneles.append(&interruptor("biblioteca", "app.biblioteca", "Biblioteca (B)"));
     barra.append(&paneles);
-    barra
-}
 
-fn construir(app: &Application) {
-    // Barra de título y diálogos del sistema en oscuro, como el resto de QUANTUM.
-    if let Some(ajustes) = gtk::Settings::default() {
-        ajustes.set_gtk_application_prefer_dark_theme(true);
-    }
-    let proveedor = CssProvider::new();
-    proveedor.load_from_string(TEMA);
-    if let Some(pantalla) = gdk::Display::default() {
-        gtk::style_context_add_provider_for_display(&pantalla, &proveedor, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
-    }
+    // ── Cuerpo: inspector, centro y biblioteca; abajo, el panel inferior ──
+    let panel = |titulo: &str, ancho: i32, alto: i32| {
+        let p = Caja::new(Orientation::Vertical, 0);
+        p.add_css_class("panel");
+        p.set_size_request(ancho, alto);
+        let t = Label::new(Some(titulo));
+        t.add_css_class("titulo");
+        t.set_halign(Align::Start);
+        p.append(&t);
+        p
+    };
+    let inspector = panel("INSPECTOR", 250, -1);
+    let biblioteca = panel("BIBLIOTECA", 300, -1);
+    let inferior = panel("DISPOSITIVOS", -1, 240);
+    inspector.set_visible(false);
+    inferior.set_visible(false);
+    let centro = Caja::new(Orientation::Vertical, 6);
+    centro.add_css_class("panel");
+    centro.add_css_class("centro");
+    centro.set_hexpand(true);
+    centro.set_vexpand(true);
+    let titulo_vista = Label::new(Some("Arreglo"));
+    titulo_vista.add_css_class("grande");
+    titulo_vista.set_vexpand(true);
+    titulo_vista.set_valign(Align::End);
+    let detalle = Label::new(Some("Llega en la etapa 2 del roadmap (docs/roadmap-gtk.md)."));
+    detalle.add_css_class("detalle");
+    detalle.set_vexpand(true);
+    detalle.set_valign(Align::Start);
+    centro.append(&titulo_vista);
+    centro.append(&detalle);
+    let columna = Caja::new(Orientation::Vertical, 0);
+    columna.set_hexpand(true);
+    columna.append(&centro);
+    columna.append(&inferior);
+    let medio = Caja::new(Orientation::Horizontal, 0);
+    medio.set_vexpand(true);
+    medio.append(&inspector);
+    medio.append(&columna);
+    medio.append(&biblioteca);
+
+    let estado_txt = Label::new(Some(&format!("QUANTUM GTK · {} efectos de QUANTUM{aviso_motor}", nucleo::efectos::catalogo(false).len())));
+    estado_txt.add_css_class("estado");
+    estado_txt.set_halign(Align::Start);
+    estado_txt.set_ellipsize(gtk::pango::EllipsizeMode::End);
 
     let raiz = Caja::new(Orientation::Vertical, 0);
-    raiz.append(&barra_superior());
-
-    // Lugar del arreglo (etapa 2).
-    let lienzo = Caja::new(Orientation::Vertical, 6);
-    lienzo.add_css_class("lienzo");
-    lienzo.set_vexpand(true);
-    lienzo.set_valign(Align::Fill);
-    let centro = Caja::new(Orientation::Vertical, 6);
-    centro.set_valign(Align::Center);
-    centro.set_vexpand(true);
-    let titulo = Label::new(Some("QUANTUM en GTK 4"));
-    titulo.add_css_class("titulo");
-    let detalle = Label::new(Some("Esqueleto de la etapa 0: el arreglo, el mixer y los efectos llegan en las próximas etapas (docs/roadmap-gtk.md)."));
-    detalle.add_css_class("detalle");
-    centro.append(&titulo);
-    centro.append(&detalle);
-    // Canciones recientes (las lee el núcleo, igual que la interfaz de Slint).
-    let fichas: Vec<nucleo::tipos::Ficha> = nucleo::proyecto::recientes().iter().filter_map(|d| nucleo::proyecto::ficha(d)).take(6).collect();
-    if !fichas.is_empty() {
-        let s = Label::new(Some("CANCIONES RECIENTES"));
-        s.add_css_class("seccion");
-        centro.append(&s);
-        for f in &fichas {
-            let fila = Caja::new(Orientation::Vertical, 2);
-            fila.add_css_class("reciente");
-            fila.set_halign(Align::Center);
-            let n = Label::new(Some(&f.titulo));
-            n.add_css_class("nombre");
-            n.set_halign(Align::Start);
-            let i = Label::new(Some(&format!("{} pistas · {} · guardada {}", f.pistas, f.tempo, f.guardado)));
-            i.add_css_class("info");
-            i.set_halign(Align::Start);
-            fila.append(&n);
-            fila.append(&i);
-            centro.append(&fila);
-        }
-    }
-    lienzo.append(&centro);
-    raiz.append(&lienzo);
-
-    let efectos = nucleo::efectos::catalogo(false).len();
-    let estado = Label::new(Some(&format!("QUANTUM GTK · etapa 0 · núcleo compartido: {efectos} efectos de QUANTUM · {} canciones recientes", nucleo::proyecto::recientes().len())));
-    estado.add_css_class("estado");
-    estado.set_halign(Align::Start);
-    raiz.append(&estado);
-
+    raiz.append(&gtk::PopoverMenuBar::from_model(Some(&menus())));
+    raiz.append(&barra);
+    raiz.append(&medio);
+    raiz.append(&estado_txt);
     let ventana = ApplicationWindow::builder().application(app).title("QUANTUM").default_width(1440).default_height(880).child(&raiz).build();
     ventana.add_css_class("quantum");
+
+    // ── Acciones ──
+    let accion = |nombre: &str, f: Box<dyn Fn()>| {
+        let a = gio::SimpleAction::new(nombre, None);
+        a.connect_activate(move |_, _| f());
+        app.add_action(&a);
+        a
+    };
+    let interruptor_accion = |nombre: &str, inicial: bool, f: Box<dyn Fn(bool)>| {
+        let a = gio::SimpleAction::new_stateful(nombre, None, &inicial.to_variant());
+        a.connect_activate(move |a, _| {
+            let v = !a.state().and_then(|s| s.get::<bool>()).unwrap_or(false);
+            a.set_state(&v.to_variant());
+            f(v);
+        });
+        app.add_action(&a);
+    };
+    let eleccion = |nombre: &str, inicial: &str, f: Box<dyn Fn(&str)>| {
+        let a = gio::SimpleAction::new_stateful(nombre, Some(glib::VariantTy::STRING), &inicial.to_variant());
+        a.connect_activate(move |a, v| {
+            if let Some(v) = v.and_then(|v| v.get::<String>()) {
+                a.set_state(&v.to_variant());
+                f(&v);
+            }
+        });
+        app.add_action(&a);
+    };
+    let avisar = {
+        let l = estado_txt.clone();
+        move |t: &str| l.set_text(t)
+    };
+
+    // Lo que espera a la canción cargada (etapa 0, parte 2): visible pero desactivado.
+    for n in ["nueva", "abrir", "guardar", "guardar-como", "importar", "exportar", "preferencias", "deshacer", "rehacer", "cortar", "copiar", "pegar", "borrar", "nueva-audio", "nueva-instrumento", "nueva-bus", "renombrar", "duplicar", "eliminar", "final", "grabar"] {
+        accion(n, Box::new(|| {})).set_enabled(false);
+    }
+    {
+        let app = app.clone();
+        accion("salir", Box::new(move || app.quit()));
+    }
+    {
+        let (e, avisar) = (estado.clone(), avisar.clone());
+        accion("reproducir", Box::new(move || {
+            if let Some(m) = &e.motor {
+                let v = !m.motor.playing.load(Relaxed);
+                m.motor.playing.store(v, Relaxed);
+                avisar(if v { "Reproduciendo" } else { "En pausa" });
+            }
+        }));
+    }
+    {
+        let e = estado.clone();
+        accion("detener", Box::new(move || {
+            if let Some(m) = &e.motor
+                && !m.motor.playing.swap(false, Relaxed)
+            {
+                m.motor.pos.store(0, Relaxed);
+            }
+        }));
+    }
+    {
+        let e = estado.clone();
+        accion("inicio", Box::new(move || {
+            if let Some(m) = &e.motor {
+                m.motor.pos.store(0, Relaxed);
+            }
+        }));
+    }
+    {
+        let e = estado.clone();
+        interruptor_accion("loop", false, Box::new(move |v| {
+            if let Some(m) = &e.motor {
+                m.motor.looping.store(v, Relaxed);
+            }
+        }));
+    }
+    interruptor_accion("seguir", true, Box::new(|_| {}));
+    {
+        let (e, avisar) = (estado.clone(), avisar.clone());
+        interruptor_accion("metronomo", false, Box::new(move |v| {
+            if let Some(m) = &e.motor {
+                m.motor.metronome.store(v, Relaxed);
+            }
+            avisar(if v { "Metrónomo encendido" } else { "Metrónomo apagado" });
+        }));
+    }
+    interruptor_accion("iman", true, Box::new(|_| {}));
+    {
+        let r = rejilla.clone();
+        eleccion("rejilla", "4", Box::new(move |v| r.set_label(&format!("1/{v}"))));
+    }
+    {
+        let avisar = avisar.clone();
+        eleccion("herramienta", "0", Box::new(move |v| avisar(["Puntero", "Cuchilla", "Goma", "Silenciar regiones", "Lápiz"][v.parse::<usize>().unwrap_or(0).min(4)])));
+    }
+    {
+        let t = titulo_vista.clone();
+        eleccion("vista", "0", Box::new(move |v| t.set_text(["Arreglo", "Mixer", "Master"][v.parse::<usize>().unwrap_or(0).min(2)])));
+    }
+    for (nombre, p, inicial) in [("inspector", inspector.clone(), false), ("panel", inferior.clone(), false), ("biblioteca", biblioteca.clone(), true)] {
+        interruptor_accion(nombre, inicial, Box::new(move |v| p.set_visible(v)));
+    }
+    let zoom = Rc::new(Cell::new(40.0f32));
+    for (nombre, factor) in [("acercar", 1.4f32), ("alejar", 1.0 / 1.4)] {
+        let (z, avisar) = (zoom.clone(), avisar.clone());
+        accion(nombre, Box::new(move || {
+            z.set((z.get() * factor).clamp(4.0, 3000.0));
+            avisar(&format!("Zoom: {:.0} px por segundo", z.get()));
+        }));
+    }
+    for (nombre, d) in [("tempo-mas", 1.0f32), ("tempo-menos", -1.0)] {
+        let e = estado.clone();
+        accion(nombre, Box::new(move || e.poner_tempo(e.bpm.get() + d)));
+    }
+    {
+        let e = estado.clone();
+        eleccion("metrica", "4/4", Box::new(move |v| {
+            if let Some((n, d)) = v.split_once('/').and_then(|(n, d)| Some((n.parse().ok()?, d.parse().ok()?))) {
+                e.poner_metrica(n, d);
+            }
+        }));
+    }
+    {
+        let v = ventana.clone();
+        accion("atajos", Box::new(move || {
+            let texto = "Espacio — reproducir / pausa\nInicio — ir al inicio\nL — loop    F — seguir    K — metrónomo\nV C E U P — herramientas    N — imán\nCtrl + / Ctrl − — zoom\nCtrl ↑ / Ctrl ↓ — tempo\nI D B — paneles\nCtrl+Q — salir";
+            gtk::AlertDialog::builder().modal(true).message("Atajos de teclado").detail(texto).build().show(Some(&v));
+        }));
+    }
+    {
+        let v = ventana.clone();
+        accion("acerca", Box::new(move || {
+            gtk::AlertDialog::builder().modal(true).message(format!("QUANTUM {}", env!("CARGO_PKG_VERSION"))).detail("Estación de trabajo de audio digital. Interfaz en GTK 4 (en construcción).").build().show(Some(&v));
+        }));
+    }
+    for (a, teclas) in [
+        ("app.reproducir", &["space"][..]),
+        ("app.inicio", &["Home"]),
+        ("app.final", &["End"]),
+        ("app.loop", &["l"]),
+        ("app.seguir", &["f"]),
+        ("app.metronomo", &["k"]),
+        ("app.herramienta::0", &["v"]),
+        ("app.herramienta::1", &["c"]),
+        ("app.herramienta::2", &["e"]),
+        ("app.herramienta::3", &["u"]),
+        ("app.herramienta::4", &["p"]),
+        ("app.iman", &["n"]),
+        ("app.acercar", &["<Control>plus", "<Control>equal"]),
+        ("app.alejar", &["<Control>minus"]),
+        ("app.tempo-mas", &["<Control>Up"]),
+        ("app.tempo-menos", &["<Control>Down"]),
+        ("app.inspector", &["i"]),
+        ("app.panel", &["d"]),
+        ("app.biblioteca", &["b"]),
+        ("app.grabar", &["<Control>r"]),
+        ("app.abrir", &["<Control>o"]),
+        ("app.guardar", &["<Control>s"]),
+        ("app.deshacer", &["<Control>z"]),
+        ("app.salir", &["<Control>q"]),
+    ] {
+        app.set_accels_for_action(a, teclas);
+    }
+
+    // Tempo con la rueda; métrica con clic.
+    {
+        let rueda = gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::VERTICAL);
+        let e = estado.clone();
+        rueda.connect_scroll(move |c, _, dy| {
+            let paso = if c.current_event_state().contains(gdk::ModifierType::SHIFT_MASK) { 10.0 } else { 1.0 };
+            e.poner_tempo(e.bpm.get() - dy.signum() as f32 * paso);
+            glib::Propagation::Stop
+        });
+        caja_bpm.add_controller(rueda);
+    }
+    {
+        let m = gio::Menu::new();
+        for t in ["2/4", "3/4", "4/4", "5/4", "6/8", "7/8"] {
+            m.append(Some(t), Some(&format!("app.metrica::{t}")));
+        }
+        let pop = gtk::PopoverMenu::from_model(Some(&m));
+        pop.set_parent(&caja_metrica);
+        let clic = gtk::GestureClick::new();
+        clic.connect_released(move |_, _, _, _| pop.popup());
+        caja_metrica.add_controller(clic);
+    }
+
+    // ── Refresco en vivo (30 por segundo): solo se toca lo que cambió ──
+    {
+        let (e, tiempo, posicion, bpm, metrica, play) = (estado.clone(), tiempo.clone(), posicion.clone(), bpm.clone(), metrica.clone(), play.clone());
+        let previo = Rc::new(Cell::new((u64::MAX, false, 0f32, (0u32, 0u32))));
+        let (img_play, img_pausa) = (icono("reproducir"), icono("pausa"));
+        glib::timeout_add_local(std::time::Duration::from_millis(33), move || {
+            let (pos, sonando, sr) = e.motor.as_ref().map_or((0, false, 48_000), |m| (m.motor.pos.load(Relaxed), m.motor.playing.load(Relaxed), m.motor.sample_rate));
+            let ahora = (pos, sonando, e.bpm.get(), e.metrica.get());
+            let antes = previo.replace(ahora);
+            if ahora == antes {
+                return glib::ControlFlow::Continue;
+            }
+            let s = pos as f64 / sr as f64;
+            tiempo.set_text(&format!("{}:{:04.1}", (s / 60.0) as u32, s % 60.0));
+            let (n, d) = e.metrica.get();
+            let tiempos = s * e.bpm.get() as f64 / 60.0 * d as f64 / 4.0;
+            posicion.set_text(&format!("{}.{}.{}", (tiempos / n as f64) as u64 + 1, (tiempos % n as f64) as u64 + 1, (tiempos.fract() * 4.0) as u64 + 1));
+            if ahora.2 != antes.2 {
+                bpm.set_text(&format!("{:.0}", ahora.2));
+            }
+            if ahora.3 != antes.3 {
+                metrica.set_text(&format!("{n}/{d}"));
+            }
+            if sonando != antes.1 {
+                if sonando { tiempo.add_css_class("sonando") } else { tiempo.remove_css_class("sonando") }
+                play.set_child(Some(if sonando { &img_pausa } else { &img_play }));
+            }
+            glib::ControlFlow::Continue
+        });
+    }
+
     ventana.present();
     capturar_si_se_pide(app, &ventana);
 }
@@ -232,19 +628,16 @@ fn construir(app: &Application) {
 fn capturar_si_se_pide(app: &Application, ventana: &ApplicationWindow) {
     let Ok(ruta) = std::env::var("QUANTUM_CAPTURA") else { return };
     let (app, ventana) = (app.clone(), ventana.clone());
-    glib::timeout_add_local_once(std::time::Duration::from_millis(800), move || {
+    glib::timeout_add_local_once(std::time::Duration::from_millis(2000), move || {
         let (w, h) = (ventana.width() as f64, ventana.height() as f64);
         let pintable = gtk::WidgetPaintable::new(Some(&ventana));
         let snapshot = gtk::Snapshot::new();
         pintable.snapshot(&snapshot, w, h);
         match (snapshot.to_node(), ventana.native().and_then(|n| n.renderer())) {
-            (Some(nodo), Some(r)) => {
-                let textura = r.render_texture(&nodo, None);
-                match textura.save_to_png(&ruta) {
-                    Ok(()) => println!("Captura guardada en {ruta}"),
-                    Err(e) => eprintln!("No se pudo guardar la captura: {e}"),
-                }
-            }
+            (Some(nodo), Some(r)) => match r.render_texture(&nodo, None).save_to_png(&ruta) {
+                Ok(()) => println!("Captura guardada en {ruta}"),
+                Err(e) => eprintln!("No se pudo guardar la captura: {e}"),
+            },
             _ => eprintln!("No se pudo dibujar la ventana para la captura"),
         }
         app.quit();
@@ -253,7 +646,7 @@ fn capturar_si_se_pide(app: &Application, ventana: &ApplicationWindow) {
 
 fn main() -> glib::ExitCode {
     // La captura corre siempre aparte (si no, GTK le pasa el pedido a la ventana ya abierta).
-    let flags = if std::env::var_os("QUANTUM_CAPTURA").is_some() { gtk::gio::ApplicationFlags::NON_UNIQUE } else { gtk::gio::ApplicationFlags::empty() };
+    let flags = if std::env::var_os("QUANTUM_CAPTURA").is_some() { gio::ApplicationFlags::NON_UNIQUE } else { gio::ApplicationFlags::empty() };
     let app = Application::builder().application_id(ID).flags(flags).build();
     app.connect_activate(construir);
     app.run()
