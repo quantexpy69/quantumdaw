@@ -199,7 +199,7 @@ impl Mixer {
         } else if (54.0..=76.0).contains(&y) && tira.is_some() {
             let tercio = (w - 20.0) / 3.0;
             if x < x0 + 10.0 + tercio { Zona::Monitor } else if x < x0 + 10.0 + 2.0 * tercio { Zona::Mute } else { Zona::Solo }
-        } else if y >= INSERTS && y < INSERTS + 4.0 * RANURA && tira.is_some() {
+        } else if y >= INSERTS && y < INSERTS + 4.0 * RANURA {
             Zona::Inserts
         } else if y >= INSERTS + 4.0 * RANURA && y < INSERTS + 5.0 * RANURA + 2.0 && tira.is_some() {
             Zona::Ruteo
@@ -230,11 +230,10 @@ impl Mixer {
             Zona::Fader => *self.arrastre.borrow_mut() = Some(Arrastre { tira, fader: true, inicial: engine::fader_pos(gain) }),
             Zona::Pan => *self.arrastre.borrow_mut() = Some(Arrastre { tira, fader: false, inicial: pan }),
             Zona::Inserts => {
-                if let Some(k) = tira {
-                    self.area.queue_draw();
-                    crate::efectos_ui::abrir(&self.e, k, &self.area, x, y);
-                    return;
-                }
+                let cadena = tira.map_or(crate::efectos_ui::Cadena::Master, crate::efectos_ui::Cadena::Pista);
+                self.area.queue_draw();
+                crate::efectos_ui::abrir(&self.e, cadena, &self.area, x, y);
+                return;
             }
             Zona::Ruteo => {
                 if let Some(k) = tira {
@@ -303,7 +302,7 @@ impl Mixer {
         }
         let _ = cr.restore();
         if let Some(m) = &self.e.motor {
-            self.tira(cr, ancho - MASTER, MASTER, alto, "MASTER", (0.36, 0.55, 0.95), &m.motor.master, self.e.nivel_master.get(), false, false, None, None);
+            self.tira(cr, ancho - MASTER, MASTER, alto, "MASTER", (0.36, 0.55, 0.95), &m.motor.master, self.e.nivel_master.get(), false, false, Some(&m.motor.master_fx.load()), None);
         }
     }
 

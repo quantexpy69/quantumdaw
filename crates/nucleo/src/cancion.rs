@@ -448,6 +448,13 @@ pub fn guardar_ajustes(dir: &Path, a: &Ajustes) -> anyhow::Result<()> {
     p.save(dir)
 }
 
+/// Guarda en `dir` la cadena de efectos del Master (con el estado de los plugins).
+pub fn guardar_master(dir: &Path, fx: &[Arc<Fx>]) -> anyhow::Result<()> {
+    let mut p = project::Project::load(dir)?;
+    p.master_fx = fx.iter().map(|f| estado_fx(f)).collect();
+    p.save(dir)
+}
+
 /// Guarda en `dir` las pistas actuales y los ajustes. Cada pista parte de cómo estaba en disco
 /// (`Pista::original`: regiones, efectos, instrumento, automatización…) y toma de la pista su nombre,
 /// color, mezcla, envíos y salida; las pistas nuevas se guardan vacías. Lo demás de la canción queda

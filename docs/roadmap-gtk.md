@@ -449,3 +449,11 @@ Se marca ✅ cuando la versión GTK lo hace igual o mejor.
 - **Piano roll** (panel inferior, `pianoroll.rs`): doble clic en una región MIDI lo abre; doble clic en un lugar vacío de una pista de instrumento crea una región de un compás. Clic: nota nueva en la rejilla de semicorcheas; arrastrar: mover (tiempo y tono) o alargar desde el borde (Mayús: sin imán); doble clic o clic derecho: borrar; rueda sobre la nota: velocidad; teclado que suena; Ctrl+rueda zoom; cursor de reproducción. Todo se deshace.
 
 **Falta:** selección múltiple en el piano roll, partitura, editores propios (EQ, compresor, Opto, Voz Limpia), Master, Sync, separador, afinación y espectro.
+
+### Avance: editores propios y vista Master
+- **QUANTUM EQ** (`editores.rs`): curva total y de cada banda con sus colores, analizador, nodos que se arrastran (frecuencia y ganancia), doble clic para agregar banda, clic derecho para borrarla, rueda para el Q o la pendiente; muestra tipo, Hz, dB y Q de la banda elegida.
+- **Compresor y QUANTUM Opto:** curva de transferencia con el punto de la señal, aguja de reducción con inercia e historial de entrada, salida y reducción. Vivos solo mientras se ven.
+- **Panel de efectos genérico** para pistas y Master (`Cadena`); el mixer abre los inserts del Master desde su tira.
+- **Vista Master:** momentáneo, corto plazo, integrado, true peak, LRA y correlación; historial de corto plazo contra el objetivo de entrega (Spotify, Apple Music, CD…), reiniciar, exportar y la cadena del Master editable; se guarda con la canción.
+
+**Falta:** masterización de disco (varias canciones), Sync, separador, partitura, afinación y espectro.

@@ -11,6 +11,8 @@ mod inspector;
 mod exportar;
 mod preferencias;
 mod pianoroll;
+mod editores;
+mod master;
 
 use gtk::prelude::*;
 use gtk::{Align, Application, ApplicationWindow, Box as Caja, Button, CssProvider, Image, Label, Orientation, ToggleButton, gdk, gio, glib};
@@ -466,6 +468,9 @@ impl App {
         let Some(dir) = self.dir.borrow().clone() else { return Err("No hay una canción abierta".into()) };
         let a = nucleo::cancion::Ajustes { bpm: self.bpm.get(), metrica: self.metrica.get(), metronomo: self.metronomo.get(), looping: self.looping.get() };
         nucleo::cancion::guardar(&dir, &a, &self.pistas.borrow(), self.motor.as_ref().map_or(48_000, |m| m.motor.sample_rate)).map_err(|e| format!("No se pudo guardar: {e:#}"))?;
+        if let Some(mo) = &self.motor {
+            nucleo::cancion::guardar_master(&dir, &mo.motor.master_fx.load()).map_err(|e| format!("No se pudo guardar el Master: {e:#}"))?;
+        }
         self.cambios.set(false);
         Ok(format!("Guardada en {}", dir.display()))
     }
@@ -930,9 +935,8 @@ fn construir(app: &Application) {
     marco_mix.append(&mix.raiz);
     pila.add_named(&marco_mix, Some("mixer"));
     *mixer_hook.borrow_mut() = Some(mix.clone());
-    let master_vista = Label::new(Some("Master: llega en la etapa 6 (masterización)."));
-    master_vista.add_css_class("detalle");
-    pila.add_named(&master_vista, Some("master"));
+    let mas = master::Master::nuevo(&estado);
+    pila.add_named(&mas.raiz, Some("master"));
     let columna = Caja::new(Orientation::Vertical, 0);
     columna.set_hexpand(true);
     columna.append(&pila);
@@ -1533,7 +1537,7 @@ fn construir(app: &Application) {
         }));
     }
     {
-        let (pila, e, mix) = (pila.clone(), estado.clone(), mix.clone());
+        let (pila, e, mix, mas) = (pila.clone(), estado.clone(), mix.clone(), mas.clone());
         eleccion("vista", "0", Box::new(move |v| {
             let nombre = match v {
                 "1" => "mixer",
@@ -1543,6 +1547,9 @@ fn construir(app: &Application) {
             };
             if nombre == "mixer" {
                 mix.actualizar_rango();
+            }
+            if nombre == "master" {
+                mas.mostrar();
             }
             pila.set_visible_child_name(nombre);
         }));
@@ -1656,6 +1663,7 @@ fn construir(app: &Application) {
         let medidores = Cell::new((false, false));
         let (inspector, insp_caja) = (inspector.clone(), insp_caja.clone());
         let roll = roll.clone();
+        let mas = mas.clone();
         let insp_previo = Cell::new((Some(usize::MAX), usize::MAX));
         let (midi_luz, luz_midi) = (midi_luz.clone(), luz_midi.clone());
         let ultimo_midi = Cell::new(std::time::Instant::now());
@@ -1851,6 +1859,9 @@ fn construir(app: &Application) {
                 }
             } else {
                 insp_previo.set((Some(usize::MAX), usize::MAX));
+            }
+            if pila.visible_child_name().as_deref() == Some("master") {
+                mas.tick();
             }
             if roll.raiz.is_visible() && roll.raiz.is_mapped() {
                 roll.tick();

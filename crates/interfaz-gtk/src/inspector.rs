@@ -278,7 +278,7 @@ pub fn llenar(e: &Rc<App>, k: Option<usize>, caja: &Caja) {
         let e = e.clone();
         fx.connect_clicked(move |b| {
             let (w, h) = (b.width() as f64, b.height() as f64);
-            crate::efectos_ui::abrir(&e, k, b, w / 2.0, h);
+            crate::efectos_ui::abrir(&e, crate::efectos_ui::Cadena::Pista(k), b, w / 2.0, h);
         });
     }
     caja.append(&fx);

@@ -506,7 +506,7 @@ impl Arreglo {
                 // FX: la cadena de efectos de la pista, para agregar y editar aquí mismo.
                 Some(0) => {
                     self.area.queue_draw();
-                    crate::efectos_ui::abrir(&self.e, k, &self.area, x, y);
+                    crate::efectos_ui::abrir(&self.e, crate::efectos_ui::Cadena::Pista(k), &self.area, x, y);
                     return;
                 }
                 // I: escuchar la entrada (monitoreo).

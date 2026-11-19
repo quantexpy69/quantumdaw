@@ -6,8 +6,53 @@ use gtk::prelude::*;
 use gtk::{Align, Box as Caja, Button, Label, Orientation};
 use std::{rc::Rc, sync::Arc};
 
+/// De qué cadena se trata: la de una pista o la del Master.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Cadena {
+    Pista(usize),
+    Master,
+}
+
+/// Nombre y efectos de la cadena.
+fn leer(e: &App, k: Cadena) -> Option<(String, Vec<Arc<engine::Fx>>)> {
+    match k {
+        Cadena::Pista(k) => e.pistas.borrow().get(k).map(|p| (p.nombre.clone(), p.fx.clone())),
+        Cadena::Master => e.motor.as_ref().map(|m| ("MASTER".to_string(), (**m.motor.master_fx.load()).clone())),
+    }
+}
+
+/// Cambia la cadena (y rehace el grafo si es de una pista; la del Master la lee el motor directo).
+fn cambiar(e: &App, k: Cadena, f: impl FnOnce(&mut Vec<Arc<engine::Fx>>)) {
+    match k {
+        Cadena::Pista(k) => {
+            if let Some(p) = e.pistas.borrow_mut().get_mut(k) {
+                f(&mut p.fx);
+            }
+            e.reconstruir();
+        }
+        Cadena::Master => {
+            if let Some(m) = &e.motor {
+                let mut v = (**m.motor.master_fx.load()).clone();
+                f(&mut v);
+                m.motor.master_fx.store(Arc::new(v));
+            }
+        }
+    }
+}
+
+/// La cadena dentro de una caja (para la vista Master); se rellena con `rellenar`.
+pub fn caja(e: &Rc<App>, k: Cadena) -> Caja {
+    let c = Caja::new(Orientation::Vertical, 6);
+    llenar(e, k, &c);
+    c
+}
+
+pub fn rellenar(e: &Rc<App>, k: Cadena, c: &Caja) {
+    llenar(e, k, c);
+}
+
 /// Abre el panel de la pista `k`, apuntando a (x, y) de `sobre`.
-pub fn abrir(e: &Rc<App>, k: usize, sobre: &impl IsA<gtk::Widget>, x: f64, y: f64) {
+pub fn abrir(e: &Rc<App>, k: Cadena, sobre: &impl IsA<gtk::Widget>, x: f64, y: f64) {
     let pop = gtk::Popover::new();
     pop.set_parent(sobre);
     pop.set_pointing_to(Some(&gtk::gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
@@ -22,7 +67,7 @@ pub fn abrir(e: &Rc<App>, k: usize, sobre: &impl IsA<gtk::Widget>, x: f64, y: f6
     desplazar.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
     desplazar.set_propagate_natural_height(true);
     desplazar.set_max_content_height(560);
-    desplazar.set_min_content_width(300);
+    desplazar.set_min_content_width(460);
     desplazar.set_child(Some(&contenido));
     pop.set_child(Some(&desplazar));
     llenar(e, k, &contenido);
@@ -34,11 +79,11 @@ pub fn abrir(e: &Rc<App>, k: usize, sobre: &impl IsA<gtk::Widget>, x: f64, y: f6
     pop.popup();
 }
 
-fn llenar(e: &Rc<App>, k: usize, contenido: &Caja) {
+fn llenar(e: &Rc<App>, k: Cadena, contenido: &Caja) {
     while let Some(h) = contenido.first_child() {
         contenido.remove(&h);
     }
-    let Some(p) = e.pistas.borrow().get(k).map(|p| (p.nombre.clone(), p.fx.clone())) else { return };
+    let Some(p) = leer(e, k) else { return };
     let (nombre, fx) = p;
     let t = Label::new(Some(&format!("EFECTOS · {nombre}")));
     t.add_css_class("leyenda");
@@ -69,10 +114,7 @@ fn llenar(e: &Rc<App>, k: usize, contenido: &Caja) {
                 return;
             }
             e.paso(false);
-            if let Some(p) = e.pistas.borrow_mut().get_mut(k) {
-                p.fx.extend(nuevos);
-            }
-            e.reconstruir();
+            cambiar(&e, k, |fx| fx.extend(nuevos));
             avisar_cambio(&e);
             llenar(&e, k, &c);
         });
@@ -115,12 +157,11 @@ fn llenar(e: &Rc<App>, k: usize, contenido: &Caja) {
             let (e, c) = (e.clone(), contenido.clone());
             b.connect_clicked(move |_| {
                 e.paso(false);
-                if let Some(p) = e.pistas.borrow_mut().get_mut(k)
-                    && (destino as usize) < p.fx.len()
-                {
-                    p.fx.swap(i, destino as usize);
-                }
-                e.reconstruir();
+                cambiar(&e, k, |fx| {
+                    if (destino as usize) < fx.len() {
+                        fx.swap(i, destino as usize);
+                    }
+                });
                 avisar_cambio(&e);
                 llenar(&e, k, &c);
             });
@@ -132,12 +173,11 @@ fn llenar(e: &Rc<App>, k: usize, contenido: &Caja) {
             let (e, c) = (e.clone(), contenido.clone());
             quitar.connect_clicked(move |_| {
                 e.paso(false);
-                if let Some(p) = e.pistas.borrow_mut().get_mut(k)
-                    && i < p.fx.len()
-                {
-                    p.fx.remove(i);
-                }
-                e.reconstruir();
+                cambiar(&e, k, |fx| {
+                    if i < fx.len() {
+                        fx.remove(i);
+                    }
+                });
                 avisar_cambio(&e);
                 llenar(&e, k, &c);
             });
@@ -180,8 +220,16 @@ fn llenar(e: &Rc<App>, k: usize, contenido: &Caja) {
             });
             tarjeta.append(&lista);
         }
+        // Editor propio (EQ con su curva, compresor y Opto con su aguja), vivo mientras se ve.
+        let sr = e.motor.as_ref().map_or(48_000, |m| m.motor.sample_rate);
+        let ec = e.clone();
+        if let Some(ed) = crate::editores::editor(f, sr, Rc::new(move || ec.cambios.set(true))) {
+            tarjeta.append(&ed);
+        }
+        // El EQ tiene decenas de parámetros: se editan en su curva, no en deslizadores.
+        let solo_editor = f.kind == engine::FxKind::EqPro;
         // Parámetros: un deslizador por cada uno, con su valor escrito al lado.
-        for (j, (pn, min, max, defecto)) in f.defs().iter().copied().enumerate() {
+        for (j, (pn, min, max, defecto)) in f.defs().iter().copied().enumerate().filter(|_| !solo_editor) {
             let Some(atomo) = f.params.get(j) else { continue };
             let fila = Caja::new(Orientation::Horizontal, 6);
             let l = Label::new(Some(pn));
@@ -258,15 +306,15 @@ fn llenar(e: &Rc<App>, k: usize, contenido: &Caja) {
         let nombre_busqueda = ef.detalle_corto().to_lowercase();
         let b = Button::with_label(&ef.nombre());
         b.add_css_class("fila-cancion");
+        if let Some(l) = b.child().and_downcast::<Label>() {
+            l.set_xalign(0.0);
+        }
         b.set_tooltip_text(Some(&ef.descripcion()));
         let (e, c) = (e.clone(), contenido.clone());
         b.connect_clicked(move |_| {
             let Ok(nuevo) = ef.crear(sr) else { return };
             e.paso(false);
-            if let Some(p) = e.pistas.borrow_mut().get_mut(k) {
-                p.fx.push(Arc::new(nuevo));
-            }
-            e.reconstruir();
+            cambiar(&e, k, |fx| fx.push(Arc::new(nuevo)));
             avisar_cambio(&e);
             llenar(&e, k, &c);
         });
