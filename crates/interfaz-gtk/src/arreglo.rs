@@ -814,7 +814,7 @@ impl Arreglo {
                 cr.set_line_width(2.0);
                 if puntos.is_empty() {
                     // Sin puntos: la línea del valor de la pista.
-                    let v = if param == 1 { p.params.pan.get() } else { p.params.gain.get().clamp(0.0, 1.0) };
+                    let v = if param == 1 { p.params.pan.get() } else { engine::fader_pos(p.params.gain.get()) };
                     cr.move_to(CABECERA, Self::y_auto(param, v, y, h));
                     cr.line_to(ancho, Self::y_auto(param, v, y, h));
                     let _ = cr.stroke();

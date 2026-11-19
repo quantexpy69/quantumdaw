@@ -5,6 +5,7 @@
 //! desactivado hasta la etapa 0, parte 2, del roadmap (docs/roadmap-gtk.md).
 mod arreglo;
 mod inicio;
+mod mixer;
 
 use gtk::prelude::*;
 use gtk::{Align, Application, ApplicationWindow, Box as Caja, Button, CssProvider, Image, Label, Orientation, ToggleButton, gdk, gio, glib};
@@ -783,6 +784,7 @@ fn construir(app: &Application) {
     let inferior = panel("DISPOSITIVOS", -1, 240);
     inspector.set_visible(false);
     inferior.set_visible(false);
+    let mixer_hook: Rc<RefCell<Option<Rc<mixer::Mixer>>>>;
     // Página de inicio en pestañas (Canciones, Proyectos, Audio, MIDI).
     let titulo_vista = Label::new(Some("QUANTUM"));
     titulo_vista.add_css_class("grande");
@@ -798,7 +800,15 @@ fn construir(app: &Application) {
     let arr = arreglo::Arreglo::new(estado.clone());
     {
         let a = arr.clone();
-        *estado.al_cambiar.borrow_mut() = Some(Rc::new(move || a.redibujar()));
+        let m2: Rc<RefCell<Option<Rc<mixer::Mixer>>>> = Rc::new(RefCell::new(None));
+        let m3 = m2.clone();
+        *estado.al_cambiar.borrow_mut() = Some(Rc::new(move || {
+            a.redibujar();
+            if let Some(m) = m3.borrow().as_ref() {
+                m.actualizar_rango();
+            }
+        }));
+        mixer_hook = m2;
     }
     // Soltar archivos de audio desde el escritorio: sobre una pista de audio van a esa pista, en el
     // lugar donde se sueltan; en un lugar vacío, una pista nueva por archivo.
@@ -823,6 +833,15 @@ fn construir(app: &Application) {
     pila.set_vexpand(true);
     pila.add_named(&centro, Some("inicio"));
     pila.add_named(&marco, Some("arreglo"));
+    let mix = mixer::Mixer::new(estado.clone());
+    let marco_mix = Caja::new(Orientation::Vertical, 0);
+    marco_mix.add_css_class("panel");
+    marco_mix.append(&mix.raiz);
+    pila.add_named(&marco_mix, Some("mixer"));
+    *mixer_hook.borrow_mut() = Some(mix.clone());
+    let master_vista = Label::new(Some("Master: llega en la etapa 6 (masterización)."));
+    master_vista.add_css_class("detalle");
+    pila.add_named(&master_vista, Some("master"));
     let columna = Caja::new(Orientation::Vertical, 0);
     columna.set_hexpand(true);
     columna.append(&pila);
@@ -1325,8 +1344,19 @@ fn construir(app: &Application) {
         }));
     }
     {
-        let t = titulo_vista.clone();
-        eleccion("vista", "0", Box::new(move |v| t.set_text(["Arreglo", "Mixer", "Master"][v.parse::<usize>().unwrap_or(0).min(2)])));
+        let (pila, e, mix) = (pila.clone(), estado.clone(), mix.clone());
+        eleccion("vista", "0", Box::new(move |v| {
+            let nombre = match v {
+                "1" => "mixer",
+                "2" => "master",
+                _ if e.dir.borrow().is_some() => "arreglo",
+                _ => "inicio",
+            };
+            if nombre == "mixer" {
+                mix.actualizar_rango();
+            }
+            pila.set_visible_child_name(nombre);
+        }));
     }
     for (nombre, p, inicial) in [("inspector", inspector.clone(), false), ("panel", inferior.clone(), false), ("biblioteca", biblioteca.clone(), true)] {
         interruptor_accion(nombre, inicial, Box::new(move |v| p.set_visible(v)));
@@ -1431,7 +1461,7 @@ fn construir(app: &Application) {
         let (e, tiempo, posicion, bpm, metrica, play) = (estado.clone(), tiempo.clone(), posicion.clone(), bpm.clone(), metrica.clone(), play.clone());
         let previo = Rc::new(Cell::new((u64::MAX, false, 0f32, (0u32, 0u32))));
         let (img_play, img_pausa) = (icono("reproducir"), icono("pausa"));
-        let (lista, titulo_vista, detalle, estado_txt, app, ventana, pila, arr) = (lista.clone(), titulo_vista.clone(), detalle.clone(), estado_txt.clone(), app.clone(), ventana.clone(), pila.clone(), arr.clone());
+        let (lista, titulo_vista, detalle, estado_txt, app, ventana, pila, arr, mix) = (lista.clone(), titulo_vista.clone(), detalle.clone(), estado_txt.clone(), app.clone(), ventana.clone(), pila.clone(), arr.clone(), mix.clone());
         let (dsp, khz, disco, loop_txt, vu, nivel_vu) = (dsp.clone(), khz.clone(), disco.clone(), loop_txt.clone(), vu.clone(), nivel_vu.clone());
         let cuadro = Cell::new(0u32);
         let (midi_luz, luz_midi) = (midi_luz.clone(), luz_midi.clone());
@@ -1472,6 +1502,10 @@ fn construir(app: &Application) {
                         let n_pistas = c.pistas.len();
                         *e.pistas.borrow_mut() = c.pistas;
                         e.elegida.set((n_pistas > 0).then_some(0));
+                        // QUANTUM_VISTA=1: abre en el mixer (pruebas y capturas).
+                        if let Ok(v) = std::env::var("QUANTUM_VISTA") {
+                            app.activate_action("vista", Some(&v.to_variant()));
+                        }
                         // QUANTUM_PRUEBA_AUTO: automatización de ejemplo en la pista 1 y la 2 más alta.
                         if std::env::var_os("QUANTUM_PRUEBA_AUTO").is_some() {
                             let sr = e.motor.as_ref().map_or(48_000.0, |m| m.motor.sample_rate as f64);
@@ -1580,6 +1614,9 @@ fn construir(app: &Application) {
             drop(titulo);
             let (pos, sonando, sr) = e.motor.as_ref().map_or((0, false, 48_000), |m| (m.motor.pos.load(Relaxed), m.motor.playing.load(Relaxed), m.motor.sample_rate));
             arr.tick(pos as f64 / sr as f64, sonando, e.seguir.get());
+            if pila.visible_child_name().as_deref() == Some("mixer") {
+                mix.tick();
+            }
             let ahora = (pos, sonando, e.bpm.get(), e.metrica.get());
             let antes = previo.replace(ahora);
             if ahora == antes {

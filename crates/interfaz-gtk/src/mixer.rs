@@ -1,0 +1,384 @@
+//! El mixer, dibujado a mano en un solo lienzo como el arreglo: una tira por pista (color y
+//! nombre, panorama, M y S, fader con su escala en dB y medidor en vivo) y el Master a la derecha.
+//! Arrastrar el fader o el panorama los mueve (Mayús: fino); doble clic los vuelve a 0 dB / centro.
+use crate::App;
+use gtk::prelude::*;
+use gtk::{cairo, gdk, glib};
+use std::{
+    cell::{Cell, RefCell},
+    f64::consts::PI,
+    rc::Rc,
+    sync::atomic::Ordering::Relaxed,
+};
+
+const ANCHO: f64 = 92.0;
+const MASTER: f64 = 110.0;
+
+/// Qué se arrastra: la tira (`None` = master), si es el fader o el panorama, y el valor inicial.
+struct Arrastre {
+    tira: Option<usize>,
+    fader: bool,
+    inicial: f32,
+}
+
+pub struct Mixer {
+    pub raiz: gtk::Box,
+    area: gtk::DrawingArea,
+    hadj: gtk::Adjustment,
+    /// Nivel del medidor de cada tira (lineal, con caída) y del master.
+    niveles: RefCell<Vec<f32>>,
+    nivel_master: Cell<f32>,
+    arrastre: RefCell<Option<Arrastre>>,
+    e: Rc<App>,
+}
+
+fn redondeado(cr: &cairo::Context, x: f64, y: f64, w: f64, h: f64, r: f64) {
+    let r = r.min(w / 2.0).min(h / 2.0).max(0.0);
+    cr.new_sub_path();
+    cr.arc(x + w - r, y + r, r, -PI / 2.0, 0.0);
+    cr.arc(x + w - r, y + h - r, r, 0.0, PI / 2.0);
+    cr.arc(x + r, y + h - r, r, PI / 2.0, PI);
+    cr.arc(x + r, y + r, r, PI, 1.5 * PI);
+    cr.close_path();
+}
+
+fn texto(cr: &cairo::Context, x: f64, y: f64, t: &str, tam: f64, negrita: bool, centrado: bool) {
+    cr.select_font_face("Noto Sans", cairo::FontSlant::Normal, if negrita { cairo::FontWeight::Bold } else { cairo::FontWeight::Normal });
+    cr.set_font_size(tam);
+    let x = if centrado { x - cr.text_extents(t).map_or(0.0, |e| e.width() / 2.0) } else { x };
+    cr.move_to(x, y);
+    let _ = cr.show_text(t);
+}
+
+fn db_txt(gain: f32) -> String {
+    if gain <= 1e-6 { "−∞".into() } else { format!("{:+.1}", 20.0 * gain.log10()) }
+}
+
+/// Zona del fader en una tira de alto `h`: desde y hasta.
+fn zona_fader(h: f64) -> (f64, f64) {
+    (96.0, h - 34.0)
+}
+
+impl Mixer {
+    pub fn new(e: Rc<App>) -> Rc<Self> {
+        let area = gtk::DrawingArea::new();
+        area.set_hexpand(true);
+        area.set_vexpand(true);
+        let hadj = gtk::Adjustment::new(0.0, 0.0, 1.0, 20.0, 200.0, 1.0);
+        let barra = gtk::Scrollbar::new(gtk::Orientation::Horizontal, Some(&hadj));
+        let raiz = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        raiz.append(&area);
+        raiz.append(&barra);
+        let m = Rc::new(Self { raiz, area, hadj, niveles: RefCell::new(vec![]), nivel_master: Cell::new(0.0), arrastre: RefCell::new(None), e });
+        Self::conectar(&m);
+        m
+    }
+
+    fn conectar(m: &Rc<Self>) {
+        let w = Rc::downgrade(m);
+        m.area.set_draw_func(move |_, cr, a, h| {
+            if let Some(m) = w.upgrade() {
+                m.dibujar(cr, a as f64, h as f64);
+            }
+        });
+        let w = Rc::downgrade(m);
+        m.hadj.connect_value_changed(move |_| {
+            if let Some(m) = w.upgrade() {
+                m.area.queue_draw();
+            }
+        });
+        let w = Rc::downgrade(m);
+        m.area.connect_resize(move |_, _, _| {
+            if let Some(m) = w.upgrade() {
+                m.actualizar_rango();
+            }
+        });
+        let rueda = gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::BOTH_AXES);
+        let w = Rc::downgrade(m);
+        rueda.connect_scroll(move |_, dx, dy| {
+            if let Some(m) = w.upgrade() {
+                m.hadj.set_value(m.hadj.value() + (if dx != 0.0 { dx } else { dy }) * 40.0);
+            }
+            glib::Propagation::Stop
+        });
+        m.area.add_controller(rueda);
+        let gesto = gtk::GestureDrag::new();
+        let w = Rc::downgrade(m);
+        gesto.connect_drag_begin(move |_, x, y| {
+            if let Some(m) = w.upgrade() {
+                m.presionar(x, y);
+            }
+        });
+        let w = Rc::downgrade(m);
+        gesto.connect_drag_update(move |g, dx, dy| {
+            let Some(m) = w.upgrade() else { return };
+            let fino = g.current_event_state().contains(gdk::ModifierType::SHIFT_MASK);
+            m.arrastrar(dx, dy, fino);
+        });
+        let w = Rc::downgrade(m);
+        gesto.connect_drag_end(move |_, _, _| {
+            if let Some(m) = w.upgrade() {
+                m.arrastre.borrow_mut().take();
+            }
+        });
+        m.area.add_controller(gesto);
+        // Doble clic: fader a 0 dB o panorama al centro.
+        let doble = gtk::GestureClick::new();
+        let w = Rc::downgrade(m);
+        doble.connect_pressed(move |_, n, x, y| {
+            let Some(m) = w.upgrade() else { return };
+            if n != 2 {
+                return;
+            }
+            let Some((tira, zona)) = m.tira_en(x, y) else { return };
+            let Some(params) = m.params(tira) else { return };
+            match zona {
+                Zona::Fader => params.gain.set(1.0),
+                Zona::Pan => params.pan.set(0.0),
+                _ => return,
+            }
+            m.e.cambios.set(true);
+            m.area.queue_draw();
+        });
+        m.area.add_controller(doble);
+    }
+
+    /// Los parámetros de una tira (`None` = master).
+    fn params(&self, tira: Option<usize>) -> Option<Arc<engine::Params>> {
+        match tira {
+            Some(k) => self.e.pistas.borrow().get(k).map(|p| p.params.clone()),
+            None => None,
+        }
+    }
+
+    pub fn actualizar_rango(&self) {
+        let n = self.e.pistas.borrow().len() as f64;
+        let vista = (self.area.width() as f64 - MASTER).max(1.0);
+        let total = (n * ANCHO).max(vista);
+        self.hadj.configure(self.hadj.value().min(total - vista), 0.0, total, 20.0, vista * 0.9, vista);
+        self.area.queue_draw();
+    }
+
+    /// La tira y la zona bajo (x, y).
+    fn tira_en(&self, x: f64, y: f64) -> Option<(Option<usize>, Zona)> {
+        let ancho = self.area.width() as f64;
+        let h = self.area.height() as f64;
+        let (tira, x0, w) = if x >= ancho - MASTER {
+            (None, ancho - MASTER, MASTER)
+        } else {
+            let k = ((x + self.hadj.value()) / ANCHO).floor() as usize;
+            if k >= self.e.pistas.borrow().len() {
+                return None;
+            }
+            (Some(k), k as f64 * ANCHO - self.hadj.value(), ANCHO)
+        };
+        let (f0, f1) = zona_fader(h);
+        let zona = if (28.0..=48.0).contains(&y) {
+            Zona::Pan
+        } else if (54.0..=76.0).contains(&y) && tira.is_some() {
+            if x < x0 + w / 2.0 { Zona::Mute } else { Zona::Solo }
+        } else if y >= f0 - 8.0 && y <= f1 + 8.0 {
+            Zona::Fader
+        } else {
+            Zona::Nada
+        };
+        Some((tira, zona))
+    }
+
+    fn presionar(&self, x: f64, y: f64) {
+        let Some((tira, zona)) = self.tira_en(x, y) else { return };
+        if let Some(k) = tira {
+            self.e.elegida.set(Some(k));
+        }
+        let params = match tira {
+            Some(_) => self.params(tira),
+            None => None,
+        };
+        let master = self.e.motor.as_ref().map(|m| m.motor.clone());
+        let (gain, pan) = match (&params, &master) {
+            (Some(p), _) => (p.gain.get(), p.pan.get()),
+            (None, Some(m)) => (m.master.gain.get(), m.master.pan.get()),
+            _ => return,
+        };
+        match zona {
+            Zona::Fader => *self.arrastre.borrow_mut() = Some(Arrastre { tira, fader: true, inicial: engine::fader_pos(gain) }),
+            Zona::Pan => *self.arrastre.borrow_mut() = Some(Arrastre { tira, fader: false, inicial: pan }),
+            Zona::Mute | Zona::Solo => {
+                if let Some(p) = &params {
+                    let a = if zona == Zona::Mute { &p.mute } else { &p.solo };
+                    a.store(!a.load(Relaxed), Relaxed);
+                    self.e.cambios.set(true);
+                }
+            }
+            Zona::Nada => {}
+        }
+        self.area.queue_draw();
+    }
+
+    fn arrastrar(&self, dx: f64, dy: f64, fino: bool) {
+        let ar = self.arrastre.borrow();
+        let Some(a) = ar.as_ref() else { return };
+        let h = self.area.height() as f64;
+        let (f0, f1) = zona_fader(h);
+        let escala = if fino { 0.2 } else { 1.0 };
+        let master = self.e.motor.as_ref().map(|m| m.motor.clone());
+        let (gain, pan): (&engine::AtomicF32, &engine::AtomicF32);
+        let params = self.params(a.tira);
+        match (&params, &master) {
+            (Some(p), _) => (gain, pan) = (&p.gain, &p.pan),
+            (None, Some(m)) => (gain, pan) = (&m.master.gain, &m.master.pan),
+            _ => return,
+        }
+        if a.fader {
+            let pos = (a.inicial as f64 - dy / (f1 - f0) * escala).clamp(0.0, 1.0) as f32;
+            gain.set(engine::fader_gain(pos));
+        } else {
+            pan.set((a.inicial as f64 + dx / 70.0 * 2.0 * escala).clamp(-1.0, 1.0) as f32);
+        }
+        self.e.cambios.set(true);
+        self.area.queue_draw();
+    }
+
+    /// Medidores (en el refresco, con la vista Mixer abierta): solo redibuja si cambiaron.
+    pub fn tick(&self) {
+        let pistas = self.e.pistas.borrow();
+        let mut niveles = self.niveles.borrow_mut();
+        niveles.resize(pistas.len(), 0.0);
+        let corte = |x: f32| if x < 1e-4 { 0.0 } else { x };
+        let mut cambio = false;
+        for (n, p) in niveles.iter_mut().zip(pistas.iter()) {
+            let nuevo = corte(p.params.meter.take().max(*n * 0.85));
+            cambio |= nuevo != *n;
+            *n = nuevo;
+        }
+        if let Some(m) = &self.e.motor {
+            let nuevo = corte(m.motor.master.meter.take().max(self.nivel_master.get() * 0.85));
+            cambio |= nuevo != self.nivel_master.get();
+            self.nivel_master.set(nuevo);
+        }
+        if cambio {
+            self.area.queue_draw();
+        }
+    }
+
+    fn dibujar(&self, cr: &cairo::Context, ancho: f64, alto: f64) {
+        cr.set_source_rgb(0.125, 0.133, 0.153);
+        let _ = cr.paint();
+        let pistas = self.e.pistas.borrow();
+        let niveles = self.niveles.borrow();
+        let elegida = self.e.elegida.get();
+        let _ = cr.save();
+        cr.rectangle(0.0, 0.0, ancho - MASTER, alto);
+        cr.clip();
+        for (k, p) in pistas.iter().enumerate() {
+            let x0 = k as f64 * ANCHO - self.hadj.value();
+            if x0 + ANCHO < 0.0 || x0 > ancho - MASTER {
+                continue;
+            }
+            let c = p.color;
+            let rgb = (((c >> 16) & 255) as f64 / 255.0, ((c >> 8) & 255) as f64 / 255.0, (c & 255) as f64 / 255.0);
+            self.tira(cr, x0, ANCHO, alto, &format!("{}  {}", k + 1, p.nombre), rgb, &p.params, niveles.get(k).copied().unwrap_or(0.0), elegida == Some(k), true);
+        }
+        let _ = cr.restore();
+        if let Some(m) = &self.e.motor {
+            self.tira(cr, ancho - MASTER, MASTER, alto, "MASTER", (0.36, 0.55, 0.95), &m.motor.master, self.nivel_master.get(), false, false);
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn tira(&self, cr: &cairo::Context, x0: f64, w: f64, h: f64, nombre: &str, (r, g, b): (f64, f64, f64), p: &engine::Params, nivel: f32, elegida: bool, con_ms: bool) {
+        // Fondo, separador y el color arriba.
+        cr.set_source_rgba(1.0, 1.0, 1.0, if elegida { 0.06 } else { 0.0 });
+        cr.rectangle(x0, 0.0, w, h);
+        let _ = cr.fill();
+        cr.set_source_rgba(1.0, 1.0, 1.0, 0.08);
+        cr.rectangle(x0 + w - 1.0, 0.0, 1.0, h);
+        let _ = cr.fill();
+        cr.set_source_rgb(r, g, b);
+        cr.rectangle(x0, 0.0, w - 1.0, 4.0);
+        let _ = cr.fill();
+        let mut corto = nombre.to_string();
+        if corto.chars().count() > 12 {
+            corto = corto.chars().take(11).collect::<String>() + "…";
+        }
+        cr.set_source_rgb(0.9, 0.92, 0.95);
+        texto(cr, x0 + w / 2.0, 20.0, &corto, 10.5, true, true);
+        // Panorama.
+        let pan = p.pan.get() as f64;
+        let (px0, pw, py) = (x0 + 10.0, w - 20.0, 36.0);
+        redondeado(cr, px0, py, pw, 5.0, 2.5);
+        cr.set_source_rgba(0.0, 0.0, 0.0, 0.35);
+        let _ = cr.fill();
+        let centro = px0 + pw / 2.0;
+        let pos = centro + pan * pw / 2.0;
+        cr.set_source_rgb(0.36, 0.55, 0.95);
+        cr.rectangle(centro.min(pos), py, (pos - centro).abs().max(1.0), 5.0);
+        let _ = cr.fill();
+        cr.arc(pos, py + 2.5, 5.0, 0.0, 2.0 * PI);
+        cr.set_source_rgb(0.92, 0.93, 0.96);
+        let _ = cr.fill();
+        let pan_txt = if pan.abs() < 0.02 { "C".to_string() } else if pan < 0.0 { format!("L{:.0}", -pan * 100.0) } else { format!("R{:.0}", pan * 100.0) };
+        cr.set_source_rgba(0.6, 0.64, 0.7, 1.0);
+        texto(cr, x0 + w / 2.0, 54.0, &pan_txt, 8.5, false, true);
+        // M y S.
+        if con_ms {
+            for (i, (t, activo, (ar, ag, ab))) in [("M", p.mute.load(Relaxed), (0.85, 0.64, 0.23)), ("S", p.solo.load(Relaxed), (0.23, 0.43, 0.88))].into_iter().enumerate() {
+                let bx = x0 + 10.0 + i as f64 * ((w - 20.0) / 2.0 + 2.0);
+                let bw = (w - 20.0) / 2.0 - 2.0;
+                redondeado(cr, bx, 60.0, bw, 18.0, 5.0);
+                if activo { cr.set_source_rgb(ar, ag, ab) } else { cr.set_source_rgba(1.0, 1.0, 1.0, 0.07) }
+                let _ = cr.fill();
+                cr.set_source_rgba(1.0, 1.0, 1.0, if activo { 1.0 } else { 0.75 });
+                texto(cr, bx + bw / 2.0, 73.0, t, 10.0, true, true);
+            }
+        }
+        // Fader con escala y medidor.
+        let (f0, f1) = zona_fader(h);
+        let pos_y = |pos: f64| f1 - pos * (f1 - f0);
+        let fx = x0 + w / 2.0 - 14.0;
+        cr.set_source_rgba(0.55, 0.58, 0.64, 1.0);
+        for db in [6.0f32, 0.0, -6.0, -12.0, -24.0, -48.0] {
+            let y = pos_y(engine::fader_pos(10f32.powf(db / 20.0)) as f64);
+            cr.rectangle(fx - 8.0, y, 5.0, 1.0);
+            let _ = cr.fill();
+            texto(cr, x0 + 4.0, y + 3.0, &format!("{}", db as i32), 7.5, false, false);
+        }
+        redondeado(cr, fx, f0, 4.0, f1 - f0, 2.0);
+        cr.set_source_rgba(0.0, 0.0, 0.0, 0.45);
+        let _ = cr.fill();
+        let pos = engine::fader_pos(p.gain.get()) as f64;
+        redondeado(cr, fx - 9.0, pos_y(pos) - 7.0, 22.0, 14.0, 4.0);
+        cr.set_source_rgb(0.86, 0.88, 0.92);
+        let _ = cr.fill();
+        cr.set_source_rgb(0.35, 0.37, 0.42);
+        cr.rectangle(fx - 6.0, pos_y(pos) - 0.5, 16.0, 1.0);
+        let _ = cr.fill();
+        // Medidor: segmentos verde, ámbar desde −12 dB, rojo desde −3 dB.
+        let mx = fx + 22.0;
+        let n = 40;
+        let seg = (f1 - f0) / n as f64;
+        let nivel_pos = engine::fader_pos(nivel) as f64;
+        for i in 0..n {
+            let f = (i as f64 + 0.5) / n as f64;
+            let ganancia = engine::fader_gain(f as f32);
+            let db = 20.0 * ganancia.max(1e-6).log10();
+            let (cr_, cg, cb) = if db >= -3.0 { (0.85, 0.28, 0.24) } else if db >= -12.0 { (0.85, 0.64, 0.23) } else { (0.30, 0.76, 0.54) };
+            cr.set_source_rgba(cr_, cg, cb, if f <= nivel_pos { 1.0 } else { 0.10 });
+            cr.rectangle(mx, f1 - (i as f64 + 1.0) * seg + 0.5, 6.0, seg - 1.0);
+            let _ = cr.fill();
+        }
+        cr.set_source_rgb(0.9, 0.92, 0.95);
+        texto(cr, x0 + w / 2.0, h - 14.0, &format!("{} dB", db_txt(p.gain.get())), 10.0, true, true);
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Zona {
+    Fader,
+    Pan,
+    Mute,
+    Solo,
+    Nada,
+}
+
+use std::sync::Arc;

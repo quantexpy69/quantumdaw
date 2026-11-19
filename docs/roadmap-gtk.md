@@ -409,3 +409,12 @@ Se marca ✅ cuando la versión GTK lo hace igual o mejor.
   - **Audio:** salida, entrada, frecuencia y búfer, que se guardan en los ajustes compartidos.
   - **MIDI:** teclados conectados y volver a buscar.
 - **MIDI real:** los teclados se conectan al arrancar y tocan las pistas de instrumento; la luz MIDI se enciende con la actividad.
+
+### Etapa 3 — mixer e inspector (en curso)
+
+**Hecho (`crates/interfaz-gtk/src/mixer.rs`):** vista Mixer dibujada a mano, con una tira por pista y el Master a la derecha.
+- Cada tira: color, nombre, panorama, M y S, fader con escala en dB y valor, y medidor de segmentos en vivo.
+- Arrastrar mueve el fader o el panorama (Mayús: fino); doble clic vuelve a 0 dB o al centro.
+- Rueda para desplazarse; se redibuja solo cuando cambian los medidores.
+
+**Falta:** envíos y buses, entradas y salidas, inserts de efectos en la tira, inspector de la pista y deshacer de la mezcla.
