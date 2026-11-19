@@ -435,6 +435,57 @@ pub fn guardar_ajustes(dir: &Path, a: &Ajustes) -> anyhow::Result<()> {
     p.save(dir)
 }
 
+/// Guarda en `dir` las pistas actuales y los ajustes. Cada pista parte de cómo estaba en disco
+/// (`Pista::original`: regiones, efectos, instrumento, automatización…) y toma de la pista su nombre,
+/// color, mezcla, envíos y salida; las pistas nuevas se guardan vacías. Lo demás de la canción queda
+/// como estaba.
+pub fn guardar(dir: &Path, a: &Ajustes, pistas: &[Pista]) -> anyhow::Result<()> {
+    let mut p = project::Project::load(dir)?;
+    p.tracks = pistas
+        .iter()
+        .map(|t| {
+            let mut ts = t.original.clone().unwrap_or_else(|| {
+                let mut n = TrackState::default();
+                n.kind = match t.tipo {
+                    TipoPista::Instrumento => TrackKind::Midi,
+                    TipoPista::Video => TrackKind::Video,
+                    TipoPista::Audio => TrackKind::AudioStereo,
+                };
+                n
+            });
+            ts.name = t.nombre.clone();
+            ts.color = a_rgb(t.color);
+            ts.gain = t.params.gain.get();
+            ts.pan = t.params.pan.get();
+            ts.mute = t.params.mute.load(Relaxed);
+            ts.solo = t.params.solo.load(Relaxed);
+            ts.sends = t.envios.clone();
+            ts.salida = t.salida;
+            ts.bus = t.bus;
+            ts
+        })
+        .collect();
+    p.save(dir)?;
+    guardar_ajustes(dir, a)
+}
+
+/// Quita la pista `i` de los envíos y salidas de las demás y corre los índices (después de borrarla).
+pub fn quitar_referencias(pistas: &mut [Pista], i: usize) {
+    for t in pistas.iter_mut() {
+        t.envios.retain(|(k, _)| *k != i);
+        for (k, _) in t.envios.iter_mut() {
+            if *k > i {
+                *k -= 1;
+            }
+        }
+        t.salida = match t.salida {
+            Some(k) if k == i => None,
+            Some(k) if k > i => Some(k - 1),
+            otra => otra,
+        };
+    }
+}
+
 #[cfg(test)]
 mod pruebas_guardar {
     use super::*;
@@ -464,6 +515,20 @@ mod pruebas_guardar {
         assert_eq!(q.tracks.len(), 2);
         assert_eq!((q.tracks[0].name.as_str(), q.tracks[0].gain), ("Voz", 0.7));
         assert_eq!((q.tracks[1].name.as_str(), q.tracks[1].pan), ("Guitarra", -0.3));
+        // Pistas: se renombra la primera, se borra la segunda y se agrega una nueva.
+        let mut pistas = abrir(&dir, 48_000).unwrap().pistas;
+        pistas[0].nombre = "Voz principal".into();
+        pistas[0].params.mute.store(true, Relaxed);
+        pistas.remove(1);
+        quitar_referencias(&mut pistas, 1);
+        pistas.push(Pista::nueva("Bajo".into(), 0x4C8FA6, TipoPista::Instrumento, vec![]));
+        guardar(&dir, &Ajustes { bpm: 92.0, metrica: (6, 8), metronomo: true, looping: false }, &pistas).unwrap();
+        let q = project::Project::load(&dir).unwrap();
+        let nombres: Vec<&str> = q.tracks.iter().map(|t| t.name.as_str()).collect();
+        assert_eq!(nombres, ["Voz principal", "Bajo"]);
+        assert!(q.tracks[0].mute && (q.tracks[0].gain - 0.7).abs() < 1e-6);
+        assert_eq!(q.tracks[1].kind, TrackKind::Midi);
+        assert_eq!(q.bpm, 92.0);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

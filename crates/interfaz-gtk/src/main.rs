@@ -80,6 +80,10 @@ button.reciente:hover { background: rgba(255,255,255,0.07); }
 .nombre { font-size: 12px; font-weight: 700; }
 .info { color: #8b93a3; font-size: 10px; }
 .fila-pista { background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.07); border-radius: 8px; padding: 6px 12px; min-width: 440px; }
+.fila-pista.elegida { background: rgba(59,111,224,0.22); border-color: rgba(59,111,224,0.7); }
+button.ms { min-width: 24px; min-height: 22px; padding: 0; border-radius: 6px; font-size: 10px; font-weight: 800; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.10); box-shadow: none; color: #c9ced8; }
+button.ms.mute:checked { background: #d9a43a; color: #1a1205; }
+button.ms.solo:checked { background: #3b6fe0; color: white; }
 .estado { padding: 4px 12px; color: #8b93a3; font-size: 10px; border-top: 1px solid rgba(255,255,255,0.07); }
 "#;
 
@@ -191,6 +195,9 @@ struct App {
     atras: RefCell<Vec<(f32, (u32, u32))>>,
     adelante: RefCell<Vec<(f32, (u32, u32))>>,
     ultimo_paso: Cell<Option<std::time::Instant>>,
+    /// Pistas de la canción y la elegida.
+    pistas: RefCell<Vec<nucleo::pista::Pista>>,
+    elegida: Cell<Option<usize>>,
 }
 
 impl App {
@@ -249,10 +256,16 @@ impl App {
         self.ultimo_paso.set(None);
         true
     }
+    /// Las pistas al motor (después de agregar, borrar o reordenar).
+    fn reconstruir(&self) {
+        let Some(m) = &self.motor else { return };
+        let ich = m.motor.in_channels;
+        m.motor.graph.store(Arc::new(self.pistas.borrow().iter().map(|p| nucleo::pista::nodo(p, ich, None)).collect()));
+    }
     fn guardar(&self) -> Result<String, String> {
         let Some(dir) = self.dir.borrow().clone() else { return Err("No hay una canción abierta".into()) };
         let a = nucleo::cancion::Ajustes { bpm: self.bpm.get(), metrica: self.metrica.get(), metronomo: self.metronomo.get(), looping: self.looping.get() };
-        nucleo::cancion::guardar_ajustes(&dir, &a).map_err(|e| format!("No se pudo guardar: {e:#}"))?;
+        nucleo::cancion::guardar(&dir, &a, &self.pistas.borrow()).map_err(|e| format!("No se pudo guardar: {e:#}"))?;
         self.cambios.set(false);
         Ok(format!("Guardada en {}", dir.display()))
     }
@@ -354,17 +367,22 @@ fn mostrar_recientes(lista: &Caja, e: &Rc<App>) {
     }
 }
 
-/// Las pistas de la canción abierta (hasta que llegue el arreglo, en la etapa 2).
-fn mostrar_pistas(lista: &Caja, c: &nucleo::cancion::Abierta) {
+/// Las pistas de la canción (hasta que llegue el arreglo, en la etapa 2): clic para elegir, M y S.
+fn mostrar_pistas(lista: &Caja, e: &Rc<App>) {
     while let Some(h) = lista.first_child() {
         lista.remove(&h);
     }
-    for p in &c.pistas {
+    let elegida = e.elegida.get();
+    for (k, p) in e.pistas.borrow().iter().enumerate() {
         let fila = Caja::new(Orientation::Horizontal, 10);
         fila.add_css_class("fila-pista");
+        if elegida == Some(k) {
+            fila.add_css_class("elegida");
+        }
         // El color de la pista: una barrita redondeada dibujada a mano.
         let color = gtk::DrawingArea::new();
         color.set_size_request(6, 26);
+        color.set_valign(Align::Center);
         let (r, g, b) = (((p.color >> 16) & 255) as f64 / 255.0, ((p.color >> 8) & 255) as f64 / 255.0, (p.color & 255) as f64 / 255.0);
         color.set_draw_func(move |_, cr, w, h| {
             let (w, h, rad) = (w as f64, h as f64, 3.0);
@@ -377,18 +395,86 @@ fn mostrar_pistas(lista: &Caja, c: &nucleo::cancion::Abierta) {
             cr.set_source_rgb(r, g, b);
             let _ = cr.fill();
         });
-        let n = Label::new(Some(&p.nombre));
+        let n = Label::new(Some(&format!("{}  {}", k + 1, p.nombre)));
         n.add_css_class("nombre");
         n.set_halign(Align::Start);
         n.set_hexpand(true);
         let regiones = p.clips.len();
-        let i = Label::new(Some(&format!("{regiones} {}", if regiones == 1 { "región" } else { "regiones" })));
+        let tipo = match p.tipo {
+            nucleo::pista::TipoPista::Instrumento => "instrumento",
+            nucleo::pista::TipoPista::Video => "video",
+            nucleo::pista::TipoPista::Audio => "audio",
+        };
+        let i = Label::new(Some(&format!("{tipo} · {regiones} {}", if regiones == 1 { "región" } else { "regiones" })));
         i.add_css_class("info");
         fila.append(&color);
         fila.append(&n);
         fila.append(&i);
+        // Mute y solo, directo sobre la mezcla de la pista.
+        for (texto, clase, es_solo) in [("M", "mute", false), ("S", "solo", true)] {
+            let b = ToggleButton::with_label(texto);
+            b.add_css_class("ms");
+            b.add_css_class(clase);
+            let atomo = if es_solo { &p.params.solo } else { &p.params.mute };
+            b.set_active(atomo.load(Relaxed));
+            let (params, e2) = (p.params.clone(), e.clone());
+            b.connect_toggled(move |b| {
+                if es_solo { params.solo.store(b.is_active(), Relaxed) } else { params.mute.store(b.is_active(), Relaxed) }
+                e2.cambios.set(true);
+            });
+            fila.append(&b);
+        }
+        let clic = gtk::GestureClick::new();
+        let (e2, lista2) = (e.clone(), lista.clone());
+        clic.connect_released(move |_, _, _, _| {
+            e2.elegida.set(Some(k));
+            let (e3, l3) = (e2.clone(), lista2.clone());
+            glib::idle_add_local_once(move || mostrar_pistas(&l3, &e3));
+        });
+        fila.add_controller(clic);
         lista.append(&fila);
     }
+}
+
+/// Pide un nombre en una ventanita (Enter acepta, Esc cancela).
+fn pedir_nombre(padre: &ApplicationWindow, titulo: &str, actual: &str, listo: impl Fn(String) + 'static) {
+    let v = gtk::Window::builder().transient_for(padre).modal(true).title(titulo).default_width(360).resizable(false).build();
+    v.add_css_class("quantum");
+    let caja = Caja::new(Orientation::Vertical, 10);
+    caja.set_margin_top(14);
+    caja.set_margin_bottom(14);
+    caja.set_margin_start(14);
+    caja.set_margin_end(14);
+    let entrada = gtk::Entry::new();
+    entrada.set_text(actual);
+    let botones = Caja::new(Orientation::Horizontal, 8);
+    botones.set_halign(Align::End);
+    let cancelar = Button::with_label("Cancelar");
+    let aceptar = Button::with_label("Aceptar");
+    aceptar.add_css_class("suggested-action");
+    botones.append(&cancelar);
+    botones.append(&aceptar);
+    caja.append(&entrada);
+    caja.append(&botones);
+    v.set_child(Some(&caja));
+    let listo = Rc::new(listo);
+    let hecho = {
+        let (v, entrada, listo) = (v.clone(), entrada.clone(), listo.clone());
+        move || {
+            let t = entrada.text().trim().to_string();
+            if !t.is_empty() {
+                listo(t);
+            }
+            v.close();
+        }
+    };
+    let h2 = hecho.clone();
+    entrada.connect_activate(move |_| h2());
+    aceptar.connect_clicked(move |_| hecho());
+    let v2 = v.clone();
+    cancelar.connect_clicked(move |_| v2.close());
+    v.present();
+    entrada.grab_focus();
 }
 
 fn construir(app: &Application) {
@@ -407,7 +493,7 @@ fn construir(app: &Application) {
         Ok((motor, flujos)) => (Some(Motor { motor, _flujos: Box::new(flujos) }), String::new()),
         Err(e) => (None, format!(" · sin audio: {e:#}")),
     };
-    let estado = Rc::new(App { motor, bpm: Cell::new(120.0), metrica: Cell::new((4, 4)), cargando: RefCell::new(None), dir: RefCell::new(None), cambios: Cell::new(false), metronomo: Cell::new(false), looping: Cell::new(false), atras: RefCell::new(vec![]), adelante: RefCell::new(vec![]), ultimo_paso: Cell::new(None) });
+    let estado = Rc::new(App { motor, bpm: Cell::new(120.0), metrica: Cell::new((4, 4)), cargando: RefCell::new(None), dir: RefCell::new(None), cambios: Cell::new(false), metronomo: Cell::new(false), looping: Cell::new(false), atras: RefCell::new(vec![]), adelante: RefCell::new(vec![]), ultimo_paso: Cell::new(None), pistas: RefCell::new(vec![]), elegida: Cell::new(None) });
     estado.poner_tempo(120.0);
     estado.poner_metrica(4, 4);
     // QUANTUM_ABRIR=carpeta: abre esa canción al arrancar (pruebas y capturas).
@@ -617,7 +703,77 @@ fn construir(app: &Application) {
             avisar(if !hecho { "No hay nada para deshacer" } else if adelante { "Rehecho" } else { "Deshecho" });
         }));
     }
-    for n in ["nueva", "guardar-como", "importar", "exportar", "preferencias", "cortar", "copiar", "pegar", "borrar", "nueva-audio", "nueva-instrumento", "nueva-bus", "renombrar", "duplicar", "eliminar", "final", "grabar"] {
+    // Pistas: nueva de audio o instrumento, renombrar, duplicar y eliminar la elegida.
+    for (nombre, tipo) in [("nueva-audio", nucleo::pista::TipoPista::Audio), ("nueva-instrumento", nucleo::pista::TipoPista::Instrumento)] {
+        let (e, l, avisar) = (estado.clone(), lista.clone(), avisar.clone());
+        accion(nombre, Box::new(move || {
+            let n = e.pistas.borrow().len();
+            let base = if tipo == nucleo::pista::TipoPista::Audio { "Audio" } else { "Instrumento" };
+            let p = nucleo::pista::Pista::nueva(format!("{base} {}", n + 1), nucleo::pista::COLORES[n % nucleo::pista::COLORES.len()], tipo, vec![]);
+            e.pistas.borrow_mut().push(p);
+            e.elegida.set(Some(n));
+            e.cambios.set(true);
+            e.reconstruir();
+            mostrar_pistas(&l, &e);
+            avisar(&format!("Pista «{base} {}» agregada", n + 1));
+        }));
+    }
+    {
+        let (e, l, v) = (estado.clone(), lista.clone(), ventana.clone());
+        accion("renombrar", Box::new(move || {
+            let Some(k) = e.elegida.get().filter(|&k| k < e.pistas.borrow().len()) else { return };
+            let actual = e.pistas.borrow()[k].nombre.clone();
+            let (e2, l2) = (e.clone(), l.clone());
+            pedir_nombre(&v, "Cambiar el nombre de la pista", &actual, move |t| {
+                if let Some(p) = e2.pistas.borrow_mut().get_mut(k) {
+                    p.nombre = t;
+                }
+                e2.cambios.set(true);
+                mostrar_pistas(&l2, &e2);
+            });
+        }));
+    }
+    {
+        let (e, l, avisar) = (estado.clone(), lista.clone(), avisar.clone());
+        accion("duplicar", Box::new(move || {
+            let Some(k) = e.elegida.get().filter(|&k| k < e.pistas.borrow().len()) else { return };
+            let copia = {
+                let pistas = e.pistas.borrow();
+                let o = &pistas[k];
+                // Las regiones se comparten (el audio no se copia); los efectos no, porque cada
+                // pista necesita los suyos.
+                let mut c = nucleo::pista::Pista::nueva(format!("{} (copia)", o.nombre), o.color, o.tipo, o.clips.clone());
+                c.params.gain.set(o.params.gain.get());
+                c.params.pan.set(o.params.pan.get());
+                c.original = o.original.clone().map(|mut ts| {
+                    ts.fx.clear();
+                    ts
+                });
+                c
+            };
+            e.pistas.borrow_mut().insert(k + 1, copia);
+            e.elegida.set(Some(k + 1));
+            e.cambios.set(true);
+            e.reconstruir();
+            mostrar_pistas(&l, &e);
+            avisar("Pista duplicada (sin sus efectos)");
+        }));
+    }
+    {
+        let (e, l, avisar) = (estado.clone(), lista.clone(), avisar.clone());
+        accion("eliminar", Box::new(move || {
+            let Some(k) = e.elegida.get().filter(|&k| k < e.pistas.borrow().len()) else { return };
+            let p = e.pistas.borrow_mut().remove(k);
+            nucleo::cancion::quitar_referencias(&mut e.pistas.borrow_mut(), k);
+            let n = e.pistas.borrow().len();
+            e.elegida.set(if n == 0 { None } else { Some(k.min(n - 1)) });
+            e.cambios.set(true);
+            e.reconstruir();
+            mostrar_pistas(&l, &e);
+            avisar(&format!("Pista «{}» eliminada (no se guarda hasta Ctrl+S)", p.nombre));
+        }));
+    }
+    for n in ["nueva", "guardar-como", "importar", "exportar", "preferencias", "cortar", "copiar", "pegar", "borrar", "nueva-bus", "final", "grabar"] {
         accion(n, Box::new(|| {})).set_enabled(false);
     }
     {
@@ -719,7 +875,7 @@ fn construir(app: &Application) {
     {
         let v = ventana.clone();
         accion("atajos", Box::new(move || {
-            let texto = "Espacio — reproducir / pausa\nInicio — ir al inicio\nL — loop    F — seguir    K — metrónomo\nV C E U P — herramientas    N — imán\nCtrl + / Ctrl − — zoom\nCtrl ↑ / Ctrl ↓ — tempo\nI D B — paneles\nCtrl+Q — salir";
+            let texto = "Espacio — reproducir / pausa\nInicio — ir al inicio\nL — loop    F — seguir    K — metrónomo\nV C E U P — herramientas    N — imán\nCtrl + / Ctrl − — zoom\nCtrl ↑ / Ctrl ↓ — tempo\nI D B — paneles\nCtrl+T / Ctrl+Mayús+T — pista de audio / instrumento\nF2 — cambiar nombre · Ctrl+D — duplicar · Ctrl+Supr — eliminar\nCtrl+S — guardar · Ctrl+Z / Ctrl+Y — deshacer / rehacer\nCtrl+Q — salir";
             gtk::AlertDialog::builder().modal(true).message("Atajos de teclado").detail(texto).build().show(Some(&v));
         }));
     }
@@ -758,6 +914,9 @@ fn construir(app: &Application) {
         app.set_accels_for_action(a, teclas);
     }
     app.set_accels_for_action("app.rehacer", &["<Control><Shift>z", "<Control>y"]);
+    for (a, t) in [("app.renombrar", "F2"), ("app.nueva-audio", "<Control>t"), ("app.nueva-instrumento", "<Control><Shift>t"), ("app.duplicar", "<Control>d"), ("app.eliminar", "<Control>Delete")] {
+        app.set_accels_for_action(a, &[t]);
+    }
 
     // Tempo con la rueda; métrica con clic.
     {
@@ -811,7 +970,10 @@ fn construir(app: &Application) {
                         }
                         titulo_vista.set_text(&c.titulo);
                         detalle.set_text(&format!("{} pistas · {:.0} BPM · {}/{} · Espacio para escuchar", c.pistas.len(), c.bpm, c.metrica.0, c.metrica.1));
-                        mostrar_pistas(&lista, &c);
+                        let n_pistas = c.pistas.len();
+                        *e.pistas.borrow_mut() = c.pistas;
+                        e.elegida.set((n_pistas > 0).then_some(0));
+                        mostrar_pistas(&lista, &e);
                         estado_txt.set_text(&if c.avisos.is_empty() { format!("«{}» abierta", c.titulo) } else { format!("«{}» abierta · {}", c.titulo, c.avisos.join(" · ")) });
                     }
                     Err(err) => estado_txt.set_text(&format!("No se pudo abrir {}: {err}", dir.display())),
