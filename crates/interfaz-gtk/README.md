@@ -22,3 +22,12 @@ de estado. Los botones todavía no hacen nada.
 Esta carpeta es un *worktree* de git en la rama `interfaz-gtk`. La interfaz de Slint
 (`quantum-daw`, carpeta `~/proyectos/quantumdaw`, rama `interfaz-nueva`) sigue siendo la que se usa
 y se instala.
+
+## Captura sin pantalla (para revisar el diseño)
+
+```bash
+gtk4-broadwayd :7 &
+GDK_BACKEND=broadway BROADWAY_DISPLAY=:7 QUANTUM_CAPTURA=captura.png cargo run --release -p interfaz-gtk
+```
+
+La captura corre como una instancia aparte (no molesta a la ventana que tengas abierta).

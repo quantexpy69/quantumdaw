@@ -37,16 +37,17 @@ window.quantum {
 }
 .capsula button:hover { background: rgba(255,255,255,0.08); }
 .capsula button:checked, .capsula button.activo { background: #3b6fe0; color: white; }
-.play { background: #3b6fe0; color: white; border-radius: 14px; }
-.grabar { color: #e5534b; }
+.capsula button.play { background: #3b6fe0; color: white; border-radius: 14px; }
+.capsula button.play:hover { background: #4d80f0; }
+.capsula button.grabar { color: #e5534b; }
 .visor {
     background: rgba(255,255,255,0.03);
     border: 1px solid rgba(255,255,255,0.06);
     border-radius: 12px;
-    padding: 4px 14px;
+    padding: 3px 14px 5px 14px;
 }
 .visor .valor { font-size: 15px; font-weight: 800; font-feature-settings: "tnum"; }
-.visor .leyenda { font-size: 8px; letter-spacing: 1px; color: #6b7280; }
+.visor .leyenda { font-size: 8px; letter-spacing: 1px; color: #6b7280; margin-bottom: 1px; }
 .lienzo {
     background: rgba(0,0,0,0.25);
     border: 1px solid rgba(255,255,255,0.07);
@@ -153,6 +154,10 @@ fn barra_superior() -> Caja {
 }
 
 fn construir(app: &Application) {
+    // Barra de título y diálogos del sistema en oscuro, como el resto de QUANTUM.
+    if let Some(ajustes) = gtk::Settings::default() {
+        ajustes.set_gtk_application_prefer_dark_theme(true);
+    }
     let proveedor = CssProvider::new();
     proveedor.load_from_string(TEMA);
     if let Some(pantalla) = gdk::Display::default() {
@@ -187,10 +192,37 @@ fn construir(app: &Application) {
     let ventana = ApplicationWindow::builder().application(app).title("QUANTUM").default_width(1440).default_height(880).child(&raiz).build();
     ventana.add_css_class("quantum");
     ventana.present();
+    capturar_si_se_pide(app, &ventana);
+}
+
+/// Modo captura: con `QUANTUM_CAPTURA=archivo.png` dibuja la ventana a un PNG y termina (para revisar
+/// el diseño sin mirar la pantalla; sin pantalla, con `GDK_BACKEND=broadway`).
+fn capturar_si_se_pide(app: &Application, ventana: &ApplicationWindow) {
+    let Ok(ruta) = std::env::var("QUANTUM_CAPTURA") else { return };
+    let (app, ventana) = (app.clone(), ventana.clone());
+    glib::timeout_add_local_once(std::time::Duration::from_millis(800), move || {
+        let (w, h) = (ventana.width() as f64, ventana.height() as f64);
+        let pintable = gtk::WidgetPaintable::new(Some(&ventana));
+        let snapshot = gtk::Snapshot::new();
+        pintable.snapshot(&snapshot, w, h);
+        match (snapshot.to_node(), ventana.native().and_then(|n| n.renderer())) {
+            (Some(nodo), Some(r)) => {
+                let textura = r.render_texture(&nodo, None);
+                match textura.save_to_png(&ruta) {
+                    Ok(()) => println!("Captura guardada en {ruta}"),
+                    Err(e) => eprintln!("No se pudo guardar la captura: {e}"),
+                }
+            }
+            _ => eprintln!("No se pudo dibujar la ventana para la captura"),
+        }
+        app.quit();
+    });
 }
 
 fn main() -> glib::ExitCode {
-    let app = Application::builder().application_id(ID).build();
+    // La captura corre siempre aparte (si no, GTK le pasa el pedido a la ventana ya abierta).
+    let flags = if std::env::var_os("QUANTUM_CAPTURA").is_some() { gtk::gio::ApplicationFlags::NON_UNIQUE } else { gtk::gio::ApplicationFlags::empty() };
+    let app = Application::builder().application_id(ID).flags(flags).build();
     app.connect_activate(construir);
     app.run()
 }

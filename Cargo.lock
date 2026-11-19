@@ -3451,9 +3451,7 @@ dependencies = [
 name = "interfaz-gtk"
 version = "0.62.5"
 dependencies = [
- "engine",
  "gtk4",
- "project",
 ]
 
 [[package]]
