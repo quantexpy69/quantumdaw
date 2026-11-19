@@ -4,6 +4,7 @@
 //! Lo que necesita la canción cargada (abrir, guardar, editar pistas) aparece en los menús pero
 //! desactivado hasta la etapa 0, parte 2, del roadmap (docs/roadmap-gtk.md).
 mod arreglo;
+mod inicio;
 
 use gtk::prelude::*;
 use gtk::{Align, Application, ApplicationWindow, Box as Caja, Button, CssProvider, Image, Label, Orientation, ToggleButton, gdk, gio, glib};
@@ -20,7 +21,7 @@ const ID: &str = "app.quantum.daw.gtk";
 /// 28 px con radio de 7 px, íconos de 16 px.
 const TEMA: &str = r#"
 window.quantum {
-    background: linear-gradient(180deg, #121823 0%, #0d1118 45%, #0a0d13 100%);
+    background: #24272d;
     color: #e6e9ef;
     font-family: "Noto Sans", sans-serif;
     font-size: 11px;
@@ -73,16 +74,16 @@ popovermenubar > item:selected { background: rgba(255,255,255,0.08); color: whit
 .leyenda { font-size: 8px; font-weight: 700; letter-spacing: 1px; color: #6b7280; }
 /* Paneles pegados entre sí, separados por líneas finas (sin márgenes ni bordes redondeados). */
 .panel {
-    background: rgba(0,0,0,0.22);
+    background: #202227;
     border: none;
     border-right: 1px solid rgba(255,255,255,0.08);
     border-radius: 0;
     margin: 0;
 }
 .panel .titulo { font-size: 10px; font-weight: 800; letter-spacing: 1px; color: #8b93a3; margin: 10px 12px; }
-.centro .grande { font-size: 18px; font-weight: 800; }
+.grande { font-size: 18px; font-weight: 800; }
 .centro .detalle { color: #8b93a3; }
-button.reciente { background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); border-radius: 10px; padding: 8px 14px; min-width: 440px; box-shadow: none; }
+button.reciente { background: transparent; border: none; border-bottom: 1px solid rgba(255,255,255,0.06); border-radius: 0; padding: 8px 10px; box-shadow: none; }
 button.reciente:hover { background: rgba(255,255,255,0.07); }
 .nombre { font-size: 12px; font-weight: 700; }
 .info { color: #8b93a3; font-size: 10px; }
@@ -95,6 +96,17 @@ button.ms.solo:checked { background: #3b6fe0; color: white; }
 .arreglo { border-radius: 0; }
 .transporte-barra { padding: 0 6px; min-height: 50px; border-top: 1px solid rgba(255,255,255,0.08); background: rgba(255,255,255,0.025); }
 .dato-valor { font-size: 12px; font-weight: 800; font-feature-settings: "tnum"; }
+.inicio-cabecera { padding: 14px 20px 10px 20px; border-bottom: 1px solid rgba(255,255,255,0.08); }
+.pestanas button { padding: 6px 18px; border-radius: 8px; background: transparent; border: none; box-shadow: none; color: #b9bfca; font-weight: 700; }
+.pestanas button:checked { background: #3b6fe0; color: white; }
+.columna { padding: 18px 22px; }
+.columna-derecha { border-left: 1px solid rgba(255,255,255,0.08); background: rgba(255,255,255,0.02); }
+button.primario { background: #3b6fe0; color: white; border: none; box-shadow: none; border-radius: 8px; padding: 6px 16px; font-weight: 700; }
+button.primario:hover { background: #4d80f0; }
+.grupo-proyecto { padding: 10px 0; border-bottom: 1px solid rgba(255,255,255,0.06); }
+button.fila-cancion { background: transparent; border: none; box-shadow: none; border-radius: 6px; padding: 5px 10px; color: #d7dbe3; }
+button.fila-cancion:hover { background: rgba(255,255,255,0.06); }
+entry, spinbutton, dropdown > button { background: #2b2e35; border: 1px solid rgba(255,255,255,0.10); border-radius: 7px; color: #e6e9ef; box-shadow: none; }
 .estado { padding: 4px 12px; color: #8b93a3; font-size: 10px; border-top: 1px solid rgba(255,255,255,0.07); }
 "#;
 
@@ -238,6 +250,10 @@ struct App {
     region: Cell<Option<(usize, usize)>>,
     /// Región copiada (Ctrl+C / Ctrl+X) para pegar.
     portapapeles: RefCell<Option<engine::Clip>>,
+    /// Teclados MIDI conectados (las conexiones tienen que seguir vivas) y sus nombres; hasta
+    /// cuándo se ve encendida la luz MIDI.
+    midi: RefCell<Option<Box<dyn std::any::Any>>>,
+    midi_nombres: RefCell<Vec<String>>,
     /// Cuenta previa: encendida y cuántos compases.
     cuenta: Cell<bool>,
     cuenta_compases: Cell<u32>,
@@ -346,6 +362,14 @@ impl App {
         *self.importando.borrow_mut() = Some(rx);
         Ok(n)
     }
+    /// Conecta todos los teclados y controladores MIDI al motor (los de antes se sueltan).
+    fn conectar_midi(&self) {
+        let Some(m) = &self.motor else { return };
+        *self.midi.borrow_mut() = None;
+        let (conexiones, nombres) = engine::conectar_midi_puertos(m.motor.midi_ext_tx.clone());
+        *self.midi.borrow_mut() = Some(Box::new(conexiones));
+        *self.midi_nombres.borrow_mut() = nombres;
+    }
     /// Las pistas al motor (después de agregar, borrar o reordenar).
     fn reconstruir(&self) {
         let Some(m) = &self.motor else { return };
@@ -435,9 +459,6 @@ fn mostrar_recientes(lista: &Caja, e: &Rc<App>) {
     if fichas.is_empty() {
         return;
     }
-    let t = Label::new(Some("CANCIONES RECIENTES"));
-    t.add_css_class("leyenda");
-    lista.append(&t);
     for f in fichas {
         let b = Button::new();
         b.add_css_class("reciente");
@@ -655,9 +676,10 @@ fn construir(app: &Application) {
         Ok((motor, flujos)) => (Some(Motor { motor, _flujos: Box::new(flujos) }), String::new()),
         Err(e) => (None, format!(" · sin audio: {e:#}")),
     };
-    let estado = Rc::new(App { motor, bpm: Cell::new(120.0), metrica: Cell::new((4, 4)), cargando: RefCell::new(None), dir: RefCell::new(None), cambios: Cell::new(false), metronomo: Cell::new(false), looping: Cell::new(false), atras: RefCell::new(vec![]), adelante: RefCell::new(vec![]), ultimo_paso: Cell::new(None), pistas: RefCell::new(vec![]), elegida: Cell::new(None), importando: RefCell::new(None), seguir: Cell::new(true), herramienta: Cell::new(0), iman: Cell::new(true), rejilla: Cell::new(4), region: Cell::new(None), portapapeles: RefCell::new(None), cuenta: Cell::new(false), cuenta_compases: Cell::new(1), al_cambiar: RefCell::new(None) });
+    let estado = Rc::new(App { motor, bpm: Cell::new(120.0), metrica: Cell::new((4, 4)), cargando: RefCell::new(None), dir: RefCell::new(None), cambios: Cell::new(false), metronomo: Cell::new(false), looping: Cell::new(false), atras: RefCell::new(vec![]), adelante: RefCell::new(vec![]), ultimo_paso: Cell::new(None), pistas: RefCell::new(vec![]), elegida: Cell::new(None), importando: RefCell::new(None), seguir: Cell::new(true), herramienta: Cell::new(0), iman: Cell::new(true), rejilla: Cell::new(4), region: Cell::new(None), portapapeles: RefCell::new(None), midi: RefCell::new(None), midi_nombres: RefCell::new(vec![]), cuenta: Cell::new(false), cuenta_compases: Cell::new(1), al_cambiar: RefCell::new(None) });
     estado.poner_tempo(120.0);
     estado.poner_metrica(4, 4);
+    estado.conectar_midi();
     // QUANTUM_ABRIR=carpeta: abre esa canción al arrancar (pruebas y capturas).
     if let Some(d) = std::env::var_os("QUANTUM_ABRIR") {
         estado.abrir(PathBuf::from(d));
@@ -715,16 +737,22 @@ fn construir(app: &Application) {
     herramientas.append(&separador());
     herramientas.append(&boton("lupa-menos", "app.alejar", "Alejar (Ctrl+−)"));
     herramientas.append(&boton("lupa-mas", "app.acercar", "Acercar (Ctrl++)"));
-    barra.append(&herramientas);
+    let centro_b = Caja::new(Orientation::Horizontal, 0);
+    centro_b.append(&herramientas);
 
-    let espacio = Caja::new(Orientation::Horizontal, 0);
-    espacio.set_hexpand(true);
-    barra.append(&espacio);
+    let der_b = Caja::new(Orientation::Horizontal, 0);
     let paneles = capsula();
     paneles.append(&interruptor("inspector", "app.inspector", "Inspector (I)"));
     paneles.append(&interruptor("panel", "app.panel", "Panel inferior (D)"));
     paneles.append(&interruptor("biblioteca", "app.biblioteca", "Biblioteca (B)"));
-    barra.append(&paneles);
+    der_b.append(&paneles);
+    // Izquierda, centro y derecha (el centro queda centrado de verdad, aunque los lados midan distinto).
+    let barra_cb = gtk::CenterBox::new();
+    barra_cb.add_css_class("barra");
+    barra.remove_css_class("barra");
+    barra_cb.set_start_widget(Some(&barra));
+    barra_cb.set_center_widget(Some(&centro_b));
+    barra_cb.set_end_widget(Some(&der_b));
 
     // ── Cuerpo: inspector, centro y biblioteca; abajo, el panel inferior ──
     let panel = |titulo: &str, ancho: i32, alto: i32| {
@@ -742,27 +770,17 @@ fn construir(app: &Application) {
     let inferior = panel("DISPOSITIVOS", -1, 240);
     inspector.set_visible(false);
     inferior.set_visible(false);
-    let centro = Caja::new(Orientation::Vertical, 6);
+    // Página de inicio en pestañas (Canciones, Proyectos, Audio, MIDI).
+    let titulo_vista = Label::new(Some("QUANTUM"));
+    titulo_vista.add_css_class("grande");
+    let detalle = Label::new(Some("Canciones, proyectos y ajustes"));
+    detalle.add_css_class("detalle");
+    let lista = Caja::new(Orientation::Vertical, 6);
+    mostrar_recientes(&lista, &estado);
+    let centro = inicio::pagina(&estado, &lista, &titulo_vista, &detalle);
     centro.add_css_class("panel");
-    centro.add_css_class("centro");
     centro.set_hexpand(true);
     centro.set_vexpand(true);
-    let titulo_vista = Label::new(Some("Arreglo"));
-    titulo_vista.add_css_class("grande");
-    titulo_vista.set_vexpand(true);
-    titulo_vista.set_valign(Align::End);
-    let detalle = Label::new(Some("Llega en la etapa 2 del roadmap (docs/roadmap-gtk.md)."));
-    detalle.add_css_class("detalle");
-    detalle.set_vexpand(true);
-    detalle.set_valign(Align::Start);
-    centro.append(&titulo_vista);
-    centro.append(&detalle);
-    let lista = Caja::new(Orientation::Vertical, 6);
-    lista.set_halign(Align::Center);
-    lista.set_vexpand(true);
-    lista.set_valign(Align::Start);
-    centro.append(&lista);
-    mostrar_recientes(&lista, &estado);
     // El centro: las canciones recientes hasta que se abre una; después, el arreglo.
     let arr = arreglo::Arreglo::new(estado.clone());
     {
@@ -804,8 +822,12 @@ fn construir(app: &Application) {
 
     // ── Barra de transporte (abajo): rendimiento, kHz y latencia, tiempo de grabación; tiempo,
     // compás y transporte; metrónomo, tempo, métrica y vúmetro ──
-    let abajo = Caja::new(Orientation::Horizontal, 0);
+    let abajo = gtk::CenterBox::new();
     abajo.add_css_class("transporte-barra");
+    let (abajo_izq, abajo_centro, abajo_der) = (Caja::new(Orientation::Horizontal, 0), Caja::new(Orientation::Horizontal, 0), Caja::new(Orientation::Horizontal, 0));
+    abajo.set_start_widget(Some(&abajo_izq));
+    abajo.set_center_widget(Some(&abajo_centro));
+    abajo.set_end_widget(Some(&abajo_der));
     let dato = |titulo: &str| {
         let c = capsula();
         c.add_css_class("dato");
@@ -832,12 +854,16 @@ fn construir(app: &Application) {
     midi_luz.set_size_request(8, 8);
     midi_luz.set_valign(Align::Center);
     midi_luz.set_margin_start(10);
-    midi_luz.set_tooltip_text(Some("Actividad MIDI (los teclados se conectan en una próxima etapa)"));
-    midi_luz.set_draw_func(|_, cr, w, h| {
-        cr.arc(w as f64 / 2.0, h as f64 / 2.0, w.min(h) as f64 / 2.0, 0.0, std::f64::consts::TAU);
-        cr.set_source_rgba(1.0, 1.0, 1.0, 0.18);
-        let _ = cr.fill();
-    });
+    midi_luz.set_tooltip_text(Some("Actividad MIDI: se enciende con cada nota o perilla"));
+    let luz_midi = Rc::new(Cell::new(false));
+    {
+        let encendida = luz_midi.clone();
+        midi_luz.set_draw_func(move |_, cr, w, h| {
+            cr.arc(w as f64 / 2.0, h as f64 / 2.0, w.min(h) as f64 / 2.0, 0.0, std::f64::consts::TAU);
+            if encendida.get() { cr.set_source_rgb(0.30, 0.85, 0.55) } else { cr.set_source_rgba(1.0, 1.0, 1.0, 0.18) }
+            let _ = cr.fill();
+        });
+    }
     let caja_rend = Caja::new(Orientation::Vertical, 0);
     caja_rend.set_valign(Align::Center);
     caja_rend.set_margin_start(6);
@@ -853,19 +879,17 @@ fn construir(app: &Application) {
     caja_rend.append(&t_rend);
     rendimiento.append(&midi_luz);
     rendimiento.append(&caja_rend);
-    abajo.append(&rendimiento);
+    abajo_izq.append(&rendimiento);
     let (caja_khz, khz) = dato("KHZ · LATENCIA");
-    abajo.append(&caja_khz);
+    abajo_izq.append(&caja_khz);
     let (caja_disco, disco) = dato("GRABACIÓN LIBRE");
     caja_disco.set_tooltip_text(Some("Tiempo de grabación estéreo de 24 bits que entra en el disco de la canción"));
-    abajo.append(&caja_disco);
-    let izquierda_esp = Caja::new(Orientation::Horizontal, 0);
-    izquierda_esp.set_hexpand(true);
-    abajo.append(&izquierda_esp);
+    abajo_izq.append(&caja_disco);
+
     let (caja_tiempo, tiempo) = visor("SEGUNDOS", 86);
-    abajo.append(&caja_tiempo);
+    abajo_centro.append(&caja_tiempo);
     let (caja_pos, posicion) = visor("COMPASES", 74);
-    abajo.append(&caja_pos);
+    abajo_centro.append(&caja_pos);
     let transporte = capsula();
     transporte.append(&boton("inicio", "app.inicio", "Ir al inicio (Inicio)"));
     transporte.append(&boton("atras", "app.atras", "Un compás atrás (,)"));
@@ -880,12 +904,10 @@ fn construir(app: &Application) {
     transporte.append(&separador());
     transporte.append(&interruptor("loop", "app.loop", "Loop (L)"));
     transporte.append(&interruptor("seguir", "app.seguir", "Seguir la reproducción (F)"));
-    abajo.append(&transporte);
+    abajo_centro.append(&transporte);
     let (caja_loop, loop_txt) = visor("LOOP", 76);
-    abajo.append(&caja_loop);
-    let derecha_esp = Caja::new(Orientation::Horizontal, 0);
-    derecha_esp.set_hexpand(true);
-    abajo.append(&derecha_esp);
+    abajo_centro.append(&caja_loop);
+
     // Metrónomo: encender, cuenta previa y todas sus opciones.
     let metro = capsula();
     metro.append(&interruptor("metronomo", "app.metronomo", "Metrónomo (K)"));
@@ -898,13 +920,13 @@ fn construir(app: &Application) {
     opciones.set_tooltip_text(Some("Opciones del metrónomo"));
     opciones.set_popover(Some(&opciones_metronomo(&estado)));
     metro.append(&opciones);
-    abajo.append(&metro);
+    abajo_der.append(&metro);
     let (caja_bpm, bpm) = visor("TEMPO", 60);
     caja_bpm.set_tooltip_text(Some("Tempo: rueda del mouse ±1 (Mayús ±10) · Ctrl ↑ / Ctrl ↓"));
-    abajo.append(&caja_bpm);
+    abajo_der.append(&caja_bpm);
     let (caja_metrica, metrica) = visor("MÉTRICA", 58);
     caja_metrica.set_tooltip_text(Some("Métrica: clic para elegir"));
-    abajo.append(&caja_metrica);
+    abajo_der.append(&caja_metrica);
     // Vúmetro del master.
     let vu_caja = capsula();
     let vu = gtk::DrawingArea::new();
@@ -948,7 +970,7 @@ fn construir(app: &Application) {
         });
     }
     vu_caja.append(&vu);
-    abajo.append(&vu_caja);
+    abajo_der.append(&vu_caja);
 
     let estado_txt = Label::new(Some(&format!("QUANTUM GTK · {} efectos de QUANTUM{aviso_motor}", nucleo::efectos::catalogo(false).len())));
     estado_txt.add_css_class("estado");
@@ -957,7 +979,7 @@ fn construir(app: &Application) {
 
     let raiz = Caja::new(Orientation::Vertical, 0);
     raiz.append(&gtk::PopoverMenuBar::from_model(Some(&menus())));
-    raiz.append(&barra);
+    raiz.append(&barra_cb);
     raiz.append(&medio);
     raiz.append(&abajo);
     raiz.append(&estado_txt);
@@ -1399,6 +1421,9 @@ fn construir(app: &Application) {
         let (lista, titulo_vista, detalle, estado_txt, app, ventana, pila, arr) = (lista.clone(), titulo_vista.clone(), detalle.clone(), estado_txt.clone(), app.clone(), ventana.clone(), pila.clone(), arr.clone());
         let (dsp, khz, disco, loop_txt, vu, nivel_vu) = (dsp.clone(), khz.clone(), disco.clone(), loop_txt.clone(), vu.clone(), nivel_vu.clone());
         let cuadro = Cell::new(0u32);
+        let (midi_luz, luz_midi) = (midi_luz.clone(), luz_midi.clone());
+        let ultimo_midi = Cell::new(std::time::Instant::now());
+        let apagar_en = Cell::new(std::time::Instant::now());
         let titulo_previo = RefCell::new(String::new());
         glib::timeout_add_local(std::time::Duration::from_millis(33), move || {
             // Canción leída en otro hilo: al motor y a la vista.
@@ -1440,6 +1465,17 @@ fn construir(app: &Application) {
                     }
                     Err(err) => estado_txt.set_text(&format!("No se pudo abrir {}: {err}", dir.display())),
                 }
+            }
+            // Luz MIDI: encendida 150 ms después de cada llegada.
+            let ahora_i = std::time::Instant::now();
+            if !engine::llegadas_desde(ultimo_midi.get()).is_empty() {
+                apagar_en.set(ahora_i + std::time::Duration::from_millis(150));
+            }
+            ultimo_midi.set(ahora_i);
+            let encender = ahora_i < apagar_en.get();
+            if encender != luz_midi.get() {
+                luz_midi.set(encender);
+                midi_luz.queue_draw();
             }
             // Barra de transporte: vúmetro (cada cuadro), rendimiento, kHz y latencia, loop (cada
             // medio segundo) y tiempo de grabación en disco (cada 3 s).

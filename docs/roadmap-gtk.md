@@ -393,3 +393,13 @@ Se marca ✅ cuando la versión GTK lo hace igual o mejor.
   - rendimiento (MIDI y DSP), kHz y latencia, tiempo de grabación libre en disco;
   - segundos y compases, transporte (inicio, compás atrás y adelante, detener, reproducir, grabar, loop, seguir) y rango del loop;
   - metrónomo con cuenta previa y opciones (volumen, acento, sonido, subdivisión, compases de cuenta, acentuar, solo al grabar), tempo, métrica y vúmetro del master.
+
+### Inicio en pestañas, gris oscuro y barras centradas (hecho)
+
+- **Barras:** izquierda / centro / derecha con `CenterBox`, arriba y abajo; colores en gris oscuro en vez de negro.
+- **Página de inicio en pestañas** (`crates/interfaz-gtk/src/inicio.rs`):
+  - **Canciones:** recientes y nueva canción con metadatos (título, artista, proyecto, compositor, productor, año, género, tempo, métrica, notas).
+  - **Proyectos:** discos, cada uno una carpeta con `proyecto.json` y sus canciones; se crean y se abren desde aquí.
+  - **Audio:** salida, entrada, frecuencia y búfer, que se guardan en los ajustes compartidos.
+  - **MIDI:** teclados conectados y volver a buscar.
+- **MIDI real:** los teclados se conectan al arrancar y tocan las pistas de instrumento; la luz MIDI se enciende con la actividad.

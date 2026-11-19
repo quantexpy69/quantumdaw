@@ -519,7 +519,8 @@ impl Arreglo {
         let (offx, offy, zoom, sr) = (self.hadj.value(), self.offy.get(), self.zoom.get(), self.sr());
         let pistas = self.e.pistas.borrow();
         let elegida = self.e.elegida.get();
-        cr.set_source_rgb(0.047, 0.059, 0.082);
+        // Gris oscuro (no negro): carriles, cabeceras y regla en tres tonos cercanos.
+        cr.set_source_rgb(0.125, 0.133, 0.153);
         let _ = cr.paint();
         // ── Carriles y regiones (recortados a la zona de carriles) ──
         let _ = cr.save();
@@ -643,7 +644,7 @@ impl Arreglo {
         }
         let _ = cr.restore();
         // ── Regla: compases (con números) y tiempos ──
-        cr.set_source_rgb(0.067, 0.082, 0.11);
+        cr.set_source_rgb(0.157, 0.165, 0.188);
         cr.rectangle(CABECERA, 0.0, ancho - CABECERA, REGLA);
         let _ = cr.fill();
         if let Some(m) = &self.e.motor
@@ -697,7 +698,7 @@ impl Arreglo {
         let _ = cr.save();
         cr.rectangle(0.0, REGLA, CABECERA, alto - REGLA);
         cr.clip();
-        cr.set_source_rgb(0.067, 0.082, 0.11);
+        cr.set_source_rgb(0.149, 0.157, 0.18);
         cr.rectangle(0.0, REGLA, CABECERA, alto - REGLA);
         let _ = cr.fill();
         for (k, p) in pistas.iter().enumerate() {
