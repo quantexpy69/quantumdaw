@@ -178,6 +178,15 @@ struct Motor {
 }
 
 /// Lo que comparten las acciones y el refresco.
+/// Una foto para deshacer: tempo, métrica, pistas y la elegida.
+#[derive(Clone)]
+struct Foto {
+    bpm: f32,
+    metrica: (u32, u32),
+    pistas: Vec<nucleo::pista::Pista>,
+    elegida: Option<usize>,
+}
+
 type Carga = std::sync::mpsc::Receiver<(PathBuf, Result<nucleo::cancion::Abierta, String>)>;
 
 struct App {
@@ -192,8 +201,8 @@ struct App {
     metronomo: Cell<bool>,
     looping: Cell<bool>,
     /// Deshacer y rehacer (tempo y métrica); los cambios seguidos de tempo se juntan en uno.
-    atras: RefCell<Vec<(f32, (u32, u32))>>,
-    adelante: RefCell<Vec<(f32, (u32, u32))>>,
+    atras: RefCell<Vec<Foto>>,
+    adelante: RefCell<Vec<Foto>>,
     ultimo_paso: Cell<Option<std::time::Instant>>,
     /// Pistas de la canción y la elegida.
     pistas: RefCell<Vec<nucleo::pista::Pista>>,
@@ -237,21 +246,34 @@ impl App {
         self.cambios.set(false);
     }
     /// Guarda el estado para deshacer (los cambios seguidos, en menos de 1 s, cuentan como uno).
-    fn paso(&self) {
+    fn foto(&self) -> Foto {
+        Foto { bpm: self.bpm.get(), metrica: self.metrica.get(), pistas: self.pistas.borrow().clone(), elegida: self.elegida.get() }
+    }
+    /// Guarda una foto para deshacer. Con `juntar`, los cambios seguidos (en menos de 1 s, como los
+    /// giros de la rueda sobre el tempo) cuentan como uno.
+    fn paso(&self, juntar: bool) {
         let ahora = std::time::Instant::now();
-        let junto = self.ultimo_paso.get().is_some_and(|t| ahora.duration_since(t).as_secs_f32() < 1.0);
-        self.ultimo_paso.set(Some(ahora));
+        let junto = juntar && self.ultimo_paso.get().is_some_and(|t| ahora.duration_since(t).as_secs_f32() < 1.0);
+        self.ultimo_paso.set(juntar.then_some(ahora));
         if !junto {
-            self.atras.borrow_mut().push((self.bpm.get(), self.metrica.get()));
+            let f = self.foto();
+            let mut atras = self.atras.borrow_mut();
+            atras.push(f);
+            // Hasta 100 pasos atrás.
+            let sobra = atras.len().saturating_sub(100);
+            atras.drain(..sobra);
             self.adelante.borrow_mut().clear();
         }
         self.cambios.set(true);
     }
-    fn volver(&self, desde: &RefCell<Vec<(f32, (u32, u32))>>, hacia: &RefCell<Vec<(f32, (u32, u32))>>) -> bool {
-        let Some((b, m)) = desde.borrow_mut().pop() else { return false };
-        hacia.borrow_mut().push((self.bpm.get(), self.metrica.get()));
-        self.poner_tempo(b);
-        self.poner_metrica(m.0, m.1);
+    fn volver(&self, desde: &RefCell<Vec<Foto>>, hacia: &RefCell<Vec<Foto>>) -> bool {
+        let Some(f) = desde.borrow_mut().pop() else { return false };
+        hacia.borrow_mut().push(self.foto());
+        self.poner_tempo(f.bpm);
+        self.poner_metrica(f.metrica.0, f.metrica.1);
+        *self.pistas.borrow_mut() = f.pistas;
+        self.elegida.set(f.elegida);
+        self.reconstruir();
         self.cambios.set(true);
         self.ultimo_paso.set(None);
         true
@@ -434,6 +456,39 @@ fn mostrar_pistas(lista: &Caja, e: &Rc<App>) {
         fila.add_controller(clic);
         lista.append(&fila);
     }
+}
+
+/// Una carpeta para una canción nueva en la carpeta de proyectos («Nombre», «Nombre 2»…).
+fn carpeta_libre(nombre: &str) -> PathBuf {
+    let raiz = nucleo::proyecto::Ajustes::cargar().carpeta_proyectos();
+    let limpio: String = nombre.chars().map(|c| if "/\\:*?\"<>|".contains(c) { '_' } else { c }).collect();
+    let mut dir = raiz.join(limpio.trim());
+    let mut k = 2;
+    while dir.exists() {
+        dir = raiz.join(format!("{} {k}", limpio.trim()));
+        k += 1;
+    }
+    dir
+}
+
+/// Crea una canción vacía (120 BPM, 4/4) y devuelve su carpeta.
+fn nueva_cancion(nombre: &str) -> Result<PathBuf, String> {
+    let dir = carpeta_libre(nombre);
+    std::fs::create_dir_all(&dir).map_err(|e| format!("No se pudo crear la carpeta: {e}"))?;
+    let mut p = project::Project { bpm: 120.0, signature: (4, 4), ..Default::default() };
+    p.meta.title = nombre.trim().to_string();
+    p.save(&dir).map_err(|e| format!("No se pudo crear la canción: {e:#}"))?;
+    Ok(dir)
+}
+
+fn copiar_carpeta(desde: &std::path::Path, hacia: &std::path::Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(hacia)?;
+    for e in std::fs::read_dir(desde)? {
+        let e = e?;
+        let destino = hacia.join(e.file_name());
+        if e.file_type()?.is_dir() { copiar_carpeta(&e.path(), &destino)? } else { std::fs::copy(e.path(), destino).map(|_| ())? }
+    }
+    Ok(())
 }
 
 /// Pide un nombre en una ventanita (Enter acepta, Esc cancela).
@@ -697,9 +752,12 @@ fn construir(app: &Application) {
         accion("guardar", Box::new(move || avisar(&match e.guardar() { Ok(t) | Err(t) => t })));
     }
     for (nombre, adelante) in [("deshacer", false), ("rehacer", true)] {
-        let (e, avisar) = (estado.clone(), avisar.clone());
+        let (e, avisar, l) = (estado.clone(), avisar.clone(), lista.clone());
         accion(nombre, Box::new(move || {
             let hecho = if adelante { e.volver(&e.adelante, &e.atras) } else { e.volver(&e.atras, &e.adelante) };
+            if hecho {
+                mostrar_pistas(&l, &e);
+            }
             avisar(if !hecho { "No hay nada para deshacer" } else if adelante { "Rehecho" } else { "Deshecho" });
         }));
     }
@@ -707,6 +765,7 @@ fn construir(app: &Application) {
     for (nombre, tipo) in [("nueva-audio", nucleo::pista::TipoPista::Audio), ("nueva-instrumento", nucleo::pista::TipoPista::Instrumento)] {
         let (e, l, avisar) = (estado.clone(), lista.clone(), avisar.clone());
         accion(nombre, Box::new(move || {
+            e.paso(false);
             let n = e.pistas.borrow().len();
             let base = if tipo == nucleo::pista::TipoPista::Audio { "Audio" } else { "Instrumento" };
             let p = nucleo::pista::Pista::nueva(format!("{base} {}", n + 1), nucleo::pista::COLORES[n % nucleo::pista::COLORES.len()], tipo, vec![]);
@@ -725,6 +784,7 @@ fn construir(app: &Application) {
             let actual = e.pistas.borrow()[k].nombre.clone();
             let (e2, l2) = (e.clone(), l.clone());
             pedir_nombre(&v, "Cambiar el nombre de la pista", &actual, move |t| {
+                e2.paso(false);
                 if let Some(p) = e2.pistas.borrow_mut().get_mut(k) {
                     p.nombre = t;
                 }
@@ -751,6 +811,7 @@ fn construir(app: &Application) {
                 });
                 c
             };
+            e.paso(false);
             e.pistas.borrow_mut().insert(k + 1, copia);
             e.elegida.set(Some(k + 1));
             e.cambios.set(true);
@@ -763,6 +824,7 @@ fn construir(app: &Application) {
         let (e, l, avisar) = (estado.clone(), lista.clone(), avisar.clone());
         accion("eliminar", Box::new(move || {
             let Some(k) = e.elegida.get().filter(|&k| k < e.pistas.borrow().len()) else { return };
+            e.paso(false);
             let p = e.pistas.borrow_mut().remove(k);
             nucleo::cancion::quitar_referencias(&mut e.pistas.borrow_mut(), k);
             let n = e.pistas.borrow().len();
@@ -773,7 +835,38 @@ fn construir(app: &Application) {
             avisar(&format!("Pista «{}» eliminada (no se guarda hasta Ctrl+S)", p.nombre));
         }));
     }
-    for n in ["nueva", "guardar-como", "importar", "exportar", "preferencias", "cortar", "copiar", "pegar", "borrar", "nueva-bus", "final", "grabar"] {
+    {
+        let (e, v, avisar) = (estado.clone(), ventana.clone(), avisar.clone());
+        accion("nueva", Box::new(move || {
+            let (e2, avisar) = (e.clone(), avisar.clone());
+            pedir_nombre(&v, "Nueva canción", "Canción nueva", move |nombre| match nueva_cancion(&nombre) {
+                Ok(dir) => e2.abrir(dir),
+                Err(err) => avisar(&err),
+            });
+        }));
+    }
+    {
+        let (e, v, avisar) = (estado.clone(), ventana.clone(), avisar.clone());
+        accion("guardar-como", Box::new(move || {
+            let Some(actual) = e.dir.borrow().clone() else {
+                avisar("No hay una canción abierta");
+                return;
+            };
+            let nombre_actual = actual.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+            let (e2, avisar) = (e.clone(), avisar.clone());
+            pedir_nombre(&v, "Guardar como", &format!("{nombre_actual} (copia)"), move |nombre| {
+                let destino = carpeta_libre(&nombre);
+                // Se copia la carpeta entera (audio incluido) y se guarda ahí lo de ahora.
+                if let Err(err) = copiar_carpeta(&actual, &destino) {
+                    avisar(&format!("No se pudo copiar la canción: {err}"));
+                    return;
+                }
+                *e2.dir.borrow_mut() = Some(destino);
+                avisar(&match e2.guardar() { Ok(t) | Err(t) => t });
+            });
+        }));
+    }
+    for n in ["importar", "exportar", "preferencias", "cortar", "copiar", "pegar", "borrar", "nueva-bus", "final", "grabar"] {
         accion(n, Box::new(|| {})).set_enabled(false);
     }
     {
@@ -857,7 +950,7 @@ fn construir(app: &Application) {
     for (nombre, d) in [("tempo-mas", 1.0f32), ("tempo-menos", -1.0)] {
         let e = estado.clone();
         accion(nombre, Box::new(move || {
-            e.paso();
+            e.paso(true);
             e.poner_tempo(e.bpm.get() + d);
         }));
     }
@@ -867,7 +960,7 @@ fn construir(app: &Application) {
             if let Some((n, d)) = v.split_once('/').and_then(|(n, d)| Some((n.parse().ok()?, d.parse().ok()?)))
                 && (n, d) != e.metrica.get()
             {
-                e.paso();
+                e.paso(false);
                 e.poner_metrica(n, d);
             }
         }));
@@ -914,7 +1007,7 @@ fn construir(app: &Application) {
         app.set_accels_for_action(a, teclas);
     }
     app.set_accels_for_action("app.rehacer", &["<Control><Shift>z", "<Control>y"]);
-    for (a, t) in [("app.renombrar", "F2"), ("app.nueva-audio", "<Control>t"), ("app.nueva-instrumento", "<Control><Shift>t"), ("app.duplicar", "<Control>d"), ("app.eliminar", "<Control>Delete")] {
+    for (a, t) in [("app.renombrar", "F2"), ("app.nueva", "<Control>n"), ("app.guardar-como", "<Control><Shift>s"), ("app.nueva-audio", "<Control>t"), ("app.nueva-instrumento", "<Control><Shift>t"), ("app.duplicar", "<Control>d"), ("app.eliminar", "<Control>Delete")] {
         app.set_accels_for_action(a, &[t]);
     }
 
@@ -924,7 +1017,7 @@ fn construir(app: &Application) {
         let e = estado.clone();
         rueda.connect_scroll(move |c, _, dy| {
             let paso = if c.current_event_state().contains(gdk::ModifierType::SHIFT_MASK) { 10.0 } else { 1.0 };
-            e.paso();
+            e.paso(true);
             e.poner_tempo(e.bpm.get() - dy.signum() as f32 * paso);
             glib::Propagation::Stop
         });

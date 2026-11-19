@@ -3455,6 +3455,7 @@ dependencies = [
  "engine",
  "gtk4",
  "nucleo",
+ "project",
 ]
 
 [[package]]

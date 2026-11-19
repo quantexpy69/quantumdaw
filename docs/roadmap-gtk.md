@@ -353,6 +353,8 @@ Se marca ✅ cuando la versión GTK lo hace igual o mejor.
 - Guardar (Ctrl+S) en `quantum-gtk`: `nucleo::cancion::guardar_ajustes` cambia tempo, métrica, metrónomo y loop sobre la canción en disco, sin tocar pistas (con su prueba).
 - Deshacer y rehacer (Ctrl+Z, Ctrl+Mayús+Z) de tempo y métrica; título con «•» si hay cambios sin guardar.
 - Pistas en `quantum-gtk`: elegir, crear (audio e instrumento), renombrar, duplicar y eliminar, más mute y solo.
+- Deshacer y rehacer con fotos completas (tempo, métrica, pistas, elegida), hasta 100 pasos.
+- Nueva canción (Ctrl+N) y Guardar como (Ctrl+Mayús+S, copia la carpeta con su audio).
 - `nucleo::cancion::guardar` guarda las pistas actuales sobre lo que había en disco, y `quitar_referencias` corre los envíos al borrar (con su prueba).
 
 **Falta:**
