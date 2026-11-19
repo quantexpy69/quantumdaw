@@ -80,7 +80,7 @@ pub fn pagina(e: &Rc<App>, recientes: &Caja, titulo: &Label, detalle: &Label) ->
 
     // ── Canciones: recientes a la izquierda; una nueva con sus metadatos a la derecha ──
     let canciones = Caja::new(Orientation::Horizontal, 0);
-    let izq = Caja::new(Orientation::Vertical, 8);
+    let izq = Caja::new(Orientation::Vertical, 4);
     izq.add_css_class("columna");
     izq.set_hexpand(true);
     izq.append(&titulo_seccion("CANCIONES RECIENTES"));
@@ -92,14 +92,14 @@ pub fn pagina(e: &Rc<App>, recientes: &Caja, titulo: &Label, detalle: &Label) ->
     desplazar.set_child(Some(recientes));
     izq.append(&desplazar);
     canciones.append(&izq);
-    let der = Caja::new(Orientation::Vertical, 10);
+    let der = Caja::new(Orientation::Vertical, 8);
     der.add_css_class("columna");
     der.add_css_class("columna-derecha");
-    der.set_size_request(420, -1);
+    der.set_size_request(560, -1);
     der.append(&titulo_seccion("NUEVA CANCIÓN"));
     let rejilla = gtk::Grid::new();
-    rejilla.set_row_spacing(8);
-    rejilla.set_column_spacing(10);
+    rejilla.set_row_spacing(5);
+    rejilla.set_column_spacing(8);
     let entrada = |t: &str| {
         let x = gtk::Entry::new();
         x.set_placeholder_text(Some(t));
@@ -115,8 +115,23 @@ pub fn pagina(e: &Rc<App>, recientes: &Caja, titulo: &Label, detalle: &Label) ->
     f_tempo.set_value(120.0);
     const METRICAS: [&str; 6] = ["4/4", "3/4", "2/4", "6/8", "5/4", "7/8"];
     let f_metrica = gtk::DropDown::from_strings(&METRICAS);
-    for (k, (t, w)) in [("Título", f_titulo.upcast_ref::<gtk::Widget>()), ("Artista", f_artista.upcast_ref()), ("Proyecto", f_proyecto.upcast_ref()), ("Compositor", f_compositor.upcast_ref()), ("Productor", f_productor.upcast_ref()), ("Año", f_anio.upcast_ref()), ("Género", f_genero.upcast_ref()), ("Tempo", f_tempo.upcast_ref()), ("Métrica", f_metrica.upcast_ref()), ("Notas", f_notas.upcast_ref())].into_iter().enumerate() {
-        fila_formulario(&rejilla, k as i32, t, w);
+    // Dos columnas: cada fila con dos campos; las notas, a lo ancho.
+    let pares: [(&str, &gtk::Widget, &str, &gtk::Widget); 5] = [
+        ("Título", f_titulo.upcast_ref(), "Artista", f_artista.upcast_ref()),
+        ("Proyecto", f_proyecto.upcast_ref(), "Género", f_genero.upcast_ref()),
+        ("Compositor", f_compositor.upcast_ref(), "Productor", f_productor.upcast_ref()),
+        ("Tempo", f_tempo.upcast_ref(), "Métrica", f_metrica.upcast_ref()),
+        ("Año", f_anio.upcast_ref(), "Notas", f_notas.upcast_ref()),
+    ];
+    for (k, (t1, w1, t2, w2)) in pares.into_iter().enumerate() {
+        for (col, (t, w)) in [(t1, w1), (t2, w2)].into_iter().enumerate() {
+            let l = Label::new(Some(t));
+            l.set_halign(Align::End);
+            l.add_css_class("info");
+            rejilla.attach(&l, col as i32 * 2, k as i32, 1, 1);
+            w.set_hexpand(true);
+            rejilla.attach(w, col as i32 * 2 + 1, k as i32, 1, 1);
+        }
     }
     der.append(&rejilla);
     let aviso = Label::new(None);
@@ -159,7 +174,7 @@ pub fn pagina(e: &Rc<App>, recientes: &Caja, titulo: &Label, detalle: &Label) ->
     pila.add_titled(&canciones, Some("canciones"), "Canciones");
 
     // ── Proyectos: discos con sus canciones ──
-    let proy = Caja::new(Orientation::Vertical, 10);
+    let proy = Caja::new(Orientation::Vertical, 6);
     proy.add_css_class("columna");
     let nuevo = Caja::new(Orientation::Horizontal, 8);
     let nombre_nuevo = gtk::Entry::new();
@@ -228,7 +243,9 @@ pub fn pagina(e: &Rc<App>, recientes: &Caja, titulo: &Label, detalle: &Label) ->
     pila.add_titled(&proy, Some("proyectos"), "Proyectos");
 
     // ── Audio: dispositivos, frecuencia y búfer ──
-    let audio = Caja::new(Orientation::Vertical, 10);
+    let audio = Caja::new(Orientation::Vertical, 8);
+    audio.set_size_request(560, -1);
+    audio.set_halign(Align::Start);
     audio.add_css_class("columna");
     audio.append(&titulo_seccion("CONFIGURACIÓN DE AUDIO"));
     let ajustes = nucleo::proyecto::Ajustes::cargar();
@@ -257,8 +274,8 @@ pub fn pagina(e: &Rc<App>, recientes: &Caja, titulo: &Label, detalle: &Label) ->
     let d_bufer = gtk::DropDown::from_strings(&["El del sistema", "64 (1,3 ms)", "128 (2,7 ms)", "256 (5,3 ms)", "512 (10,7 ms)", "1024 (21 ms)", "2048 (43 ms)"]);
     d_bufer.set_selected(BUFERES.iter().position(|&b| b == ajustes.bufer).unwrap_or(0) as u32);
     let rej_a = gtk::Grid::new();
-    rej_a.set_row_spacing(8);
-    rej_a.set_column_spacing(10);
+    rej_a.set_row_spacing(5);
+    rej_a.set_column_spacing(8);
     fila_formulario(&rej_a, 0, "Salida", &d_salida);
     fila_formulario(&rej_a, 1, "Entrada", &d_entrada);
     fila_formulario(&rej_a, 2, "Frecuencia", &d_frec);
@@ -291,7 +308,7 @@ pub fn pagina(e: &Rc<App>, recientes: &Caja, titulo: &Label, detalle: &Label) ->
     pila.add_titled(&audio, Some("audio"), "Audio");
 
     // ── MIDI: teclados y controladores ──
-    let midi = Caja::new(Orientation::Vertical, 10);
+    let midi = Caja::new(Orientation::Vertical, 6);
     midi.add_css_class("columna");
     midi.append(&titulo_seccion("TECLADOS Y CONTROLADORES MIDI"));
     let lista_m = Caja::new(Orientation::Vertical, 4);

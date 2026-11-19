@@ -83,9 +83,9 @@ popovermenubar > item:selected { background: rgba(255,255,255,0.08); color: whit
 .panel .titulo { font-size: 10px; font-weight: 800; letter-spacing: 1px; color: #8b93a3; margin: 10px 12px; }
 .grande { font-size: 18px; font-weight: 800; }
 .centro .detalle { color: #8b93a3; }
-button.reciente { background: transparent; border: none; border-bottom: 1px solid rgba(255,255,255,0.06); border-radius: 0; padding: 8px 10px; box-shadow: none; }
+button.reciente { background: transparent; border: none; border-bottom: 1px solid rgba(255,255,255,0.11); border-radius: 0; padding: 4px 8px; min-height: 0; box-shadow: none; }
 button.reciente:hover { background: rgba(255,255,255,0.07); }
-.nombre { font-size: 12px; font-weight: 700; }
+.nombre { font-size: 11.5px; font-weight: 700; }
 .info { color: #8b93a3; font-size: 10px; }
 .fila-pista { background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.07); border-radius: 8px; padding: 6px 12px; min-width: 440px; }
 .fila-pista.elegida { background: rgba(59,111,224,0.22); border-color: rgba(59,111,224,0.7); }
@@ -96,15 +96,20 @@ button.ms.solo:checked { background: #3b6fe0; color: white; }
 .arreglo { border-radius: 0; }
 .transporte-barra { padding: 0 6px; min-height: 50px; border-top: 1px solid rgba(255,255,255,0.08); background: rgba(255,255,255,0.025); }
 .dato-valor { font-size: 12px; font-weight: 800; font-feature-settings: "tnum"; }
-.inicio-cabecera { padding: 14px 20px 10px 20px; border-bottom: 1px solid rgba(255,255,255,0.08); }
-.pestanas button { padding: 6px 18px; border-radius: 8px; background: transparent; border: none; box-shadow: none; color: #b9bfca; font-weight: 700; }
-.pestanas button:checked { background: #3b6fe0; color: white; }
-.columna { padding: 18px 22px; }
-.columna-derecha { border-left: 1px solid rgba(255,255,255,0.08); background: rgba(255,255,255,0.02); }
-button.primario { background: #3b6fe0; color: white; border: none; box-shadow: none; border-radius: 8px; padding: 6px 16px; font-weight: 700; }
+/* Inicio compacto: poco relleno, líneas finas y claras entre las partes. */
+.inicio-cabecera { padding: 6px 14px; border-bottom: 1px solid rgba(255,255,255,0.13); }
+.inicio .grande { font-size: 14px; }
+.inicio .detalle { font-size: 10px; }
+.pestanas button { padding: 2px 12px; min-height: 24px; border-radius: 6px; background: transparent; border: none; box-shadow: none; color: #b9bfca; font-weight: 700; font-size: 11px; }
+.pestanas button:checked { background: rgba(59,111,224,0.9); color: white; }
+.columna { padding: 10px 14px; }
+.columna-derecha { border-left: 1px solid rgba(255,255,255,0.13); background: rgba(255,255,255,0.02); }
+.inicio entry, .inicio spinbutton, .inicio dropdown > button { min-height: 26px; font-size: 11px; padding-top: 0; padding-bottom: 0; }
+.inicio .info { font-size: 10.5px; }
+button.primario { background: #3b6fe0; color: white; border: none; box-shadow: none; border-radius: 6px; padding: 3px 14px; min-height: 26px; font-weight: 700; font-size: 11px; }
 button.primario:hover { background: #4d80f0; }
-.grupo-proyecto { padding: 10px 0; border-bottom: 1px solid rgba(255,255,255,0.06); }
-button.fila-cancion { background: transparent; border: none; box-shadow: none; border-radius: 6px; padding: 5px 10px; color: #d7dbe3; }
+.grupo-proyecto { padding: 6px 0; border-bottom: 1px solid rgba(255,255,255,0.11); }
+button.fila-cancion { background: transparent; border: none; box-shadow: none; border-radius: 5px; padding: 2px 8px; min-height: 0; color: #d7dbe3; font-size: 11px; }
 button.fila-cancion:hover { background: rgba(255,255,255,0.06); }
 entry, spinbutton, dropdown > button { background: #2b2e35; border: 1px solid rgba(255,255,255,0.10); border-radius: 7px; color: #e6e9ef; box-shadow: none; }
 .estado { padding: 4px 12px; color: #8b93a3; font-size: 10px; border-top: 1px solid rgba(255,255,255,0.07); }
