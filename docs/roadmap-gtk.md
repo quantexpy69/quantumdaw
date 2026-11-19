@@ -384,7 +384,13 @@ Se marca ✅ cuando la versión GTK lo hace igual o mejor.
 - **Regiones:** cortar, copiar y pegar (Ctrl+X, Ctrl+C, Ctrl+V); se pegan en la pista elegida, en el cursor.
 - **Soltar archivos desde el escritorio:** sobre una pista de audio van a esa pista desde el lugar donde se sueltan; en un lugar vacío, una pista nueva por archivo.
 
-**Falta:** automatización, alto de pista ajustable.
+- **Alto de pista:** Ctrl+rueda sobre las cabeceras (con Mayús, todas); se guarda.
+- **Automatización de volumen y panorama:**
+  - botón A en cada cabecera; la etiqueta del carril cambia entre volumen y panorama;
+  - lápiz para dibujar, puntero para agregar y mover puntos, goma para borrarlos;
+  - suena (el motor la lee cuando hay puntos) y se guarda.
+
+**Falta:** copiar regiones con Ctrl+arrastre, ganancia por región con el mouse, grabación.
 
 ### Distribución como Studio Pro (hecha)
 

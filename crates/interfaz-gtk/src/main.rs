@@ -283,6 +283,9 @@ impl App {
         m.motor.playing.store(false, Relaxed);
         m.motor.pos.store(0, Relaxed);
         let ich = m.motor.in_channels;
+        for p in &c.pistas {
+            p.params.auto_read.store(!p.vol_auto.is_empty() || !p.pan_auto.is_empty(), Relaxed);
+        }
         m.motor.graph.store(Arc::new(c.pistas.iter().map(|p| nucleo::pista::nodo(p, ich, None)).collect()));
         m.motor.master_fx.store(Arc::new(c.master_fx.clone()));
         self.poner_tempo(c.bpm);
@@ -379,7 +382,12 @@ impl App {
     fn reconstruir(&self) {
         let Some(m) = &self.motor else { return };
         let ich = m.motor.in_channels;
-        m.motor.graph.store(Arc::new(self.pistas.borrow().iter().map(|p| nucleo::pista::nodo(p, ich, None)).collect()));
+        let pistas = self.pistas.borrow();
+        // La automatización mueve fader y panorama si la pista tiene puntos.
+        for p in pistas.iter() {
+            p.params.auto_read.store(!p.vol_auto.is_empty() || !p.pan_auto.is_empty(), Relaxed);
+        }
+        m.motor.graph.store(Arc::new(pistas.iter().map(|p| nucleo::pista::nodo(p, ich, None)).collect()));
     }
     fn guardar(&self) -> Result<String, String> {
         let Some(dir) = self.dir.borrow().clone() else { return Err("No hay una canción abierta".into()) };
@@ -1464,6 +1472,18 @@ fn construir(app: &Application) {
                         let n_pistas = c.pistas.len();
                         *e.pistas.borrow_mut() = c.pistas;
                         e.elegida.set((n_pistas > 0).then_some(0));
+                        // QUANTUM_PRUEBA_AUTO: automatización de ejemplo en la pista 1 y la 2 más alta.
+                        if std::env::var_os("QUANTUM_PRUEBA_AUTO").is_some() {
+                            let sr = e.motor.as_ref().map_or(48_000.0, |m| m.motor.sample_rate as f64);
+                            let mut pistas = e.pistas.borrow_mut();
+                            if let Some(p) = pistas.get_mut(0) {
+                                p.auto_visible = true;
+                                p.vol_auto = [(2.0, 0.8), (6.0, 0.45), (9.0, 0.9), (13.0, 0.6)].iter().map(|&(t, v)| ((t * sr) as u64, v)).collect();
+                            }
+                            if let Some(p) = pistas.get_mut(1) {
+                                p.alto = 150.0;
+                            }
+                        }
                         e.region.set(None);
                         mostrar_pistas(&lista, &e);
                         estado_txt.set_text(&if c.avisos.is_empty() { format!("«{}» abierta", c.titulo) } else { format!("«{}» abierta · {}", c.titulo, c.avisos.join(" · ")) });

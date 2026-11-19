@@ -35,10 +35,17 @@ struct Arrastre {
 /// Distancia (px) al borde de una región para recortarla en vez de moverla.
 const BORDE: f64 = 7.0;
 
-/// Ancho de las cabeceras, alto de la regla y de cada pista (px).
+/// Ancho de las cabeceras y alto de la regla (px); cada pista tiene su alto (`Pista::alto`).
 pub const CABECERA: f64 = 220.0;
 pub const REGLA: f64 = 26.0;
-pub const ALTO: f64 = 78.0;
+
+/// Automatización que se está editando: pista, punto que se arrastra (si hay) y último tiempo del
+/// lápiz.
+struct AutoArrastre {
+    pista: usize,
+    punto: Option<usize>,
+    ultimo: Option<u64>,
+}
 
 pub struct Arreglo {
     pub raiz: gtk::Overlay,
@@ -49,7 +56,9 @@ pub struct Arreglo {
     pub zoom: Cell<f64>,
     offy: Cell<f64>,
     mouse_x: Cell<f64>,
+    mouse_y: Cell<f64>,
     arrastre: RefCell<Option<Arrastre>>,
+    auto: RefCell<Option<AutoArrastre>>,
     e: Rc<App>,
 }
 
@@ -97,7 +106,7 @@ impl Arreglo {
         cursor.set_can_target(false);
         cursor.set_margin_bottom(14);
         raiz.add_overlay(&cursor);
-        let a = Rc::new(Self { raiz, area, cursor, hadj, zoom: Cell::new(40.0), offy: Cell::new(0.0), mouse_x: Cell::new(0.0), arrastre: RefCell::new(None), e });
+        let a = Rc::new(Self { raiz, area, cursor, hadj, zoom: Cell::new(40.0), offy: Cell::new(0.0), mouse_x: Cell::new(0.0), mouse_y: Cell::new(0.0), arrastre: RefCell::new(None), auto: RefCell::new(None), e });
         Self::conectar(&a);
         a
     }
@@ -124,9 +133,10 @@ impl Arreglo {
         // Mouse: la x para el zoom.
         let mov = gtk::EventControllerMotion::new();
         let w = Rc::downgrade(a);
-        mov.connect_motion(move |_, x, _| {
+        mov.connect_motion(move |_, x, y| {
             if let Some(a) = w.upgrade() {
                 a.mouse_x.set(x);
+                a.mouse_y.set(y);
             }
         });
         a.area.add_controller(mov);
@@ -136,14 +146,26 @@ impl Arreglo {
         rueda.connect_scroll(move |c, dx, dy| {
             let Some(a) = w.upgrade() else { return glib::Propagation::Proceed };
             let m = c.current_event_state();
-            if m.contains(gdk::ModifierType::CONTROL_MASK) {
+            if m.contains(gdk::ModifierType::CONTROL_MASK) && a.mouse_x.get() < CABECERA {
+                // Ctrl+rueda sobre las cabeceras: alto de esa pista (con Mayús, de todas).
+                let d = if dy < 0.0 { 12.0 } else { -12.0 };
+                let todas = m.contains(gdk::ModifierType::SHIFT_MASK);
+                let k = a.pista_en(a.mouse_y.get()).map(|(k, _, _)| k);
+                for (i, p) in a.e.pistas.borrow_mut().iter_mut().enumerate() {
+                    if todas || Some(i) == k {
+                        p.alto = (p.alto + d as f32).clamp(nucleo::pista::ALTO_MIN, nucleo::pista::ALTO_MAX);
+                    }
+                }
+                a.e.cambios.set(true);
+                a.area.queue_draw();
+            } else if m.contains(gdk::ModifierType::CONTROL_MASK) {
                 a.zoom_por(if dy < 0.0 { 1.25 } else { 0.8 }, Some(a.mouse_x.get()));
             } else if m.contains(gdk::ModifierType::SHIFT_MASK) || dx.abs() > dy.abs() {
                 let d = if dx.abs() > dy.abs() { dx } else { dy };
                 a.hadj.set_value(a.hadj.value() + d * 60.0);
             } else {
-                let n = a.e.pistas.borrow().len() as f64;
-                let max = (n * ALTO - (a.area.height() as f64 - REGLA) + 40.0).max(0.0);
+                let total: f64 = a.e.pistas.borrow().iter().map(|p| p.alto as f64).sum();
+                let max = (total - (a.area.height() as f64 - REGLA) + 40.0).max(0.0);
                 a.offy.set((a.offy.get() + dy * 40.0).clamp(0.0, max));
                 a.area.queue_draw();
             }
@@ -163,16 +185,20 @@ impl Arreglo {
             }
         });
         let w = Rc::downgrade(a);
-        gesto.connect_drag_update(move |_, dx, dy| {
+        gesto.connect_drag_update(move |g, dx, dy| {
             if let Some(a) = w.upgrade() {
-                a.arrastrar(dx, dy);
+                let (x0, y0) = g.start_point().unwrap_or((0.0, 0.0));
+                if !a.arrastrar_auto(x0 + dx, y0 + dy) {
+                    a.arrastrar(dx, dy);
+                }
             }
         });
         let w = Rc::downgrade(a);
         gesto.connect_drag_end(move |_, _, _| {
-            if let Some(a) = w.upgrade()
-                && a.arrastre.borrow_mut().take().is_some()
-            {
+            let Some(a) = w.upgrade() else { return };
+            let region = a.arrastre.borrow_mut().take().is_some();
+            let auto = a.auto.borrow_mut().take().is_some();
+            if region || auto {
                 a.e.reconstruir();
                 a.actualizar_rango();
             }
@@ -194,6 +220,133 @@ impl Arreglo {
             a.area.set_cursor_from_name(Some(nombre));
         });
         a.area.add_controller(mov2);
+    }
+
+    /// La pista bajo la y: índice, y de arriba y alto (cada pista tiene su alto).
+    fn pista_en(&self, y: f64) -> Option<(usize, f64, f64)> {
+        if y < REGLA {
+            return None;
+        }
+        let mut y0 = REGLA - self.offy.get();
+        for (k, p) in self.e.pistas.borrow().iter().enumerate() {
+            let h = p.alto as f64;
+            if y >= y0 && y < y0 + h {
+                return Some((k, y0, h));
+            }
+            y0 += h;
+        }
+        None
+    }
+
+    /// Valor de automatización (volumen 0..1 o panorama −1..1) a la altura y del carril, y al revés.
+    fn valor_auto(param: u8, y: f64, y0: f64, h: f64) -> f32 {
+        let n = (1.0 - (y - y0 - 18.0) / (h - 24.0)).clamp(0.0, 1.0) as f32;
+        if param == 1 { n * 2.0 - 1.0 } else { n }
+    }
+    fn y_auto(param: u8, v: f32, y0: f64, h: f64) -> f64 {
+        let n = if param == 1 { (v + 1.0) / 2.0 } else { v } as f64;
+        y0 + 18.0 + (1.0 - n.clamp(0.0, 1.0)) * (h - 24.0)
+    }
+
+    /// Edita la automatización de la pista `k` en (x, y): lápiz (dibuja), puntero (agrega o mueve un
+    /// punto), goma (borra el punto). Devuelve si la tomó.
+    fn presionar_auto(&self, k: usize, x: f64, y: f64, y0: f64, h: f64) -> bool {
+        let (sr, zoom, offx) = (self.sr(), self.zoom.get(), self.hadj.value());
+        let mut pistas = self.e.pistas.borrow_mut();
+        let p = &mut pistas[k];
+        if !p.auto_visible {
+            return false;
+        }
+        // La etiqueta de arriba a la izquierda cambia entre volumen y panorama.
+        if y < y0 + 17.0 && x < CABECERA + 114.0 {
+            p.auto_param = if p.auto_param == 1 { 0 } else { 1 };
+            drop(pistas);
+            self.area.queue_draw();
+            return true;
+        }
+        let param = p.auto_param;
+        let t = (self.tiempo_en(x) * sr) as u64;
+        let v = Self::valor_auto(param, y, y0, h);
+        let puntos = if param == 1 { &mut p.pan_auto } else { &mut p.vol_auto };
+        let x_de = |f: u64| CABECERA + f as f64 / sr * zoom - offx;
+        let cerca = puntos.iter().position(|&(f, val)| (x_de(f) - x).abs() <= 6.0 && (Self::y_auto(param, val, y0, h) - y).abs() <= 6.0);
+        drop(pistas);
+        self.e.paso(false);
+        let mut pistas = self.e.pistas.borrow_mut();
+        let p = &mut pistas[k];
+        let puntos = if param == 1 { &mut p.pan_auto } else { &mut p.vol_auto };
+        match self.e.herramienta.get() {
+            2 => {
+                if let Some(i) = cerca {
+                    puntos.remove(i);
+                }
+            }
+            4 => {
+                puntos.retain(|&(f, _)| f != t);
+                puntos.push((t, v));
+                puntos.sort_by_key(|q| q.0);
+                *self.auto.borrow_mut() = Some(AutoArrastre { pista: k, punto: None, ultimo: Some(t) });
+            }
+            _ => {
+                let i = cerca.unwrap_or_else(|| {
+                    puntos.push((t, v));
+                    puntos.sort_by_key(|q| q.0);
+                    puntos.iter().position(|&q| q == (t, v)).unwrap_or(0)
+                });
+                *self.auto.borrow_mut() = Some(AutoArrastre { pista: k, punto: Some(i), ultimo: None });
+            }
+        }
+        drop(pistas);
+        self.e.cambios.set(true);
+        self.area.queue_draw();
+        true
+    }
+
+    /// Arrastre sobre la automatización: el lápiz dibuja (reemplaza lo que pisa), el puntero mueve el
+    /// punto.
+    fn arrastrar_auto(&self, x: f64, y: f64) -> bool {
+        let mut au = self.auto.borrow_mut();
+        let Some(a) = au.as_mut() else { return false };
+        let Some((k, y0, h)) = self.pista_en(y.clamp(REGLA, 1e9)).filter(|(k, _, _)| *k == a.pista).or_else(|| {
+            // Fuera del carril: se sigue usando el de la pista que se edita.
+            let mut y0 = REGLA - self.offy.get();
+            for (i, p) in self.e.pistas.borrow().iter().enumerate() {
+                if i == a.pista {
+                    return Some((i, y0, p.alto as f64));
+                }
+                y0 += p.alto as f64;
+            }
+            None
+        }) else {
+            return true;
+        };
+        let sr = self.sr();
+        let t = (self.tiempo_en(x) * sr) as u64;
+        let mut pistas = self.e.pistas.borrow_mut();
+        let p = &mut pistas[k];
+        let param = p.auto_param;
+        let v = Self::valor_auto(param, y, y0, h);
+        let puntos = if param == 1 { &mut p.pan_auto } else { &mut p.vol_auto };
+        match (a.punto, a.ultimo) {
+            (Some(i), _) => {
+                if let Some(q) = puntos.get_mut(i) {
+                    *q = (t, v);
+                }
+                puntos.sort_by_key(|q| q.0);
+                a.punto = puntos.iter().position(|&q| q == (t, v));
+            }
+            (None, Some(u)) => {
+                let (lo, hi) = (u.min(t), u.max(t));
+                puntos.retain(|&(f, _)| f < lo || f > hi || f == u);
+                puntos.push((t, v));
+                puntos.sort_by_key(|q| q.0);
+                a.ultimo = Some(t);
+            }
+            _ => {}
+        }
+        drop(pistas);
+        self.area.queue_draw();
+        true
     }
 
     /// Segundos de la x (en la zona de carriles).
@@ -226,16 +379,12 @@ impl Arreglo {
         if x < CABECERA || y < REGLA {
             return None;
         }
-        let k = ((y - REGLA + self.offy.get()) / ALTO).floor();
-        if k < 0.0 {
-            return None;
-        }
-        let k = k as usize;
+        let (k, y0, _) = self.pista_en(y)?;
         let pistas = self.e.pistas.borrow();
         let p = pistas.get(k)?;
         let (sr, zoom, offx) = (self.sr(), self.zoom.get(), self.hadj.value());
         let x_de = |f: u64| CABECERA + f as f64 / sr * zoom - offx;
-        let ry = REGLA + k as f64 * ALTO - self.offy.get() + 4.0;
+        let ry = y0 + 4.0;
         // La de más arriba (la última dibujada) gana.
         p.clips.iter().enumerate().rev().find_map(|(j, c)| {
             let (x0, x1) = (x_de(c.start), x_de(c.start + c.len));
@@ -269,16 +418,20 @@ impl Arreglo {
             }
             return;
         }
-        let pista = ((y - REGLA + self.offy.get()) / ALTO).floor();
-        if pista < 0.0 || pista as usize >= n {
-            return;
-        }
-        let k = pista as usize;
+        let _ = n;
+        let Some((k, y0, h)) = self.pista_en(y) else { return };
         self.e.elegida.set(Some(k));
         if x < CABECERA {
-            let y0 = REGLA + k as f64 * ALTO - self.offy.get();
-            let (mx, sx, by) = (CABECERA - 62.0, CABECERA - 34.0, y0 + ALTO - 30.0);
+            let (ax, mx, sx, by) = (CABECERA - 90.0, CABECERA - 62.0, CABECERA - 34.0, y0 + h - 30.0);
             let dentro = |bx: f64| x >= bx && x <= bx + 24.0 && y >= by && y <= by + 20.0;
+            if dentro(ax) {
+                // A: muestra u oculta la automatización de la pista.
+                let mut pistas = self.e.pistas.borrow_mut();
+                pistas[k].auto_visible = !pistas[k].auto_visible;
+                drop(pistas);
+                self.area.queue_draw();
+                return;
+            }
             let pistas = self.e.pistas.borrow();
             if dentro(mx) {
                 let m = &pistas[k].params.mute;
@@ -291,6 +444,9 @@ impl Arreglo {
             }
             drop(pistas);
             self.area.queue_draw();
+            return;
+        }
+        if self.presionar_auto(k, x, y, y0, h) {
             return;
         }
         let Some((k, j, modo)) = self.region_en(x, y) else {
@@ -350,12 +506,12 @@ impl Arreglo {
         let (sr, zoom) = (self.sr(), self.zoom.get());
         let o = &a.original;
         let min = (0.01 * sr) as u64;
+        // A otra pista del mismo tipo, si el mouse bajó o subió de carril.
+        let destino = self.pista_en(a.y0 + dy).map_or(-1.0, |(k, _, _)| k as f64);
         let mut pistas = self.e.pistas.borrow_mut();
         match a.modo {
             Modo::Mover => {
                 let inicio = self.ajustar((o.start as f64 / sr + dx / zoom).max(0.0));
-                // A otra pista del mismo tipo, si el mouse bajó o subió de carril.
-                let destino = ((a.y0 + dy - REGLA + self.offy.get()) / ALTO).floor();
                 if destino >= 0.0 && (destino as usize) < pistas.len() && destino as usize != a.pista && pistas[destino as usize].tipo == pistas[a.pista].tipo {
                     let c = pistas[a.pista].clips.remove(a.region);
                     let d = destino as usize;
@@ -405,8 +561,7 @@ impl Arreglo {
 
     /// La pista y el tiempo (s) bajo un punto del arreglo (para soltar archivos).
     pub fn lugar_en(&self, x: f64, y: f64) -> (Option<usize>, f64) {
-        let k = ((y - REGLA + self.offy.get()) / ALTO).floor();
-        let pista = (y >= REGLA && k >= 0.0 && (k as usize) < self.e.pistas.borrow().len()).then_some(k as usize);
+        let pista = self.pista_en(y).map(|(k, _, _)| k);
         (pista, self.ajustar(self.tiempo_en(x.max(CABECERA))))
     }
 
@@ -527,18 +682,20 @@ impl Arreglo {
         cr.rectangle(CABECERA, REGLA, ancho - CABECERA, alto - REGLA);
         cr.clip();
         let x_de = |segundos: f64| CABECERA + segundos * zoom - offx;
+        let mut y_sig = REGLA - offy;
         for (k, p) in pistas.iter().enumerate() {
-            let y = REGLA + k as f64 * ALTO - offy;
-            if y + ALTO < REGLA || y > alto {
+            let (y, h) = (y_sig, p.alto as f64);
+            y_sig += h;
+            if y + h < REGLA || y > alto {
                 continue;
             }
             if elegida == Some(k) {
                 cr.set_source_rgba(0.23, 0.43, 0.88, 0.10);
-                cr.rectangle(CABECERA, y, ancho - CABECERA, ALTO);
+                cr.rectangle(CABECERA, y, ancho - CABECERA, h);
                 let _ = cr.fill();
             }
             cr.set_source_rgba(1.0, 1.0, 1.0, 0.05);
-            cr.rectangle(CABECERA, y + ALTO - 1.0, ancho - CABECERA, 1.0);
+            cr.rectangle(CABECERA, y + h - 1.0, ancho - CABECERA, 1.0);
             let _ = cr.fill();
             let (r, g, b) = rgb(p.color);
             let apagada = p.params.mute.load(Relaxed);
@@ -547,7 +704,7 @@ impl Arreglo {
                 if x1 < CABECERA || x0 > ancho {
                     continue;
                 }
-                let (ry, rh) = (y + 4.0, ALTO - 9.0);
+                let (ry, rh) = (y + 4.0, h - 9.0);
                 // Solo la parte visible del rectángulo (las regiones largas no pesan nada).
                 let (vx0, vx1) = (x0.max(CABECERA - 8.0), x1.min(ancho + 8.0));
                 let silenciada = c.gain <= 0.0;
@@ -641,6 +798,47 @@ impl Arreglo {
                 }
                 let _ = cr.restore();
             }
+            // Automatización a la vista: velo, curva y puntos (volumen o panorama).
+            if p.auto_visible {
+                cr.set_source_rgba(0.06, 0.06, 0.09, 0.55);
+                cr.rectangle(CABECERA, y, ancho - CABECERA, h - 1.0);
+                let _ = cr.fill();
+                let param = p.auto_param;
+                let puntos = if param == 1 { &p.pan_auto } else { &p.vol_auto };
+                if param == 1 {
+                    cr.set_source_rgba(1.0, 1.0, 1.0, 0.15);
+                    cr.rectangle(CABECERA, Self::y_auto(1, 0.0, y, h), ancho - CABECERA, 1.0);
+                    let _ = cr.fill();
+                }
+                cr.set_source_rgb(0.69, 0.49, 1.0);
+                cr.set_line_width(2.0);
+                if puntos.is_empty() {
+                    // Sin puntos: la línea del valor de la pista.
+                    let v = if param == 1 { p.params.pan.get() } else { p.params.gain.get().clamp(0.0, 1.0) };
+                    cr.move_to(CABECERA, Self::y_auto(param, v, y, h));
+                    cr.line_to(ancho, Self::y_auto(param, v, y, h));
+                    let _ = cr.stroke();
+                } else {
+                    cr.move_to(CABECERA, Self::y_auto(param, puntos[0].1, y, h));
+                    for &(f, v) in puntos {
+                        cr.line_to(x_de(f as f64 / sr), Self::y_auto(param, v, y, h));
+                    }
+                    cr.line_to(ancho, Self::y_auto(param, puntos[puntos.len() - 1].1, y, h));
+                    let _ = cr.stroke();
+                    for &(f, v) in puntos {
+                        let px = x_de(f as f64 / sr);
+                        if px >= CABECERA - 6.0 && px <= ancho + 6.0 {
+                            cr.arc(px, Self::y_auto(param, v, y, h), 4.0, 0.0, 2.0 * PI);
+                            let _ = cr.fill();
+                        }
+                    }
+                }
+                redondeado(cr, CABECERA + 4.0, y + 3.0, 110.0, 14.0, 4.0);
+                cr.set_source_rgba(0.29, 0.2, 0.5, 0.9);
+                let _ = cr.fill();
+                cr.set_source_rgb(0.85, 0.78, 1.0);
+                texto(cr, CABECERA + 10.0, y + 13.5, if param == 1 { "Panorama · cambiar" } else { "Volumen · cambiar" }, 9.5, true);
+            }
         }
         let _ = cr.restore();
         // ── Regla: compases (con números) y tiempos ──
@@ -701,24 +899,29 @@ impl Arreglo {
         cr.set_source_rgb(0.149, 0.157, 0.18);
         cr.rectangle(0.0, REGLA, CABECERA, alto - REGLA);
         let _ = cr.fill();
+        let mut y_sig = REGLA - offy;
         for (k, p) in pistas.iter().enumerate() {
-            let y = REGLA + k as f64 * ALTO - offy;
-            if y + ALTO < REGLA || y > alto {
+            let (y, h) = (y_sig, p.alto as f64);
+            y_sig += h;
+            if y + h < REGLA || y > alto {
                 continue;
             }
+            let _ = cr.save();
+            cr.rectangle(0.0, y, CABECERA, h);
+            cr.clip();
             let (r, g, b) = rgb(p.color);
             // Fila continua (como el carril): la elegida, teñida; una línea fina abajo.
             if elegida == Some(k) {
                 cr.set_source_rgba(0.23, 0.43, 0.88, 0.16);
-                cr.rectangle(0.0, y, CABECERA, ALTO);
+                cr.rectangle(0.0, y, CABECERA, h);
                 let _ = cr.fill();
             }
             cr.set_source_rgba(1.0, 1.0, 1.0, 0.05);
-            cr.rectangle(0.0, y + ALTO - 1.0, CABECERA, 1.0);
+            cr.rectangle(0.0, y + h - 1.0, CABECERA, 1.0);
             let _ = cr.fill();
             // El color de la pista: franja a la izquierda de toda la fila.
             cr.set_source_rgb(r, g, b);
-            cr.rectangle(0.0, y, 4.0, ALTO - 1.0);
+            cr.rectangle(0.0, y, 4.0, h - 1.0);
             let _ = cr.fill();
             cr.set_source_rgba(0.6, 0.64, 0.7, 1.0);
             texto(cr, 14.0, y + 26.0, &(k + 1).to_string(), 11.0, true);
@@ -734,10 +937,10 @@ impl Arreglo {
                 nucleo::pista::TipoPista::Audio => "Audio",
             };
             cr.set_source_rgba(0.55, 0.58, 0.64, 1.0);
-            texto(cr, 14.0, y + ALTO - 15.0, tipo, 9.5, false);
-            for (i, (t, activo, (ar, ag, ab))) in [("M", p.params.mute.load(Relaxed), (0.85, 0.64, 0.23)), ("S", p.params.solo.load(Relaxed), (0.23, 0.43, 0.88))].into_iter().enumerate() {
-                let bx = CABECERA - 62.0 + i as f64 * 28.0;
-                let by = y + ALTO - 30.0;
+            texto(cr, 14.0, y + h - 15.0, tipo, 9.5, false);
+            for (i, (t, activo, (ar, ag, ab))) in [("A", p.auto_visible, (0.55, 0.38, 0.95)), ("M", p.params.mute.load(Relaxed), (0.85, 0.64, 0.23)), ("S", p.params.solo.load(Relaxed), (0.23, 0.43, 0.88))].into_iter().enumerate() {
+                let bx = CABECERA - 90.0 + i as f64 * 28.0;
+                let by = y + h - 30.0;
                 redondeado(cr, bx, by, 24.0, 20.0, 6.0);
                 if activo {
                     cr.set_source_rgb(ar, ag, ab);
@@ -748,6 +951,7 @@ impl Arreglo {
                 cr.set_source_rgba(1.0, 1.0, 1.0, if activo { 1.0 } else { 0.75 });
                 texto(cr, bx + 8.0, by + 14.0, t, 10.0, true);
             }
+            let _ = cr.restore();
         }
         let _ = cr.restore();
         cr.set_source_rgba(1.0, 1.0, 1.0, 0.08);

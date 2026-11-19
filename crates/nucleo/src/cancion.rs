@@ -479,8 +479,12 @@ pub fn guardar(dir: &Path, a: &Ajustes, pistas: &[Pista], sr: u32) -> anyhow::Re
                 };
                 n
             });
-            // Las regiones como están ahora (se pueden haber movido, recortado o dividido).
+            // Las regiones como están ahora (se pueden haber movido, recortado o dividido), la
+            // automatización y el alto.
             ts.clips = regiones_de(t, sr);
+            ts.vol_auto = t.vol_auto.iter().map(|&(f, v)| (f as f64 / sr as f64, v)).collect();
+            ts.pan_auto = t.pan_auto.iter().map(|&(f, v)| (f as f64 / sr as f64, v)).collect();
+            ts.height = t.alto;
             ts.name = t.nombre.clone();
             ts.color = a_rgb(t.color);
             ts.gain = t.params.gain.get();
