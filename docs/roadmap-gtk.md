@@ -418,3 +418,10 @@ Se marca ✅ cuando la versión GTK lo hace igual o mejor.
 - Rueda para desplazarse; se redibuja solo cuando cambian los medidores.
 
 **Falta:** envíos y buses, entradas y salidas, inserts de efectos en la tira, inspector de la pista y deshacer de la mezcla.
+
+### Avance: monitoreo, vúmetros, efectos por pista
+- Niveles leídos una sola vez por cuadro en `App::medir` (arregla el vúmetro del Master en el mixer).
+- Cabecera de pista: FX · I · A · M · S, vúmetro por pista en una capa propia, doble clic en el nombre para renombrar.
+- Mixer: I · M · S, cuatro ranuras de inserts (clic: panel de efectos), doble clic en el nombre para renombrar.
+- Panel de efectos (`efectos_ui.rs`): agregar desde el catálogo, encender/apagar, quitar y editar parámetros.
+- Grupo central de la barra de transporte en un recuadro de otro tono.

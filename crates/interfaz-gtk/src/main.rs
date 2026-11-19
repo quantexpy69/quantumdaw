@@ -6,6 +6,7 @@
 mod arreglo;
 mod inicio;
 mod mixer;
+mod efectos_ui;
 
 use gtk::prelude::*;
 use gtk::{Align, Application, ApplicationWindow, Box as Caja, Button, CssProvider, Image, Label, Orientation, ToggleButton, gdk, gio, glib};
@@ -96,6 +97,15 @@ button.ms.solo:checked { background: #3b6fe0; color: white; }
 .cursor-reproduccion { background: white; }
 .arreglo { border-radius: 0; }
 .transporte-barra { padding: 0 6px; min-height: 50px; border-top: 1px solid rgba(255,255,255,0.08); background: rgba(255,255,255,0.025); }
+/* El grupo central (tiempo, transporte, loop) va en un recuadro de otro tono, como en la referencia. */
+.transporte-centro { background: #2e333c; border: 1px solid rgba(255,255,255,0.09); border-radius: 8px; margin: 5px 0; }
+.transporte-centro > .visor:last-child, .transporte-centro > .capsula:last-child { border-right: none; }
+/* Panel de efectos de la pista. */
+.tarjeta-fx { background: rgba(255,255,255,0.035); border: 1px solid rgba(255,255,255,0.07); border-radius: 7px; padding: 6px 8px; }
+.tarjeta-fx .nombre { font-weight: 700; font-size: 11.5px; color: #e4e8ef; }
+.valor-fx { font-size: 10px; color: #c9d0dc; font-feature-settings: "tnum"; }
+button.chico { min-height: 0; padding: 1px 8px; font-size: 10px; border-radius: 5px; }
+.panel-efectos scale { min-height: 14px; padding: 0; }
 .dato-valor { font-size: 12px; font-weight: 800; font-feature-settings: "tnum"; }
 /* Inicio compacto: poco relleno, líneas finas y claras entre las partes. */
 .inicio-cabecera { padding: 6px 14px; border-bottom: 1px solid rgba(255,255,255,0.13); }
@@ -264,6 +274,31 @@ struct App {
     cuenta: Cell<bool>,
     cuenta_compases: Cell<u32>,
     al_cambiar: RefCell<Option<Rc<dyn Fn()>>>,
+    /// Niveles de las pistas y del Master con su caída: se leen del motor una sola vez por cuadro
+    /// y los usan el vúmetro de abajo, el mixer y las cabeceras del arreglo.
+    niveles: RefCell<Vec<f32>>,
+    nivel_master: Cell<f32>,
+}
+
+impl App {
+    /// Lee los medidores del motor (una vez por cuadro) y aplica la caída; dice si algo cambió.
+    fn medir(&self) -> (bool, bool) {
+        let Some(m) = &self.motor else { return (false, false) };
+        let corte = |x: f32| if x < 1e-4 { 0.0 } else { x };
+        let pistas = self.pistas.borrow();
+        let mut niveles = self.niveles.borrow_mut();
+        niveles.resize(pistas.len(), 0.0);
+        let mut cambio = false;
+        for (n, p) in niveles.iter_mut().zip(pistas.iter()) {
+            let nuevo = corte(p.params.meter.take().max(*n * 0.85));
+            cambio |= nuevo != *n;
+            *n = nuevo;
+        }
+        let nuevo = corte(m.motor.master.meter.take().max(self.nivel_master.get() * 0.85));
+        let cambio_master = nuevo != self.nivel_master.get();
+        self.nivel_master.set(nuevo);
+        (cambio, cambio_master)
+    }
 }
 
 impl App {
@@ -690,7 +725,7 @@ fn construir(app: &Application) {
         Ok((motor, flujos)) => (Some(Motor { motor, _flujos: Box::new(flujos) }), String::new()),
         Err(e) => (None, format!(" · sin audio: {e:#}")),
     };
-    let estado = Rc::new(App { motor, bpm: Cell::new(120.0), metrica: Cell::new((4, 4)), cargando: RefCell::new(None), dir: RefCell::new(None), cambios: Cell::new(false), metronomo: Cell::new(false), looping: Cell::new(false), atras: RefCell::new(vec![]), adelante: RefCell::new(vec![]), ultimo_paso: Cell::new(None), pistas: RefCell::new(vec![]), elegida: Cell::new(None), importando: RefCell::new(None), seguir: Cell::new(true), herramienta: Cell::new(0), iman: Cell::new(true), rejilla: Cell::new(4), region: Cell::new(None), portapapeles: RefCell::new(None), midi: RefCell::new(None), midi_nombres: RefCell::new(vec![]), cuenta: Cell::new(false), cuenta_compases: Cell::new(1), al_cambiar: RefCell::new(None) });
+    let estado = Rc::new(App { motor, bpm: Cell::new(120.0), metrica: Cell::new((4, 4)), cargando: RefCell::new(None), dir: RefCell::new(None), cambios: Cell::new(false), metronomo: Cell::new(false), looping: Cell::new(false), atras: RefCell::new(vec![]), adelante: RefCell::new(vec![]), ultimo_paso: Cell::new(None), pistas: RefCell::new(vec![]), elegida: Cell::new(None), importando: RefCell::new(None), seguir: Cell::new(true), herramienta: Cell::new(0), iman: Cell::new(true), rejilla: Cell::new(4), region: Cell::new(None), portapapeles: RefCell::new(None), midi: RefCell::new(None), midi_nombres: RefCell::new(vec![]), cuenta: Cell::new(false), cuenta_compases: Cell::new(1), al_cambiar: RefCell::new(None), niveles: RefCell::new(vec![]), nivel_master: Cell::new(0.0) });
     estado.poner_tempo(120.0);
     estado.poner_metrica(4, 4);
     estado.conectar_midi();
@@ -858,6 +893,7 @@ fn construir(app: &Application) {
     abajo.add_css_class("transporte-barra");
     let (abajo_izq, abajo_centro, abajo_der) = (Caja::new(Orientation::Horizontal, 0), Caja::new(Orientation::Horizontal, 0), Caja::new(Orientation::Horizontal, 0));
     abajo.set_start_widget(Some(&abajo_izq));
+    abajo_centro.add_css_class("transporte-centro");
     abajo.set_center_widget(Some(&abajo_centro));
     abajo.set_end_widget(Some(&abajo_der));
     let dato = |titulo: &str| {
@@ -1464,6 +1500,7 @@ fn construir(app: &Application) {
         let (lista, titulo_vista, detalle, estado_txt, app, ventana, pila, arr, mix) = (lista.clone(), titulo_vista.clone(), detalle.clone(), estado_txt.clone(), app.clone(), ventana.clone(), pila.clone(), arr.clone(), mix.clone());
         let (dsp, khz, disco, loop_txt, vu, nivel_vu) = (dsp.clone(), khz.clone(), disco.clone(), loop_txt.clone(), vu.clone(), nivel_vu.clone());
         let cuadro = Cell::new(0u32);
+        let medidores = Cell::new((false, false));
         let (midi_luz, luz_midi) = (midi_luz.clone(), luz_midi.clone());
         let ultimo_midi = Cell::new(std::time::Instant::now());
         let apagar_en = Cell::new(std::time::Instant::now());
@@ -1539,7 +1576,9 @@ fn construir(app: &Application) {
             // Barra de transporte: vúmetro (cada cuadro), rendimiento, kHz y latencia, loop (cada
             // medio segundo) y tiempo de grabación en disco (cada 3 s).
             if let Some(m) = &e.motor {
-                let p = m.motor.master.meter.take();
+                let (cambio_pistas, cambio_master) = e.medir();
+                medidores.set((cambio_pistas, cambio_master));
+                let p = e.nivel_master.get();
                 let (nivel, pico) = nivel_vu.get();
                 // Debajo de −80 dB es cero: en silencio no se redibuja nada.
                 let corte = |x: f32| if x < 1e-4 { 0.0 } else { x };
@@ -1614,8 +1653,12 @@ fn construir(app: &Application) {
             drop(titulo);
             let (pos, sonando, sr) = e.motor.as_ref().map_or((0, false, 48_000), |m| (m.motor.pos.load(Relaxed), m.motor.playing.load(Relaxed), m.motor.sample_rate));
             arr.tick(pos as f64 / sr as f64, sonando, e.seguir.get());
-            if pila.visible_child_name().as_deref() == Some("mixer") {
-                mix.tick();
+            let (cambio_pistas, cambio_master) = medidores.get();
+            if cambio_pistas {
+                arr.medidores();
+            }
+            if (cambio_pistas || cambio_master) && pila.visible_child_name().as_deref() == Some("mixer") {
+                mix.area.queue_draw();
             }
             let ahora = (pos, sonando, e.bpm.get(), e.metrica.get());
             let antes = previo.replace(ahora);

@@ -37,6 +37,8 @@ const BORDE: f64 = 7.0;
 
 /// Ancho de las cabeceras y alto de la regla (px); cada pista tiene su alto (`Pista::alto`).
 pub const CABECERA: f64 = 220.0;
+/// Donde empiezan los botones FX · I · A · M · S de la cabecera (deja lugar al vúmetro).
+const BOTONES: f64 = CABECERA - 156.0;
 pub const REGLA: f64 = 26.0;
 
 /// Automatización que se está editando: pista, punto que se arrastra (si hay) y último tiempo del
@@ -51,6 +53,8 @@ pub struct Arreglo {
     pub raiz: gtk::Overlay,
     area: gtk::DrawingArea,
     cursor: gtk::Box,
+    /// Capa de los vúmetros de las pistas (se redibuja sola, sin repintar el arreglo).
+    vus: gtk::DrawingArea,
     hadj: gtk::Adjustment,
     /// Píxeles por segundo, desplazamiento vertical y última x del mouse (para el zoom).
     pub zoom: Cell<f64>,
@@ -106,7 +110,15 @@ impl Arreglo {
         cursor.set_can_target(false);
         cursor.set_margin_bottom(14);
         raiz.add_overlay(&cursor);
-        let a = Rc::new(Self { raiz, area, cursor, hadj, zoom: Cell::new(40.0), offy: Cell::new(0.0), mouse_x: Cell::new(0.0), mouse_y: Cell::new(0.0), arrastre: RefCell::new(None), auto: RefCell::new(None), e });
+        let vus = gtk::DrawingArea::new();
+        vus.set_size_request(12, -1);
+        vus.set_halign(gtk::Align::Start);
+        vus.set_valign(gtk::Align::Fill);
+        vus.set_margin_start(CABECERA as i32 - 14);
+        vus.set_margin_bottom(14);
+        vus.set_can_target(false);
+        raiz.add_overlay(&vus);
+        let a = Rc::new(Self { raiz, area, cursor, vus, hadj, zoom: Cell::new(40.0), offy: Cell::new(0.0), mouse_x: Cell::new(0.0), mouse_y: Cell::new(0.0), arrastre: RefCell::new(None), auto: RefCell::new(None), e });
         Self::conectar(&a);
         a
     }
@@ -116,6 +128,26 @@ impl Arreglo {
         a.area.set_draw_func(move |_, cr, ancho, alto| {
             if let Some(a) = w.upgrade() {
                 a.dibujar(cr, ancho as f64, alto as f64);
+                a.vus.queue_draw();
+            }
+        });
+        // Doble clic sobre el nombre de la pista: cambiarle el nombre.
+        let doble = gtk::GestureClick::new();
+        let w = Rc::downgrade(a);
+        doble.connect_pressed(move |_, n, x, y| {
+            let Some(a) = w.upgrade() else { return };
+            if n == 2 && x < CABECERA && y > REGLA
+                && let Some((_, y0, _)) = a.pista_en(y)
+                && y < y0 + 34.0
+            {
+                let _ = a.area.activate_action("app.renombrar", None);
+            }
+        });
+        a.area.add_controller(doble);
+        let w = Rc::downgrade(a);
+        a.vus.set_draw_func(move |_, cr, _, alto| {
+            if let Some(a) = w.upgrade() {
+                a.dibujar_vus(cr, alto as f64);
             }
         });
         let w = Rc::downgrade(a);
@@ -422,16 +454,40 @@ impl Arreglo {
         let Some((k, y0, h)) = self.pista_en(y) else { return };
         self.e.elegida.set(Some(k));
         if x < CABECERA {
-            let (ax, mx, sx, by) = (CABECERA - 90.0, CABECERA - 62.0, CABECERA - 34.0, y0 + h - 30.0);
-            let dentro = |bx: f64| x >= bx && x <= bx + 24.0 && y >= by && y <= by + 20.0;
-            if dentro(ax) {
+            let by = y0 + h - 30.0;
+            let boton = (0..5).find(|&i| {
+                let bx = BOTONES + i as f64 * 28.0;
+                x >= bx && x <= bx + 24.0 && y >= by && y <= by + 20.0
+            });
+            match boton {
+                // FX: la cadena de efectos de la pista, para agregar y editar aquí mismo.
+                Some(0) => {
+                    self.area.queue_draw();
+                    crate::efectos_ui::abrir(&self.e, k, &self.area, x, y);
+                    return;
+                }
+                // I: escuchar la entrada (monitoreo).
+                Some(1) => {
+                    let pistas = self.e.pistas.borrow();
+                    let m = &pistas[k].params.monitor;
+                    m.store(!m.load(Relaxed), Relaxed);
+                    drop(pistas);
+                    self.e.cambios.set(true);
+                    self.area.queue_draw();
+                    return;
+                }
                 // A: muestra u oculta la automatización de la pista.
-                let mut pistas = self.e.pistas.borrow_mut();
-                pistas[k].auto_visible = !pistas[k].auto_visible;
-                drop(pistas);
-                self.area.queue_draw();
-                return;
+                Some(2) => {
+                    let mut pistas = self.e.pistas.borrow_mut();
+                    pistas[k].auto_visible = !pistas[k].auto_visible;
+                    drop(pistas);
+                    self.area.queue_draw();
+                    return;
+                }
+                _ => {}
             }
+            let dentro = |i: usize| boton == Some(i);
+            let (mx, sx) = (3, 4);
             let pistas = self.e.pistas.borrow();
             if dentro(mx) {
                 let m = &pistas[k].params.mute;
@@ -656,6 +712,41 @@ impl Arreglo {
 
     /// Cursor de reproducción (en el refresco): lo ubica y, si sigue la reproducción y se sale de la
     /// vista, corre la vista para seguirlo.
+    /// Cambiaron los niveles: solo se repinta la capa de los vúmetros.
+    pub fn medidores(&self) {
+        self.vus.queue_draw();
+    }
+
+    /// Un vúmetro fino por pista al borde derecho de la cabecera (verde, amarillo, rojo arriba).
+    fn dibujar_vus(&self, cr: &cairo::Context, alto: f64) {
+        let pistas = self.e.pistas.borrow();
+        let niveles = self.e.niveles.borrow();
+        cr.rectangle(0.0, REGLA, 12.0, alto - REGLA);
+        cr.clip();
+        let mut y = REGLA - self.offy.get();
+        for (k, p) in pistas.iter().enumerate() {
+            let h = p.alto as f64;
+            let (vy0, vy1) = (y + 6.0, y + h - 7.0);
+            y += h;
+            if vy1 < REGLA || vy0 > alto {
+                continue;
+            }
+            redondeado(cr, 2.0, vy0, 5.0, vy1 - vy0, 2.0);
+            cr.set_source_rgba(0.0, 0.0, 0.0, 0.3);
+            let _ = cr.fill();
+            let nivel = niveles.get(k).copied().unwrap_or(0.0);
+            if nivel > 0.0 {
+                let db = 20.0 * nivel.max(1e-6).log10();
+                let f = ((db + 60.0) / 66.0).clamp(0.0, 1.0) as f64;
+                let alto_v = (vy1 - vy0) * f;
+                let (r, g, b) = if db > -1.0 { (0.92, 0.3, 0.26) } else if db > -9.0 { (0.92, 0.76, 0.3) } else { (0.3, 0.8, 0.45) };
+                cr.set_source_rgb(r, g, b);
+                cr.rectangle(2.0, vy1 - alto_v, 5.0, alto_v);
+                let _ = cr.fill();
+            }
+        }
+    }
+
     pub fn tick(&self, segundos: f64, sonando: bool, seguir: bool) {
         let vista = (self.area.width() as f64 - CABECERA).max(1.0);
         let mut x = segundos * self.zoom.get() - self.hadj.value();
@@ -936,10 +1027,19 @@ impl Arreglo {
                 nucleo::pista::TipoPista::Video => "Video",
                 nucleo::pista::TipoPista::Audio => "Audio",
             };
-            cr.set_source_rgba(0.55, 0.58, 0.64, 1.0);
-            texto(cr, 14.0, y + h - 15.0, tipo, 9.5, false);
-            for (i, (t, activo, (ar, ag, ab))) in [("A", p.auto_visible, (0.55, 0.38, 0.95)), ("M", p.params.mute.load(Relaxed), (0.85, 0.64, 0.23)), ("S", p.params.solo.load(Relaxed), (0.23, 0.43, 0.88))].into_iter().enumerate() {
-                let bx = CABECERA - 90.0 + i as f64 * 28.0;
+            if h >= 64.0 {
+                cr.set_source_rgba(0.55, 0.58, 0.64, 1.0);
+                texto(cr, 34.0, y + 41.0, tipo, 9.5, false);
+            }
+            let botones = [
+                ("FX", !p.fx.is_empty(), (0.18, 0.62, 0.6)),
+                ("I", p.params.monitor.load(Relaxed), (0.3, 0.72, 0.42)),
+                ("A", p.auto_visible, (0.55, 0.38, 0.95)),
+                ("M", p.params.mute.load(Relaxed), (0.85, 0.64, 0.23)),
+                ("S", p.params.solo.load(Relaxed), (0.23, 0.43, 0.88)),
+            ];
+            for (i, (t, activo, (ar, ag, ab))) in botones.into_iter().enumerate() {
+                let bx = BOTONES + i as f64 * 28.0;
                 let by = y + h - 30.0;
                 redondeado(cr, bx, by, 24.0, 20.0, 6.0);
                 if activo {
@@ -949,7 +1049,7 @@ impl Arreglo {
                 }
                 let _ = cr.fill();
                 cr.set_source_rgba(1.0, 1.0, 1.0, if activo { 1.0 } else { 0.75 });
-                texto(cr, bx + 8.0, by + 14.0, t, 10.0, true);
+                texto(cr, bx + if t.len() == 2 { 5.0 } else { 9.0 }, by + 14.0, t, if t.len() == 2 { 9.0 } else { 10.0 }, true);
             }
             let _ = cr.restore();
         }

@@ -1,0 +1,185 @@
+//! La cadena de efectos de una pista en un panel flotante (desde la cabecera del arreglo o desde la
+//! tira del mixer): cada efecto con encender/apagar, quitar y sus parámetros como deslizadores, y
+//! «Agregar efecto» con el catálogo por categoría. Todo se edita aquí mismo, sin abrir ventanas.
+use crate::App;
+use gtk::prelude::*;
+use gtk::{Align, Box as Caja, Button, Label, Orientation};
+use std::{rc::Rc, sync::Arc};
+
+/// Abre el panel de la pista `k`, apuntando a (x, y) de `sobre`.
+pub fn abrir(e: &Rc<App>, k: usize, sobre: &impl IsA<gtk::Widget>, x: f64, y: f64) {
+    let pop = gtk::Popover::new();
+    pop.set_parent(sobre);
+    pop.set_pointing_to(Some(&gtk::gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
+    pop.set_has_arrow(true);
+    pop.add_css_class("panel-efectos");
+    let contenido = Caja::new(Orientation::Vertical, 6);
+    contenido.set_margin_top(8);
+    contenido.set_margin_bottom(8);
+    contenido.set_margin_start(10);
+    contenido.set_margin_end(10);
+    let desplazar = gtk::ScrolledWindow::new();
+    desplazar.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
+    desplazar.set_propagate_natural_height(true);
+    desplazar.set_max_content_height(560);
+    desplazar.set_min_content_width(300);
+    desplazar.set_child(Some(&contenido));
+    pop.set_child(Some(&desplazar));
+    llenar(e, k, &contenido);
+    // Al cerrarse, el panel se suelta del widget (si no, quedaría colgado de él).
+    pop.connect_closed(|p| {
+        let p = p.clone();
+        gtk::glib::idle_add_local_once(move || p.unparent());
+    });
+    pop.popup();
+}
+
+fn llenar(e: &Rc<App>, k: usize, contenido: &Caja) {
+    while let Some(h) = contenido.first_child() {
+        contenido.remove(&h);
+    }
+    let Some(p) = e.pistas.borrow().get(k).map(|p| (p.nombre.clone(), p.fx.clone())) else { return };
+    let (nombre, fx) = p;
+    let t = Label::new(Some(&format!("EFECTOS · {nombre}")));
+    t.add_css_class("leyenda");
+    t.set_halign(Align::Start);
+    contenido.append(&t);
+    if fx.is_empty() {
+        let l = Label::new(Some("Sin efectos todavía."));
+        l.add_css_class("info");
+        l.set_halign(Align::Start);
+        contenido.append(&l);
+    }
+    for (i, f) in fx.iter().enumerate() {
+        let tarjeta = Caja::new(Orientation::Vertical, 3);
+        tarjeta.add_css_class("tarjeta-fx");
+        let cab = Caja::new(Orientation::Horizontal, 6);
+        let on = gtk::Switch::new();
+        on.set_active(!f.bypass.load(std::sync::atomic::Ordering::Relaxed));
+        on.set_valign(Align::Center);
+        on.set_tooltip_text(Some("Encender / apagar"));
+        {
+            let (f, e) = (f.clone(), e.clone());
+            on.connect_state_set(move |_, v| {
+                f.bypass.store(!v, std::sync::atomic::Ordering::Relaxed);
+                e.cambios.set(true);
+                gtk::glib::Propagation::Proceed
+            });
+        }
+        let n = Label::new(Some(f.nombre()));
+        n.add_css_class("nombre");
+        n.set_hexpand(true);
+        n.set_halign(Align::Start);
+        let quitar = Button::with_label("Quitar");
+        quitar.add_css_class("chico");
+        {
+            let (e, c) = (e.clone(), contenido.clone());
+            quitar.connect_clicked(move |_| {
+                e.paso(false);
+                if let Some(p) = e.pistas.borrow_mut().get_mut(k)
+                    && i < p.fx.len()
+                {
+                    p.fx.remove(i);
+                }
+                e.reconstruir();
+                avisar_cambio(&e);
+                llenar(&e, k, &c);
+            });
+        }
+        cab.append(&on);
+        cab.append(&n);
+        cab.append(&quitar);
+        tarjeta.append(&cab);
+        // Parámetros: un deslizador por cada uno, con su valor escrito al lado.
+        for (j, (pn, min, max, defecto)) in f.defs().iter().copied().enumerate() {
+            let Some(atomo) = f.params.get(j) else { continue };
+            let fila = Caja::new(Orientation::Horizontal, 6);
+            let l = Label::new(Some(pn));
+            l.add_css_class("info");
+            l.set_width_chars(14);
+            l.set_xalign(0.0);
+            l.set_ellipsize(gtk::pango::EllipsizeMode::End);
+            let deslizador = gtk::Scale::with_range(Orientation::Horizontal, 0.0, 1.0, 0.001);
+            deslizador.set_draw_value(false);
+            deslizador.set_hexpand(true);
+            deslizador.set_value(nucleo::efectos::a_perilla(atomo.get(), min, max) as f64);
+            let valor = Label::new(Some(&nucleo::efectos::texto(pn, atomo.get(), min, max)));
+            valor.add_css_class("valor-fx");
+            valor.set_width_chars(9);
+            valor.set_xalign(1.0);
+            {
+                let (f, valor, e) = (f.clone(), valor.clone(), e.clone());
+                deslizador.connect_value_changed(move |s| {
+                    let v = nucleo::efectos::de_perilla(s.value() as f32, min, max);
+                    if let Some(a) = f.params.get(j) {
+                        a.set(v);
+                    }
+                    valor.set_text(&nucleo::efectos::texto(pn, v, min, max));
+                    e.cambios.set(true);
+                });
+            }
+            // Doble clic: valor por defecto.
+            let doble = gtk::GestureClick::new();
+            {
+                let d = deslizador.clone();
+                doble.connect_pressed(move |_, n, _, _| {
+                    if n == 2 {
+                        d.set_value(nucleo::efectos::a_perilla(defecto, min, max) as f64);
+                    }
+                });
+            }
+            deslizador.add_controller(doble);
+            fila.append(&l);
+            fila.append(&deslizador);
+            fila.append(&valor);
+            tarjeta.append(&fila);
+        }
+        contenido.append(&tarjeta);
+    }
+    // Agregar: el catálogo de QUANTUM por categoría.
+    let agregar = gtk::Expander::new(Some("Agregar efecto"));
+    agregar.add_css_class("agregar-fx");
+    let lista = Caja::new(Orientation::Vertical, 1);
+    let mut categoria_previa = String::new();
+    let sr = e.motor.as_ref().map_or(48_000, |m| m.motor.sample_rate);
+    for ef in nucleo::efectos::catalogo(false) {
+        if matches!(ef, nucleo::efectos::Efecto::Herramienta(_)) {
+            continue;
+        }
+        let cat = ef.detalle();
+        if cat != categoria_previa {
+            let c = Label::new(Some(&cat.to_uppercase()));
+            c.add_css_class("leyenda");
+            c.set_halign(Align::Start);
+            c.set_margin_top(4);
+            lista.append(&c);
+            categoria_previa = cat;
+        }
+        let b = Button::with_label(&ef.nombre());
+        b.add_css_class("fila-cancion");
+        b.set_tooltip_text(Some(&ef.descripcion()));
+        let (e, c) = (e.clone(), contenido.clone());
+        b.connect_clicked(move |_| {
+            let Ok(nuevo) = ef.crear(sr) else { return };
+            e.paso(false);
+            if let Some(p) = e.pistas.borrow_mut().get_mut(k) {
+                p.fx.push(Arc::new(nuevo));
+            }
+            e.reconstruir();
+            avisar_cambio(&e);
+            llenar(&e, k, &c);
+        });
+        lista.append(&b);
+    }
+    agregar.set_child(Some(&lista));
+    agregar.set_expanded(fx.is_empty());
+    contenido.append(&agregar);
+}
+
+/// Avisa que cambiaron las pistas (redibujar el arreglo y el mixer).
+fn avisar_cambio(e: &Rc<App>) {
+    let f = e.al_cambiar.borrow().clone();
+    if let Some(f) = f {
+        f();
+    }
+}

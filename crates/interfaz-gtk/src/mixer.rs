@@ -5,7 +5,7 @@ use crate::App;
 use gtk::prelude::*;
 use gtk::{cairo, gdk, glib};
 use std::{
-    cell::{Cell, RefCell},
+    cell::RefCell,
     f64::consts::PI,
     rc::Rc,
     sync::atomic::Ordering::Relaxed,
@@ -23,11 +23,9 @@ struct Arrastre {
 
 pub struct Mixer {
     pub raiz: gtk::Box,
-    area: gtk::DrawingArea,
+    pub area: gtk::DrawingArea,
     hadj: gtk::Adjustment,
     /// Nivel del medidor de cada tira (lineal, con caída) y del master.
-    niveles: RefCell<Vec<f32>>,
-    nivel_master: Cell<f32>,
     arrastre: RefCell<Option<Arrastre>>,
     e: Rc<App>,
 }
@@ -54,9 +52,13 @@ fn db_txt(gain: f32) -> String {
     if gain <= 1e-6 { "−∞".into() } else { format!("{:+.1}", 20.0 * gain.log10()) }
 }
 
+/// Las ranuras de efectos (inserts) de cada tira: desde dónde y alto de cada una.
+const INSERTS: f64 = 84.0;
+const RANURA: f64 = 16.0;
+
 /// Zona del fader en una tira de alto `h`: desde y hasta.
 fn zona_fader(h: f64) -> (f64, f64) {
-    (96.0, h - 34.0)
+    (INSERTS + 4.0 * RANURA + 14.0, h - 34.0)
 }
 
 impl Mixer {
@@ -69,7 +71,7 @@ impl Mixer {
         let raiz = gtk::Box::new(gtk::Orientation::Vertical, 0);
         raiz.append(&area);
         raiz.append(&barra);
-        let m = Rc::new(Self { raiz, area, hadj, niveles: RefCell::new(vec![]), nivel_master: Cell::new(0.0), arrastre: RefCell::new(None), e });
+        let m = Rc::new(Self { raiz, area, hadj, arrastre: RefCell::new(None), e });
         Self::conectar(&m);
         m
     }
@@ -131,6 +133,11 @@ impl Mixer {
                 return;
             }
             let Some((tira, zona)) = m.tira_en(x, y) else { return };
+            // Doble clic en el nombre: cambiarlo.
+            if y < 28.0 && tira.is_some() {
+                let _ = m.area.activate_action("app.renombrar", None);
+                return;
+            }
             let Some(params) = m.params(tira) else { return };
             match zona {
                 Zona::Fader => params.gain.set(1.0),
@@ -176,7 +183,10 @@ impl Mixer {
         let zona = if (28.0..=48.0).contains(&y) {
             Zona::Pan
         } else if (54.0..=76.0).contains(&y) && tira.is_some() {
-            if x < x0 + w / 2.0 { Zona::Mute } else { Zona::Solo }
+            let tercio = (w - 20.0) / 3.0;
+            if x < x0 + 10.0 + tercio { Zona::Monitor } else if x < x0 + 10.0 + 2.0 * tercio { Zona::Mute } else { Zona::Solo }
+        } else if y >= INSERTS && y < INSERTS + 4.0 * RANURA && tira.is_some() {
+            Zona::Inserts
         } else if y >= f0 - 8.0 && y <= f1 + 8.0 {
             Zona::Fader
         } else {
@@ -203,9 +213,20 @@ impl Mixer {
         match zona {
             Zona::Fader => *self.arrastre.borrow_mut() = Some(Arrastre { tira, fader: true, inicial: engine::fader_pos(gain) }),
             Zona::Pan => *self.arrastre.borrow_mut() = Some(Arrastre { tira, fader: false, inicial: pan }),
-            Zona::Mute | Zona::Solo => {
+            Zona::Inserts => {
+                if let Some(k) = tira {
+                    self.area.queue_draw();
+                    crate::efectos_ui::abrir(&self.e, k, &self.area, x, y);
+                    return;
+                }
+            }
+            Zona::Monitor | Zona::Mute | Zona::Solo => {
                 if let Some(p) = &params {
-                    let a = if zona == Zona::Mute { &p.mute } else { &p.solo };
+                    let a = match zona {
+                        Zona::Monitor => &p.monitor,
+                        Zona::Mute => &p.mute,
+                        _ => &p.solo,
+                    };
                     a.store(!a.load(Relaxed), Relaxed);
                     self.e.cambios.set(true);
                 }
@@ -239,33 +260,11 @@ impl Mixer {
         self.area.queue_draw();
     }
 
-    /// Medidores (en el refresco, con la vista Mixer abierta): solo redibuja si cambiaron.
-    pub fn tick(&self) {
-        let pistas = self.e.pistas.borrow();
-        let mut niveles = self.niveles.borrow_mut();
-        niveles.resize(pistas.len(), 0.0);
-        let corte = |x: f32| if x < 1e-4 { 0.0 } else { x };
-        let mut cambio = false;
-        for (n, p) in niveles.iter_mut().zip(pistas.iter()) {
-            let nuevo = corte(p.params.meter.take().max(*n * 0.85));
-            cambio |= nuevo != *n;
-            *n = nuevo;
-        }
-        if let Some(m) = &self.e.motor {
-            let nuevo = corte(m.motor.master.meter.take().max(self.nivel_master.get() * 0.85));
-            cambio |= nuevo != self.nivel_master.get();
-            self.nivel_master.set(nuevo);
-        }
-        if cambio {
-            self.area.queue_draw();
-        }
-    }
-
     fn dibujar(&self, cr: &cairo::Context, ancho: f64, alto: f64) {
         cr.set_source_rgb(0.125, 0.133, 0.153);
         let _ = cr.paint();
         let pistas = self.e.pistas.borrow();
-        let niveles = self.niveles.borrow();
+        let niveles = self.e.niveles.borrow();
         let elegida = self.e.elegida.get();
         let _ = cr.save();
         cr.rectangle(0.0, 0.0, ancho - MASTER, alto);
@@ -277,16 +276,16 @@ impl Mixer {
             }
             let c = p.color;
             let rgb = (((c >> 16) & 255) as f64 / 255.0, ((c >> 8) & 255) as f64 / 255.0, (c & 255) as f64 / 255.0);
-            self.tira(cr, x0, ANCHO, alto, &format!("{}  {}", k + 1, p.nombre), rgb, &p.params, niveles.get(k).copied().unwrap_or(0.0), elegida == Some(k), true);
+            self.tira(cr, x0, ANCHO, alto, &format!("{}  {}", k + 1, p.nombre), rgb, &p.params, niveles.get(k).copied().unwrap_or(0.0), elegida == Some(k), true, Some(&p.fx));
         }
         let _ = cr.restore();
         if let Some(m) = &self.e.motor {
-            self.tira(cr, ancho - MASTER, MASTER, alto, "MASTER", (0.36, 0.55, 0.95), &m.motor.master, self.nivel_master.get(), false, false);
+            self.tira(cr, ancho - MASTER, MASTER, alto, "MASTER", (0.36, 0.55, 0.95), &m.motor.master, self.e.nivel_master.get(), false, false, None);
         }
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn tira(&self, cr: &cairo::Context, x0: f64, w: f64, h: f64, nombre: &str, (r, g, b): (f64, f64, f64), p: &engine::Params, nivel: f32, elegida: bool, con_ms: bool) {
+    fn tira(&self, cr: &cairo::Context, x0: f64, w: f64, h: f64, nombre: &str, (r, g, b): (f64, f64, f64), p: &engine::Params, nivel: f32, elegida: bool, con_ms: bool, fx: Option<&[Arc<engine::Fx>]>) {
         // Fondo, separador y el color arriba.
         cr.set_source_rgba(1.0, 1.0, 1.0, if elegida { 0.06 } else { 0.0 });
         cr.rectangle(x0, 0.0, w, h);
@@ -322,14 +321,45 @@ impl Mixer {
         texto(cr, x0 + w / 2.0, 54.0, &pan_txt, 8.5, false, true);
         // M y S.
         if con_ms {
-            for (i, (t, activo, (ar, ag, ab))) in [("M", p.mute.load(Relaxed), (0.85, 0.64, 0.23)), ("S", p.solo.load(Relaxed), (0.23, 0.43, 0.88))].into_iter().enumerate() {
-                let bx = x0 + 10.0 + i as f64 * ((w - 20.0) / 2.0 + 2.0);
-                let bw = (w - 20.0) / 2.0 - 2.0;
+            let botones = [("I", p.monitor.load(Relaxed), (0.3, 0.72, 0.42)), ("M", p.mute.load(Relaxed), (0.85, 0.64, 0.23)), ("S", p.solo.load(Relaxed), (0.23, 0.43, 0.88))];
+            for (i, (t, activo, (ar, ag, ab))) in botones.into_iter().enumerate() {
+                let tercio = (w - 20.0) / 3.0;
+                let bx = x0 + 10.0 + i as f64 * tercio + 1.0;
+                let bw = tercio - 2.0;
                 redondeado(cr, bx, 60.0, bw, 18.0, 5.0);
                 if activo { cr.set_source_rgb(ar, ag, ab) } else { cr.set_source_rgba(1.0, 1.0, 1.0, 0.07) }
                 let _ = cr.fill();
                 cr.set_source_rgba(1.0, 1.0, 1.0, if activo { 1.0 } else { 0.75 });
                 texto(cr, bx + bw / 2.0, 73.0, t, 10.0, true, true);
+            }
+        }
+        // Inserts: las ranuras de efectos (clic: agregar o editar en el panel).
+        if let Some(fx) = fx {
+            for i in 0..4 {
+                let y = INSERTS + i as f64 * RANURA;
+                redondeado(cr, x0 + 8.0, y, w - 16.0, RANURA - 2.0, 3.0);
+                let f = fx.get(i);
+                let encendido = f.is_some_and(|f| !f.bypass.load(Relaxed));
+                if encendido { cr.set_source_rgba(0.18, 0.62, 0.6, 0.55) } else { cr.set_source_rgba(0.0, 0.0, 0.0, 0.28) }
+                let _ = cr.fill();
+                let t = match f {
+                    Some(f) => {
+                        let mut n = f.nombre().to_string();
+                        if n.chars().count() > 11 {
+                            n = n.chars().take(10).collect::<String>() + "…";
+                        }
+                        n
+                    }
+                    None if i == fx.len() => "+".into(),
+                    None => String::new(),
+                };
+                if i == 3 && fx.len() > 4 {
+                    cr.set_source_rgba(0.9, 0.92, 0.95, 0.9);
+                    texto(cr, x0 + w / 2.0, y + 11.0, &format!("+{} más", fx.len() - 3), 8.5, false, true);
+                    continue;
+                }
+                cr.set_source_rgba(0.9, 0.92, 0.95, if f.is_some() { 0.95 } else { 0.45 });
+                texto(cr, x0 + w / 2.0, y + 11.0, &t, 8.5, false, true);
             }
         }
         // Fader con escala y medidor.
@@ -376,8 +406,10 @@ impl Mixer {
 enum Zona {
     Fader,
     Pan,
+    Monitor,
     Mute,
     Solo,
+    Inserts,
     Nada,
 }
 
