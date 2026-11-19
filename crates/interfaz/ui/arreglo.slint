@@ -89,6 +89,8 @@ component Cabecera inherits Rectangle {
             MenuItem { title: "Olvidar los controles MIDI de la pista"; activated => { elegir(0); accion("olvidar-controles"); } }
             MenuItem { title: "Escribir automatización (perilla o fader, mientras suena)"; activated => { elegir(0); accion("auto-escribir"); } }
             MenuSeparator { }
+            MenuItem { title: "Igualar voces con una guía (QUANTUM Sync)…"; activated => { elegir(0); accion("igualar-voces"); } }
+            MenuSeparator { }
             MenuItem { title: "Subir la pista"; activated => { elegir(0); accion("subir-pista"); } }
             MenuItem { title: "Bajar la pista"; activated => { elegir(0); accion("bajar-pista"); } }
             MenuSeparator { }

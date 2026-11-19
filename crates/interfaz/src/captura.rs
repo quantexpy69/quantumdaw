@@ -7,9 +7,23 @@ use slint::platform::software_renderer::{
 use slint::platform::{Platform, WindowAdapter};
 use std::rc::Rc;
 
-/// Tamaño de la captura (píxeles lógicos = físicos, escala 1).
-pub const ANCHO: u32 = 1440;
-pub const ALTO: u32 = 880;
+/// Tamaño de la captura (píxeles lógicos = físicos, escala 1): 1440 × 880, o el de
+/// `QUANTUM_CAPTURA_TAMANO=ANCHOxALTO` (para revisar ventanas chicas).
+fn tamano() -> (u32, u32) {
+    std::env::var("QUANTUM_CAPTURA_TAMANO")
+        .ok()
+        .and_then(|t| {
+            let (a, b) = t.split_once('x')?;
+            Some((a.trim().parse().ok()?, b.trim().parse().ok()?))
+        })
+        .unwrap_or((1440, 880))
+}
+pub fn ancho() -> u32 {
+    tamano().0
+}
+pub fn alto() -> u32 {
+    tamano().1
+}
 
 struct Plataforma {
     ventana: Rc<MinimalSoftwareWindow>,
@@ -24,7 +38,7 @@ impl Platform for Plataforma {
 /// Instala la plataforma de captura. Llamar antes de crear la ventana.
 pub fn instalar() -> Rc<MinimalSoftwareWindow> {
     let ventana = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
-    ventana.set_size(slint::PhysicalSize::new(ANCHO, ALTO));
+    ventana.set_size(slint::PhysicalSize::new(ancho(), alto()));
     slint::platform::set_platform(Box::new(Plataforma {
         ventana: ventana.clone(),
     }))
@@ -35,12 +49,12 @@ pub fn instalar() -> Rc<MinimalSoftwareWindow> {
 /// Dibuja la ventana y la guarda en `ruta` como PNG.
 pub fn guardar(ventana: &MinimalSoftwareWindow, ruta: &str) -> Result<(), String> {
     slint::platform::update_timers_and_animations();
-    let mut buffer = vec![PremultipliedRgbaColor::default(); (ANCHO * ALTO) as usize];
+    let mut buffer = vec![PremultipliedRgbaColor::default(); (ancho() * alto()) as usize];
     ventana.request_redraw();
     ventana.draw_if_needed(|r| {
-        r.render(&mut buffer, ANCHO as usize);
+        r.render(&mut buffer, ancho() as usize);
     });
-    let mut img = image::RgbaImage::new(ANCHO, ALTO);
+    let mut img = image::RgbaImage::new(ancho(), alto());
     for (p, c) in img.pixels_mut().zip(&buffer) {
         // Desmultiplicar el alfa (el fondo de la ventana es opaco, así que alfa ≈ 255).
         let a = c.alpha.max(1) as u32;

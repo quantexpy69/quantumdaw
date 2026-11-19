@@ -94,27 +94,38 @@ export component VistaMaster inherits Rectangle {
     // Qué tan cerca del objetivo está el integrado: verde (±1 LU), ámbar (±3) o rojo.
     property <float> distancia: Math.abs(integrado - objetivo-lufs);
     property <color> color-integrado: integrado < -100 ? Tema.tenue : (distancia <= 1 ? Tema.play : (distancia <= 3 ? Tema.medidor-ambar : Tema.medidor-rojo));
+    // Responsivo: textos cortos y columnas más angostas en ventanas chicas.
+    property <bool> angosta: root.width < 1250px;
+    // Poca altura: los medidores muestran solo lo principal.
+    property <bool> bajita: root.height < 400px;
+    property <bool> muy-angosta: root.width < 1000px;
+    property <length> alto-fila: angosta ? 80px : 56px;
+    property <[string]> objetivos-cortos: ["Spotify", "Apple", "Amazon", "CD", "Club"];
     VerticalLayout {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
         padding: 12px;
         spacing: 10px;
         HorizontalLayout {
             height: 30px;
             spacing: 8px;
             Text { text: "Masterización"; font-size: 18px; font-weight: 800; color: Tema.texto; vertical-alignment: center; }
-            Text { text: canciones.length + (canciones.length == 1 ? " canción" : " canciones") + " · " + total; font-size: Tema.texto-normal; color: Tema.tenue; vertical-alignment: center; }
+            if !angosta: Text { text: canciones.length + (canciones.length == 1 ? " canción" : " canciones") + " · " + total; font-size: Tema.texto-normal; color: Tema.tenue; vertical-alignment: center; }
             Rectangle { horizontal-stretch: 1; }
-            if ocupado != "": Text { text: ocupado; font-size: Tema.texto-normal; color: Tema.medidor-ambar; vertical-alignment: center; }
-            BotonMaster { texto: "+ Canción abierta"; clic => { accion("agregar-actual", 0, 0); } }
-            BotonMaster { texto: "+ Archivos de audio…"; clic => { accion("importar", 0, 0); } }
-            BotonMaster { texto: "Igualar volumen"; clic => { accion("igualar", 0, 0); } }
-            BotonMaster { texto: "Exportar disco…"; primario: true; clic => { accion("exportar", 0, 0); } }
+            if ocupado != "": Text { text: ocupado; font-size: Tema.texto-normal; color: Tema.medidor-ambar; vertical-alignment: center; overflow: elide; }
+            BotonMaster { texto: angosta ? "+ Canción" : "+ Canción abierta"; clic => { accion("agregar-actual", 0, 0); } }
+            BotonMaster { texto: angosta ? "+ Audio…" : "+ Archivos de audio…"; clic => { accion("importar", 0, 0); } }
+            BotonMaster { texto: angosta ? "Igualar" : "Igualar volumen"; clic => { accion("igualar", 0, 0); } }
+            BotonMaster { texto: angosta ? "Exportar…" : "Exportar disco…"; primario: true; clic => { accion("exportar", 0, 0); } }
         }
         HorizontalLayout {
             vertical-stretch: 1;
             spacing: 10px;
             // ── Canciones ──
             Rectangle {
-                width: 360px;
+                width: Math.clamp(root.width * 0.27, 260px, 360px);
                 border-radius: Tema.r-medio;
                 background: Tema.hondo;
                 border-width: 1px;
@@ -131,10 +142,10 @@ export component VistaMaster inherits Rectangle {
                     }
                     Flickable {
                         vertical-stretch: 1;
-                        content-height: canciones.length * 62px;
+                        content-height: canciones.length * (alto-fila + 6px);
                         for c[k] in canciones: Rectangle {
-                            y: k * 62px;
-                            height: 56px;
+                            y: k * (alto-fila + 6px);
+                            height: alto-fila;
                             border-radius: Tema.r-chico;
                             background: c.elegida ? Tema.seleccion : (zona-c.has-hover ? Tema.superficie-elevada : Tema.tira);
                             border-width: c.elegida ? 1px : 0px;
@@ -142,11 +153,11 @@ export component VistaMaster inherits Rectangle {
                             zona-c := TouchArea { clicked => { accion("elegir", k, 0); } }
                             Rectangle { x: 0; width: 4px; border-radius: 2px; background: c.color; }
                             Text { x: 12px; y: 8px; text: c.numero; font-size: 16px; font-weight: 800; color: c.color; }
-                            Text { x: 36px; y: 8px; width: parent.width - 36px - 176px; text: c.nombre; font-size: 12px; font-weight: 700; color: Tema.texto; overflow: elide; }
-                            Text { x: 36px; y: 29px; width: parent.width - 36px - 176px; text: c.duracion + " · " + c.lufs + " · pico " + c.pico; font-size: 9.5px; color: Tema.tenue; overflow: elide; }
+                            Text { x: 36px; y: 8px; width: Math.max(20px, parent.width - 36px - (angosta ? 54px : 176px)); text: c.nombre; font-size: 12px; font-weight: 700; color: Tema.texto; overflow: elide; }
+                            Text { x: 36px; y: 29px; width: Math.max(20px, parent.width - 36px - (angosta ? 54px : 176px)); text: c.duracion + " · " + c.lufs + " · pico " + c.pico; font-size: 9.5px; color: Tema.tenue; overflow: elide; }
                             ValorRueda {
-                                x: parent.width - 172px;
-                                y: 11px;
+                                x: angosta ? 36px : parent.width - 172px;
+                                y: angosta ? 42px : 11px;
                                 etiqueta: "GANANCIA";
                                 texto: c.texto-ganancia;
                                 valor: c.ganancia;
@@ -155,8 +166,8 @@ export component VistaMaster inherits Rectangle {
                                 cambio(v) => { accion("ganancia", k, v); }
                             }
                             ValorRueda {
-                                x: parent.width - 104px;
-                                y: 11px;
+                                x: angosta ? 104px : parent.width - 104px;
+                                y: angosta ? 42px : 11px;
                                 width: 50px;
                                 etiqueta: "PAUSA";
                                 texto: c.texto-pausa;
@@ -237,8 +248,16 @@ export component VistaMaster inherits Rectangle {
                     }
                     Text { text: tiempo + " / " + total; font-size: 15px; font-weight: 800; color: Tema.texto; vertical-alignment: center; }
                     Rectangle { horizontal-stretch: 1; }
-                    Text { text: "OBJETIVO"; font-size: 9px; font-weight: 800; letter-spacing: 1px; color: Tema.tenue; vertical-alignment: center; }
-                    for o[k] in objetivos: Rectangle {
+                    if !angosta: Text { text: "OBJETIVO"; font-size: 9px; font-weight: 800; letter-spacing: 1px; color: Tema.tenue; vertical-alignment: center; }
+                    // Muy angosta: un solo botón con el objetivo; cada clic pasa al siguiente.
+                    if muy-angosta: Rectangle {
+                        width: chip-uno.preferred-width + 16px;
+                        border-radius: Tema.r-chico;
+                        background: zona-uno.has-hover ? Tema.acento.brighter(0.15) : Tema.acento;
+                        chip-uno := Text { text: objetivos-cortos[objetivo] + " " + objetivo-lufs + " ▸"; font-size: Tema.texto-chico; font-weight: 700; color: white; }
+                        zona-uno := TouchArea { mouse-cursor: pointer; clicked => { accion("objetivo", Math.mod(objetivo + 1, 5), 0); } }
+                    }
+                    for o[k] in (muy-angosta ? [] : angosta ? objetivos-cortos : objetivos): Rectangle {
                         width: chip.preferred-width + 16px;
                         border-radius: Tema.r-chico;
                         background: k == objetivo ? Tema.acento : (zona-o.has-hover ? Tema.superficie-elevada : Tema.hondo);
@@ -281,21 +300,21 @@ export component VistaMaster inherits Rectangle {
             }
             // ── Medidores ──
             Rectangle {
-                width: 240px;
+                width: Math.clamp(root.width * 0.19, 190px, 240px);
                 border-radius: Tema.r-medio;
                 background: Tema.hondo;
                 border-width: 1px;
                 border-color: Tema.separador;
                 VerticalLayout {
-                    padding: 12px;
-                    spacing: 8px;
+                    padding: bajita ? 8px : 12px;
+                    spacing: bajita ? 4px : 8px;
                     Text { text: "INTEGRADO"; font-size: 9.5px; font-weight: 800; letter-spacing: 1px; color: Tema.tenue; }
                     HorizontalLayout {
                         spacing: 6px;
                         Text { text: integrado > -100 ? Math.round(integrado * 10) / 10 : "—"; font-size: 34px; font-weight: 800; color: color-integrado; }
                         Text { text: "LUFS"; font-size: 12px; font-weight: 700; color: Tema.tenue; vertical-alignment: bottom; }
                     }
-                    Text {
+                    if !bajita: Text {
                         text: integrado < -100 ? "Dale play para medir el disco" : (distancia <= 1 ? "En el objetivo" : (integrado > objetivo-lufs ? "Más fuerte que el objetivo: " + Math.round((integrado - objetivo-lufs) * 10) / 10 + " LU" : "Más bajo que el objetivo: " + Math.round((objetivo-lufs - integrado) * 10) / 10 + " LU"));
                         font-size: 9.5px;
                         color: color-integrado;
@@ -308,13 +327,13 @@ export component VistaMaster inherits Rectangle {
                         Text { text: "True peak"; font-size: 10px; color: Tema.tenue; horizontal-stretch: 1; }
                         Text { text: tp > -100 ? (Math.round(tp * 10) / 10) + " dBTP" : "—"; font-size: 12px; font-weight: 800; color: tp > objetivo-tp + 0.05 ? Tema.medidor-rojo : Tema.texto; }
                     }
-                    Text { text: "techo del objetivo: " + objetivo-tp + " dBTP"; font-size: 8.5px; color: Tema.apagado; }
+                    if !bajita: Text { text: "techo del objetivo: " + objetivo-tp + " dBTP"; font-size: 8.5px; color: Tema.apagado; }
                     HorizontalLayout {
                         Text { text: "Rango (LRA)"; font-size: 10px; color: Tema.tenue; horizontal-stretch: 1; }
                         Text { text: (Math.round(lra * 10) / 10) + " LU"; font-size: 12px; font-weight: 800; color: Tema.texto; }
                     }
-                    Text { text: "Correlación estéreo"; font-size: 10px; color: Tema.tenue; }
-                    Rectangle {
+                    if !bajita: Text { text: "Correlación estéreo"; font-size: 10px; color: Tema.tenue; }
+                    if !bajita: Rectangle {
                         height: 8px;
                         border-radius: 4px;
                         background: #00000050;

@@ -405,6 +405,47 @@ pub fn aplicar_dibujo(audio: &[[f32; 2]], sr: f32, a: &Analisis, notas: &[NotaVo
         let k = ((pos - centro) / paso_muestras).round();
         (k >= 0.0).then_some(k as usize)
     };
+    let mut salida = aplicar_destino(audio, sr, a, &destino);
+    // Volumen: el de cada nota y el de las sibilancias, con bordes suaves (10 ms).
+    let sib = if ajustes.sibilancias.abs() > 0.01 { sibilantes(audio, sr, a) } else { vec![] };
+    if notas.iter().any(|x| x.ganancia.abs() > 0.01) || !sib.is_empty() {
+        let mut g_db = vec![0.0f32; a.tono.len()];
+        for x in notas {
+            for g in g_db.iter_mut().take(x.fin.min(a.tono.len())).skip(x.inicio) {
+                *g += x.ganancia;
+            }
+        }
+        for (g, &s) in g_db.iter_mut().zip(&sib) {
+            if s {
+                *g += ajustes.sibilancias;
+            }
+        }
+        let objetivo = |i: usize| cuadro(i as f32).and_then(|k| g_db.get(k)).copied().unwrap_or(0.0);
+        let coef = 1.0 - (-1.0 / (0.004 * sr)).exp();
+        let mut g = objetivo(0);
+        for (i, s) in salida.iter_mut().enumerate() {
+            g += (objetivo(i) - g) * coef;
+            let l = 10f32.powf(g / 20.0);
+            s[0] *= l;
+            s[1] *= l;
+        }
+    }
+    salida
+}
+
+/// Lleva el tono de `audio` (analizado en `a`) a `destino` (semitonos MIDI por tramo; `None` deja
+/// el tramo como está), con TD-PSOLA y mezcla suave solo donde cambia.
+pub fn aplicar_destino(audio: &[[f32; 2]], sr: f32, a: &Analisis, destino: &[Option<f32>]) -> Vec<[f32; 2]> {
+    let n = audio.len();
+    if n == 0 {
+        return Vec::new();
+    }
+    let paso_muestras = a.paso_s * sr;
+    let centro = VENTANA as f32 / 2.0 / SR_ANALISIS * sr;
+    let cuadro = |pos: f32| -> Option<usize> {
+        let k = ((pos - centro) / paso_muestras).round();
+        (k >= 0.0).then_some(k as usize)
+    };
     let razon_en = |pos: f32| -> Option<(f32, f32)> {
         let k = cuadro(pos)?;
         let (t, d) = (*a.tono.get(k)?, *destino.get(k)?);
@@ -412,7 +453,7 @@ pub fn aplicar_dibujo(audio: &[[f32; 2]], sr: f32, a: &Analisis, notas: &[NotaVo
         Some((midi_a_hz(t), 2f32.powf((d - t) / 12.0)))
     };
     // Dónde cambia el tono (más de media centésima), ensanchado 10 ms a cada lado.
-    let cambia: Vec<bool> = a.tono.iter().zip(&destino).map(|(t, d)| matches!((t, d), (Some(t), Some(d)) if (d - t).abs() > 0.005)).collect();
+    let cambia: Vec<bool> = a.tono.iter().zip(destino).map(|(t, d)| matches!((t, d), (Some(t), Some(d)) if (d - t).abs() > 0.005)).collect();
     let mut salida = audio.to_vec();
     if cambia.iter().any(|c| *c) {
         let sintesis = psola(audio, sr, &razon_en);
@@ -436,30 +477,6 @@ pub fn aplicar_dibujo(audio: &[[f32; 2]], sr: f32, a: &Analisis, notas: &[NotaVo
                 s[0] = s[0] * (1.0 - w) + p[0] * w;
                 s[1] = s[1] * (1.0 - w) + p[1] * w;
             }
-        }
-    }
-    // Volumen: el de cada nota y el de las sibilancias, con bordes suaves (10 ms).
-    let sib = if ajustes.sibilancias.abs() > 0.01 { sibilantes(audio, sr, a) } else { vec![] };
-    if notas.iter().any(|x| x.ganancia.abs() > 0.01) || !sib.is_empty() {
-        let mut g_db = vec![0.0f32; a.tono.len()];
-        for x in notas {
-            for g in g_db.iter_mut().take(x.fin.min(a.tono.len())).skip(x.inicio) {
-                *g += x.ganancia;
-            }
-        }
-        for (g, &s) in g_db.iter_mut().zip(&sib) {
-            if s {
-                *g += ajustes.sibilancias;
-            }
-        }
-        let objetivo = |i: usize| cuadro(i as f32).and_then(|k| g_db.get(k)).copied().unwrap_or(0.0);
-        let coef = 1.0 - (-1.0 / (0.004 * sr)).exp();
-        let mut g = objetivo(0);
-        for (i, s) in salida.iter_mut().enumerate() {
-            g += (objetivo(i) - g) * coef;
-            let l = 10f32.powf(g / 20.0);
-            s[0] *= l;
-            s[1] *= l;
         }
     }
     salida

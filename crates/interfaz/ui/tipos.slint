@@ -189,6 +189,16 @@ export struct Dispositivo {
     voz-bandas: [float],
 }
 
+// Una pista en la ventana de QUANTUM Sync.
+export struct PistaSync {
+    nombre: string,
+    color: color,
+    guia: bool,
+    marcada: bool,
+    detalle: string,
+    audio: bool,
+}
+
 // Una canción de la masterización: lugar en la línea de tiempo (0..1), forma de onda (1000 × 100).
 export struct CancionMaster {
     numero: int,

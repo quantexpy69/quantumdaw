@@ -2,6 +2,7 @@
 //! con el grafo de pistas y ring buffers sin locks: no bloquea ni reserva memoria.
 pub mod bateria;
 pub mod opto;
+pub mod igualar;
 mod caja;
 mod devices;
 pub mod loudness;

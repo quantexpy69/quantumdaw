@@ -12,6 +12,7 @@ mod captura;
 mod clasicos;
 mod controles;
 mod masterizacion;
+mod sync_voces;
 mod demo;
 mod dialogo;
 mod efectos;
@@ -500,6 +501,12 @@ struct Estado {
     master_cuenta: u32,
     master_tx: mpsc::Sender<masterizacion::Aviso>,
     master_rx: mpsc::Receiver<masterizacion::Aviso>,
+    /// QUANTUM Sync (igualar voces): guía, pistas marcadas, ajustes y el canal de su hilo.
+    sync_guia: Option<usize>,
+    sync_marcadas: Vec<bool>,
+    sync_ajustes: engine::igualar::Ajustes,
+    sync_tx: mpsc::Sender<sync_voces::Aviso>,
+    sync_rx: mpsc::Receiver<sync_voces::Aviso>,
     aprendiendo: Option<String>,
     escritura: std::collections::HashMap<String, controles::Escritura>,
     lapiz: Option<u64>,
@@ -1952,6 +1959,7 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
     let ventana_captura = captura.as_ref().map(|_| captura::instalar());
     let ventana = Ventana::new()?;
     let master_canal = masterizacion::canal();
+    let sync_canal = sync_voces::canal();
     let estado = Rc::new(RefCell::new(Estado {
         motor: motor.clone(),
         pistas: vec![],
@@ -2034,6 +2042,11 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
         master_cuenta: 0,
         master_tx: master_canal.0,
         master_rx: master_canal.1,
+        sync_guia: None,
+        sync_marcadas: Vec::new(),
+        sync_ajustes: Default::default(),
+        sync_tx: sync_canal.0,
+        sync_rx: sync_canal.1,
         aprendiendo: None,
         escritura: std::collections::HashMap::new(),
         lapiz: None,
@@ -3469,6 +3482,7 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
                     }
                     w.invoke_mostrar_separar();
                 }
+                "igualar-voces" => e.abrir_sync(&w),
                 "aprender-vol" | "aprender-pan" => {
                     let d = format!("{}:{}", if id == "aprender-vol" { "vol" } else { "pan" }, e.elegido);
                     let t = e.aprender(d);
@@ -5232,6 +5246,14 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
             e.globales_version += 1;
         });
     }
+    // ── QUANTUM Sync: igualar voces ──
+    {
+        let (estado, debil) = (estado.clone(), ventana.as_weak());
+        ventana.on_sync_accion(move |id, k, v| {
+            let Some(w) = debil.upgrade() else { return };
+            estado.borrow_mut().sync_accion(&w, &id, k, v);
+        });
+    }
     // ── Masterización ──
     {
         let (estado, debil) = (estado.clone(), ventana.as_weak());
@@ -5923,6 +5945,7 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
             }
             // Masterización: lo que llega de sus hilos y, con la vista abierta, medidores y cursor.
             e.revisar_master(&w);
+            e.revisar_sync(&w);
             if w.get_vista() == 2 {
                 e.master_vivo(&w);
             }
@@ -6527,8 +6550,8 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
                 if std::env::var_os("QUANTUM_PRUEBA_PERILLA").is_some() {
                     use slint::{LogicalPosition, platform::{PointerEventButton, WindowEvent}};
                     let v = ventana.window();
-                    let mut buf = vec![slint::platform::software_renderer::PremultipliedRgbaColor::default(); (captura::ANCHO * captura::ALTO) as usize];
-                    ventana_captura.as_ref().unwrap().draw_if_needed(|r| { r.render(&mut buf, captura::ANCHO as usize); });
+                    let mut buf = vec![slint::platform::software_renderer::PremultipliedRgbaColor::default(); (captura::ancho() * captura::alto()) as usize];
+                    ventana_captura.as_ref().unwrap().draw_if_needed(|r| { r.render(&mut buf, captura::ancho() as usize); });
                     let pos = |y: f32| LogicalPosition::new(72.0, y);
                     v.dispatch_event(WindowEvent::PointerMoved { position: pos(590.0) });
                     v.dispatch_event(WindowEvent::PointerPressed { position: pos(590.0), button: PointerEventButton::Left });
@@ -6554,6 +6577,48 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
                 e.vista_metronomo(&ventana);
                 e.reconstruir_grafo();
                 e.refrescar_canales();
+            }
+            Ok("sync") => {
+                // Ventana de QUANTUM Sync con el resultado de igualar un doble sintético.
+                let mut e = estado.borrow_mut();
+                let sr = e.motor.sample_rate as f32;
+                let voz = |notas: &[(f32, f32, f32)]| -> Vec<[f32; 2]> {
+                    let mut x = vec![[0f32; 2]; (3.2 * sr) as usize];
+                    for &(a, b, m) in notas {
+                        let f = 440.0 * 2f32.powf((m - 69.0) / 12.0);
+                        let (ia, ib) = ((a * sr) as usize, (b * sr) as usize);
+                        let mut fase = 0f32;
+                        for (i, s) in x.iter_mut().enumerate().take(ib).skip(ia) {
+                            let t = (i - ia) as f32 / sr;
+                            let env = (t / 0.02).min(1.0) * (((ib - i) as f32 / sr) / 0.05).min(1.0);
+                            fase += f * (1.0 + 0.004 * (t * 33.0).sin()) / sr;
+                            let v: f32 = (1..10).map(|h| (std::f32::consts::TAU * fase * h as f32).sin() / h as f32).sum();
+                            *s = [v * env * 0.15; 2];
+                        }
+                    }
+                    x
+                };
+                let guia = voz(&[(0.2, 0.9, 64.0), (1.0, 1.6, 67.0), (1.8, 2.9, 69.0)]);
+                let doble = voz(&[(0.26, 0.95, 64.35), (0.96, 1.58, 67.3), (1.86, 2.95, 68.7)]);
+                let r = engine::igualar::igualar(&guia, &doble, sr, &e.sync_ajustes);
+                e.sync_guia = Some(0);
+                e.sync_marcadas = vec![false; e.pistas.len()];
+                for k in [1, 2] {
+                    if let Some(m) = e.sync_marcadas.get_mut(k) {
+                        *m = true;
+                    }
+                }
+                e.vista_sync(&ventana);
+                let tonos: Vec<f32> = r.tono_guia.iter().chain(&r.tono_doble).flatten().copied().collect();
+                let (lo, hi) = tonos.iter().fold((f32::MAX, f32::MIN), |(l, h), t| (l.min(*t), h.max(*t)));
+                ventana.set_sync_grafica_guia(sync_voces::trazo_env(&r.env_guia, false).into());
+                ventana.set_sync_grafica_antes(sync_voces::trazo_env(&r.env_antes, false).into());
+                ventana.set_sync_grafica_despues(sync_voces::trazo_env(&r.env_despues, true).into());
+                ventana.set_sync_tono_guia(sync_voces::trazo_tono(&r.tono_guia, lo - 1.0, hi + 1.0).into());
+                ventana.set_sync_tono_doble(sync_voces::trazo_tono(&r.tono_doble, lo - 1.0, hi + 1.0).into());
+                ventana.set_sync_color(slint::Color::from_rgb_u8(0xe0, 0xa0, 0x20));
+                ventana.set_sync_estado(format!("1 región igualada · tiempo {:.0} → {:.0} ms · afinación {:.0} → {:.0} centésimas · Ctrl+Z deshace", r.desfase_antes_ms, r.desfase_despues_ms, r.tono_antes, r.tono_despues).into());
+                ventana.invoke_mostrar_sync();
             }
             Ok("master") => {
                 // Dos canciones sintéticas en la vista Master, con medidores de ejemplo.
@@ -6675,11 +6740,11 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
             // Dibujar una vez para que existan los elementos.
             let mut buf = vec![
                 slint::platform::software_renderer::PremultipliedRgbaColor::default();
-                (captura::ANCHO * captura::ALTO) as usize
+                (captura::ancho() * captura::alto()) as usize
             ];
             v.request_redraw();
             v.draw_if_needed(|r| {
-                r.render(&mut buf, captura::ANCHO as usize);
+                r.render(&mut buf, captura::ancho() as usize);
             });
             let sr_f = sr as f32;
             // 0) Comprobación: clic en el botón de loop (arriba) cambia el loop.
@@ -6764,14 +6829,14 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
         // cierres inesperados. QUANTUM_SEMILLA cambia la secuencia.
         if let Some(n) = std::env::var("QUANTUM_PRUEBA_AZAR").ok().and_then(|v| v.parse::<usize>().ok()) {
             let mut azar = Azar::nuevo();
-            let mut buf = vec![slint::platform::software_renderer::PremultipliedRgbaColor::default(); (captura::ANCHO * captura::ALTO) as usize];
+            let mut buf = vec![slint::platform::software_renderer::PremultipliedRgbaColor::default(); (captura::ancho() * captura::alto()) as usize];
             for paso in 0..n {
-                accion_al_azar(ventana.window(), &mut azar, captura::ANCHO as f32, captura::ALTO as f32, paso);
+                accion_al_azar(ventana.window(), &mut azar, captura::ancho() as f32, captura::alto() as f32, paso);
                 slint::platform::update_timers_and_animations();
                 if paso % 25 == 0 {
                     v.request_redraw();
                     v.draw_if_needed(|r| {
-                        r.render(&mut buf, captura::ANCHO as usize);
+                        r.render(&mut buf, captura::ancho() as usize);
                     });
                 }
             }

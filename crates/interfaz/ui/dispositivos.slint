@@ -464,6 +464,8 @@ component EditorEq inherits Rectangle {
     property <bool> hay-elegida: elegida >= 0 && elegida < dispositivo.eq-bandas.length;
     property <BandaEq> banda: hay-elegida ? dispositivo.eq-bandas[elegida] : { };
     property <bool> piano: true;
+    // En tarjetas angostas, textos cortos y sin la ayuda larga.
+    in property <bool> angosto;
     property <float> escala-al-tocar;
     property <[string]> tipos: ["Campana", "Estante de graves", "Estante de agudos", "Corte de graves", "Corte de agudos", "Notch", "Paso banda", "Inclinación"];
     property <[string]> notas: ["Do", "Do♯", "Re", "Re♯", "Mi", "Fa", "Fa♯", "Sol", "Sol♯", "La", "La♯", "Si"];
@@ -501,15 +503,15 @@ component EditorEq inherits Rectangle {
         HorizontalLayout {
             height: 20px;
             spacing: 5px;
-            Text { text: "Analizador"; font-size: 9.5px; color: Tema.tenue; vertical-alignment: center; }
-            for t[k] in ["Apagado", "Después", "Antes y después"]: ChipEq {
+            if !angosto: Text { text: "Analizador"; font-size: 9.5px; color: Tema.tenue; vertical-alignment: center; }
+            for t[k] in (angosto ? ["Apagado", "Después", "Antes+desp."] : ["Apagado", "Después", "Antes y después"]): ChipEq {
                 texto: t;
                 activo: dispositivo.eq-analizador == [0, 2, 3][k];
                 clic => { eq(-1, "analizador", [0, 2, 3][k], 0); }
             }
             Rectangle { horizontal-stretch: 1; }
             if dispositivo.eq-compensacion != "": Text { text: dispositivo.eq-compensacion; font-size: 9.5px; color: Tema.medidor-ambar; vertical-alignment: center; }
-            ChipEq { texto: "Ganancia automática"; activo: dispositivo.eq-auto; clic => { eq(-1, "auto", 0, 0); } }
+            ChipEq { texto: angosto ? "Auto" : "Ganancia automática"; activo: dispositivo.eq-auto; clic => { eq(-1, "auto", 0, 0); } }
             // Escala de todas las ganancias: arrastrar; doble clic vuelve a 100 %.
             Rectangle {
                 width: 92px;
@@ -792,7 +794,7 @@ component EditorEq inherits Rectangle {
                     for p[k] in ["12", "24", "36", "48"]: ChipEq { texto: p; activo: banda.pendiente == k; clic => { eq(elegida, "pendiente", k, 0); } }
                 }
             }
-            if !hay-elegida: Text {
+            if !hay-elegida && !angosto: Text {
                 text: "Doble clic en la gráfica: banda nueva · arrastrar: frecuencia y ganancia · rueda: Q · Alt: Q arrastrando · Mayús: fino · Ctrl: un eje · doble clic en un punto: quitarlo";
                 font-size: 9.5px;
                 color: Tema.tenue;
@@ -833,7 +835,19 @@ component EditorDinamica inherits Rectangle {
     animate aguja { duration: 120ms; easing: ease-out; }
     property <color> cara: opto ? #e9dfc4 : #1b1e24;
     property <color> tinta: opto ? #2b2418 : #c9ced8;
+    // Responsivo: sin el historial si es angosto; las perillas pasan a varias filas; si no entra
+    // de alto, se desplaza con la rueda (nada se encima).
+    in property <length> ancho: 600px;
+    property <bool> con-historial: ancho >= 560px;
+    property <int> columnas: Math.max(1, Math.floor(ancho / 66px));
+    property <int> n-perillas: opto ? dispositivo.parametros.length - 1 : dispositivo.parametros.length;
+    property <length> alto-perillas: Math.ceil(n-perillas / columnas) * 74px;
+    property <length> alto-total: 150px + 8px + (opto ? 28px : 0px) + alto-perillas;
+    Flickable {
+    interactive: false;
+    content-height: Math.max(self.height, alto-total);
     VerticalLayout {
+        height: Math.max(parent.height, alto-total);
         spacing: 8px;
         HorizontalLayout {
             height: 150px;
@@ -950,7 +964,7 @@ component EditorDinamica inherits Rectangle {
                 Text { x: parent.width - 42px; y: parent.height - 13px; text: "ENTRADA"; font-size: 8px; color: Tema.apagado; }
             }
             // Historial: entrada (relleno), salida (línea) y reducción (rojo, desde arriba).
-            Rectangle {
+            if con-historial: Rectangle {
                 horizontal-stretch: 1;
                 border-radius: Tema.r-medio;
                 background: Tema.hondo;
@@ -990,16 +1004,20 @@ component EditorDinamica inherits Rectangle {
             Text { text: dispositivo.parametros[2].valor >= 0.5 ? "Limitar: ~12:1, frena los picos" : "Comprimir: ~3:1, rodilla ancha y release en dos etapas"; font-size: 9.5px; color: Tema.tenue; vertical-alignment: center; }
         }
         Rectangle {
-            vertical-stretch: 1;
+            height: alto-perillas;
             for p[k] in dispositivo.parametros: PerillaParam {
+                property <int> lugar: opto && k > 2 ? k - 1 : k;
                 visible: !(opto && k == 2);
-                x: (opto && k > 2 ? k - 1 : k) * 66px;
+                x: Math.mod(lugar, columnas) * 66px;
+                y: Math.floor(lugar / columnas) * 74px;
                 parametro: p;
                 apagado: apagado;
                 cambio(v) => { parametro(k, v); }
                 reiniciar => { reiniciar(k); }
             }
         }
+        Rectangle { }
+    }
     }
 }
 
@@ -1183,9 +1201,11 @@ export component Tarjeta inherits Rectangle {
     property <bool> editor: dispositivo.editor-eq && !compacta;
     property <bool> editor-voz: dispositivo.editor-voz && !compacta;
     property <bool> editor-din: dispositivo.editor-din > 0 && !compacta;
+    // Lo que entra en el panel: los editores grandes se achican hasta su mínimo para no salirse.
+    in property <length> ancho-max: 100000px;
     property <int> columnas: dispositivo.grafica > 0 ? 4 : Math.max(2, Math.min(5, Math.ceil(dispositivo.parametros.length / 2)));
     property <bool> apagado: !dispositivo.activo;
-    width: editor ? 800px : editor-voz ? 720px : editor-din ? 620px : Math.max(dispositivo.grafica > 0 ? 268px : 0px, columnas * 62px + 20px);
+    width: editor ? Math.clamp(ancho-max, 640px, 800px) : editor-voz ? Math.clamp(ancho-max, 600px, 720px) : editor-din ? Math.clamp(ancho-max, 430px, 620px) : Math.max(dispositivo.grafica > 0 ? 268px : 0px, columnas * 62px + 20px);
     border-radius: Tema.r-chico;
     background: apagado ? Tema.tira-callada : Tema.tira;
     border-width: 1px;
@@ -1363,6 +1383,7 @@ export component Tarjeta inherits Rectangle {
         }
         if editor: EditorEq {
             vertical-stretch: 1;
+            angosto: root.width < 786px;
             dispositivo: dispositivo;
             apagado: apagado;
             eq(b, c, a, v) => { root.eq(b, c, a, v); }
@@ -1378,6 +1399,7 @@ export component Tarjeta inherits Rectangle {
         }
         if editor-din: EditorDinamica {
             vertical-stretch: 1;
+            ancho: root.width - 16px;
             dispositivo: dispositivo;
             apagado: apagado;
             parametro(k, v) => { root.parametro(k, v); }
@@ -1444,9 +1466,12 @@ export component CadenaDispositivos inherits Rectangle {
     }
 
     Flickable {
-
-        // Sin arrastrar para desplazar: el arrastre es de los controles (la rueda desplaza).
-
+        // Sin arrastrar para desplazar: el arrastre es de los controles (la rueda desplaza). Fuera
+        // del cálculo de tamaño, para que las tarjetas puedan medirse con el ancho del panel.
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
         interactive: false;
         content-width: Math.max(self.width, cadena.preferred-width);
         cadena := HorizontalLayout {
@@ -1471,6 +1496,7 @@ export component CadenaDispositivos inherits Rectangle {
             }
             for d[i] in dispositivos: Tarjeta {
                 dispositivo: d;
+                ancho-max: root.width - 28px - 64px - 36px;
                 numero: i + 1;
                 parametro(k, v) => { root.parametro(i, k, v); }
                 reiniciar(k) => { root.reiniciar(i, k); }
