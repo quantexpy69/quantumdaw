@@ -79,6 +79,8 @@ pub enum Efecto {
     Vst3(Arc<engine::vst3::Info>),
     Vst2(Arc<engine::vst2::Info>),
     Lv2(Arc<engine::lv2::Info>),
+    /// Herramienta de QUANTUM que trabaja en su propia ventana (no va en la cadena): «sync».
+    Herramienta(&'static str),
 }
 
 impl Efecto {
@@ -88,6 +90,7 @@ impl Efecto {
             Self::Vst3(i) => i.nombre.clone(),
             Self::Vst2(i) => i.nombre.clone(),
             Self::Lv2(i) => i.nombre.clone(),
+            Self::Herramienta(_) => "QUANTUM Sync (igualar voces)".to_string(),
         }
     }
     /// Qué hace (los plugins: su tipo, formato y marca).
@@ -102,6 +105,7 @@ impl Efecto {
             Self::Vst3(i) => plug(&i.nombre, i.categoria, "VST3", &i.marca, i.instrumento),
             Self::Vst2(i) => plug(&i.nombre, i.categoria, "VST2", &i.marca, i.instrumento),
             Self::Lv2(i) => plug(&i.nombre, i.categoria, "LV2", "", i.instrumento),
+            Self::Herramienta(_) => "Iguala dobles y coros a una voz guía: los mueve para que canten a tiempo y copien su afinación (las armonías conservan su nota). Toda la pista, una parte marcada o el loop, con las ondas antes y después. Se abre en su ventana (no va en la cadena de efectos).".to_string(),
         }
     }
     /// «Dinámica», o «Reverb · VST3 · LSP» para un plugin.
@@ -115,6 +119,7 @@ impl Efecto {
             Self::Vst3(i) => plug(i.categoria, "VST3", &i.marca, i.instrumento),
             Self::Vst2(i) => plug(i.categoria, "VST2", &i.marca, i.instrumento),
             Self::Lv2(i) => plug(i.categoria, "LV2", "", i.instrumento),
+            Self::Herramienta(_) => "Voz · ventana".to_string(),
         }
     }
     /// Abre el efecto o el plugin.
@@ -124,6 +129,7 @@ impl Efecto {
             Self::Vst3(i) => Fx::vst3(i, sr).map_err(|e| format!("{e:#}")),
             Self::Vst2(i) => Fx::vst2(i, sr).map_err(|e| format!("{e:#}")),
             Self::Lv2(i) => Fx::lv2(i, sr).ok_or_else(|| "el plugin no se pudo abrir".to_string()),
+            Self::Herramienta(_) => Err("se abre en su ventana".to_string()),
         }
     }
 }
@@ -141,6 +147,9 @@ pub fn catalogo() -> Vec<Efecto> {
             .unwrap_or(99)
     });
     let mut todo: Vec<Efecto> = v.into_iter().map(Efecto::Interno).collect();
+    // QUANTUM Sync, con los de voz.
+    let tras_voz = todo.iter().rposition(|e| matches!(e, Efecto::Interno(k) if categoria(*k) == "Voz")).map_or(todo.len(), |p| p + 1);
+    todo.insert(tras_voz, Efecto::Herramienta("sync"));
     if crate::plugins::encontrados().is_some() {
         let mut plugins: Vec<Efecto> = engine::vst3::catalogo().iter().cloned().map(Efecto::Vst3).collect();
         plugins.extend(engine::vst2::catalogo().iter().cloned().map(Efecto::Vst2));
@@ -714,7 +723,10 @@ mod pruebas {
     /// Todos los efectos del catálogo se crean y tienen una vista con sus parámetros.
     #[test]
     fn catalogo_completo() {
-        for e in catalogo() {
+        let todo = catalogo();
+        // QUANTUM Sync está en la lista (con los de voz) y se abre en su ventana.
+        assert!(todo.iter().any(|e| matches!(e, Efecto::Herramienta("sync")) && e.detalle().starts_with("Voz")));
+        for e in todo.into_iter().filter(|e| !matches!(e, Efecto::Herramienta(_))) {
             let fx = e.crear(48_000).expect("los efectos de QUANTUM siempre se crean");
             let v = vista(&fx, 48_000.0);
             assert_eq!(

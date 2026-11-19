@@ -2435,6 +2435,11 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
                 return;
             };
             let Some(w) = debil.upgrade() else { return };
+            // QUANTUM Sync trabaja en su ventana.
+            if matches!(elegido, efectos::Efecto::Herramienta("sync")) {
+                e.abrir_sync(&w);
+                return;
+            }
             let sr = e.motor.sample_rate;
             let nuevo = match elegido.crear(sr) {
                 Ok(f) => Arc::new(f),
@@ -6503,7 +6508,8 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
             Ok("lateral-efectos") => {
                 ventana.set_pestana_biblioteca(2);
                 ventana.invoke_buscar_efecto("".into());
-                let k = estado.borrow().catalogo.iter().position(|x| x.nombre() == "QUANTUM EQ").unwrap_or(0);
+                let quiero = if std::env::var_os("QUANTUM_CAPTURA_SYNC").is_some() { "QUANTUM Sync (igualar voces)" } else { "QUANTUM EQ" };
+                let k = estado.borrow().catalogo.iter().position(|x| x.nombre() == quiero).unwrap_or(0);
                 ventana.invoke_ver_efecto(k as i32);
             }
             Ok(v @ ("exportar-reaper" | "exportar-ardour")) => {

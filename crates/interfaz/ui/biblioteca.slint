@@ -386,7 +386,32 @@ export component Biblioteca inherits Vidrio {
             VerticalLayout {
                 padding: 8px;
                 spacing: 6px;
-                Rectangle {
+                // Herramienta con ventana propia (QUANTUM Sync): un dibujo de lo que hace.
+                if vista-efecto.formato == "ventana": Rectangle {
+                    vertical-stretch: 1;
+                    border-radius: Tema.r-chico;
+                    background: #00000040;
+                    VerticalLayout {
+                        padding: 10px;
+                        spacing: 6px;
+                        Text { text: "QUANTUM Sync"; font-size: 15px; font-weight: 800; color: Tema.texto; }
+                        for c[k] in ["GUÍA", "ANTES", "IGUALADO"]: Rectangle {
+                            border-radius: 4px;
+                            background: #00000040;
+                            Path {
+                                x: k == 1 ? 14px : 0px;
+                                width: parent.width - 14px;
+                                height: 100%;
+                                viewbox-width: 100;
+                                viewbox-height: 20;
+                                fill: k == 0 ? #e8ecf2c0 : (k == 1 ? #ff6b6bb0 : #e0a020d0);
+                                commands: "M 4 10 L 8 3 L 30 4 L 34 10 L 36 5 L 52 4 L 56 10 L 62 2 L 88 3 L 92 10 L 88 17 L 62 18 L 56 10 L 52 16 L 36 15 L 34 10 L 30 16 L 8 17 Z";
+                            }
+                            Text { x: 4px; y: 2px; text: c; font-size: 7.5px; font-weight: 800; color: Tema.tenue; }
+                        }
+                    }
+                }
+                if vista-efecto.formato != "ventana": Rectangle {
                     vertical-stretch: 1;
                     clip: true;
                     Tarjeta {
@@ -415,7 +440,7 @@ export component Biblioteca inherits Vidrio {
                     height: 28px;
                     border-radius: Tema.r-chico;
                     background: zona-agregar.has-hover ? Tema.acento : Tema.superficie-acento;
-                    Text { text: "Agregar a «" + pista + "»"; font-size: Tema.texto-normal; font-weight: 700; color: white; overflow: elide; }
+                    Text { text: vista-efecto.formato == "ventana" ? "Abrir QUANTUM Sync" : "Agregar a «" + pista + "»"; font-size: Tema.texto-normal; font-weight: 700; color: white; overflow: elide; }
                     zona-agregar := TouchArea { mouse-cursor: pointer; clicked => { agregar-efecto(efecto-elegido, "pista"); } }
                 }
             }
