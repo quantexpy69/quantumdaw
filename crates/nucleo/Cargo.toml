@@ -11,6 +11,7 @@ project = { version = "0.62.5", path = "../project" }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.151"
 anyhow = "1.0.104"
+base64 = "0.22.1"
 chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 # Descomprimir las librerías de instrumentos.
 sevenz-rust2 = { version = "0.25.0", default-features = false, features = ["util", "bzip2", "ppmd", "deflate"] }

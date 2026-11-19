@@ -4,65 +4,10 @@
 //! Las entradas de audio salen de la interfaz abierta (cuántos canales tiene); los teclados MIDI se
 //! detectan al arrancar y cada 2 s (al enchufar o desenchufar uno por USB se vuelven a conectar).
 use crate::{Estado, TipoPista};
+pub use nucleo::pista::EntradaAudio;
 use std::time::Instant;
 
-/// Entrada de una pista de audio.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum EntradaAudio {
-    Ninguna,
-    /// Un canal (desde 0).
-    Mono(usize),
-    /// Un par: el canal y el siguiente.
-    Estereo(usize),
-}
 
-impl EntradaAudio {
-    /// Canales (izquierdo, derecho) para el motor, si la interfaz los tiene.
-    pub fn canales(self, canales: usize) -> Option<(usize, usize)> {
-        match self {
-            Self::Ninguna => None,
-            Self::Mono(k) if k < canales => Some((k, k)),
-            Self::Estereo(k) if k + 1 < canales => Some((k, k + 1)),
-            // Un par en una interfaz de una sola entrada: esa entrada en los dos lados.
-            Self::Estereo(0) if canales == 1 => Some((0, 0)),
-            _ => None,
-        }
-    }
-
-    pub fn etiqueta(self) -> String {
-        match self {
-            Self::Ninguna => "Sin entrada".into(),
-            Self::Mono(k) => format!("Entrada {}", k + 1),
-            Self::Estereo(k) => format!("Entradas {}+{}", k + 1, k + 2),
-        }
-    }
-
-    /// Todas las que permite una interfaz de `canales` entradas: los pares estéreo, cada canal
-    /// suelto y ninguna.
-    pub fn opciones(canales: usize) -> Vec<Self> {
-        let mut v: Vec<Self> = (0..canales.saturating_sub(1)).step_by(2).map(Self::Estereo).collect();
-        v.extend((0..canales).map(Self::Mono));
-        v.push(Self::Ninguna);
-        v
-    }
-
-    /// Para el proyecto: primer canal (`input`) y si es estéreo; `u16::MAX` = ninguna.
-    pub fn a_proyecto(self) -> (u16, bool) {
-        match self {
-            Self::Ninguna => (u16::MAX, true),
-            Self::Mono(k) => (k as u16, false),
-            Self::Estereo(k) => (k as u16, true),
-        }
-    }
-
-    pub fn de_proyecto(input: u16, estereo: bool) -> Self {
-        match (input, estereo) {
-            (u16::MAX, _) => Self::Ninguna,
-            (k, true) => Self::Estereo(k as usize),
-            (k, false) => Self::Mono(k as usize),
-        }
-    }
-}
 
 /// Nombre corto de un teclado MIDI. Los puertos se llaman «aparato:puerto N:M»: queda el puerto
 /// («prueba:Teclado A 128:0» → «Teclado A»), o el aparato si el puerto solo lo repite

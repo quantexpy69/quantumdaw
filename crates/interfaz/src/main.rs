@@ -32,7 +32,7 @@ mod tono;
 mod puente;
 
 use engine::{
-    AudioBuf, AudioConfig, Clip, Engine, Fx, FxKind, Node, Note, Params, Sampler, Source, Synth,
+    AudioBuf, AudioConfig, Clip, Engine, Fx, FxKind, Note, Params, Sampler, Source,
     fader_gain, fader_pos,
 };
 use slint::{Color, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
@@ -46,13 +46,10 @@ use std::{
 
 slint::include_modules!();
 // La lógica sin interfaz vive en el núcleo (la comparte la interfaz de GTK).
+use nucleo::cancion::CopiaFx;
+use nucleo::pista::{ALTO_MAX, ALTO_MIN, ALTO_PISTA, COLORES, Pista, TipoPista, nodo};
 use nucleo::{biblioteca, clasicos, demo, informe, intercambio, librerias, midi_archivo, presets, proyecto};
 
-/// Colores de pista: apagados (como cinta de rotulación de consola) pero bien distintos entre sí.
-const COLORES: [u32; 10] = [
-    0xB4555C, 0xC0883F, 0x6A9C62, 0x4C8FA6, 0x7B70AE, 0xA06A88, 0xB07A50, 0x5B80B4, 0x8C9A52,
-    0x4E978C,
-];
 /// Tempo y métrica de la demo (y por ahora de toda canción).
 /// Tempo y métrica de la canción (se cambian desde la barra; los lee también el reloj).
 static TEMPO: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x42F0_0000); // 120.0
@@ -142,132 +139,10 @@ fn compas_s() -> f32 {
     60.0 / bpm() * negras_compas() as f32
 }
 
-/// Una pista: sus parámetros (compartidos con el hilo de audio) y sus regiones.
-#[derive(Clone)]
-struct Pista {
-    /// Envíos (pista destino, ganancia lineal, después del fader), salida a un bus (o al master)
-    /// y si es una pista bus.
-    envios: Vec<(usize, f32)>,
-    salida: Option<usize>,
-    bus: bool,
-    nombre: String,
-    color: u32,
-    params: Arc<Params>,
-    clips: Vec<Clip>,
-    fx: Vec<Arc<Fx>>,
-    tipo: TipoPista,
-    /// Alto en el arreglo (píxeles) y si está entre las pistas elegidas.
-    alto: f32,
-    marcada: bool,
-    /// Instrumento de una pista de instrumento: sintetizador o librería (sampler SFZ).
-    synth: Option<Arc<Synth>>,
-    sampler: Option<Arc<Sampler>>,
-    /// Instrumento de un plugin LV2 (tiene prioridad sobre el sampler y el sintetizador).
-    plugin: Option<Arc<Fx>>,
-    /// Librería cargada (id del catálogo) y la pista tal como se abrió de disco (para no perder
-    /// al guardar lo que esta interfaz todavía no edita).
-    libreria: Option<String>,
-    original: Option<project::TrackState>,
-    /// Automatización (frame, valor): volumen como posición del fader 0..1 y panorama -1..1; si está
-    /// a la vista y cuál se edita (0 volumen, 1 panorama).
-    vol_auto: Vec<(u64, f32)>,
-    pan_auto: Vec<(u64, f32)>,
-    /// Curva de tono (frames, 0..1 = −12..+12 semitonos): cambia el tono de sus regiones de audio.
-    tono_auto: Vec<(u64, f32)>,
-    auto_visible: bool,
-    auto_param: u8,
-    /// Automatización apagada (modo Off): los puntos quedan pero no mueven nada.
-    auto_apagada: bool,
-    /// Automatización en «Escribir»: mientras suena, el volumen (y el panorama) quedan como puntos.
-    auto_escribir: bool,
-    /// Entrada de la interfaz que graba y escucha (pistas de audio) y teclado MIDI que la toca
-    /// (pistas de instrumento; `None`: todos).
-    entrada: entradas::EntradaAudio,
-    teclado: Option<String>,
-}
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum TipoPista {
-    Audio,
-    Instrumento,
-    Video,
-}
 
-/// Alto de una pista nueva y límites al cambiarlo con Ctrl+rueda.
-const ALTO_PISTA: f32 = 92.0;
-const ALTO_MIN: f32 = 40.0;
-const ALTO_MAX: f32 = 320.0;
 
-impl Pista {
-    fn nueva(nombre: String, color: u32, tipo: TipoPista, clips: Vec<Clip>) -> Self {
-        let synth = (tipo == TipoPista::Instrumento).then(|| Arc::new(Synth::default()));
-        Self {
-            envios: vec![],
-            salida: None,
-            bus: false,
-            nombre,
-            color,
-            params: Arc::new(Params::default()),
-            clips,
-            fx: vec![],
-            tipo,
-            alto: ALTO_PISTA,
-            marcada: false,
-            synth,
-            sampler: None,
-            plugin: None,
-            libreria: None,
-            original: None,
-            vol_auto: vec![],
-            pan_auto: vec![],
-            tono_auto: vec![],
-            auto_visible: false,
-            auto_apagada: false,
-            auto_escribir: false,
-            auto_param: 0,
-            entrada: entradas::EntradaAudio::Estereo(0),
-            teclado: None,
-        }
-    }
-}
 
-fn nodo(p: &Pista, canales_entrada: usize, puerto: Option<u8>) -> Node {
-    Node {
-        params: p.params.clone(),
-        clips: p.clips.clone(),
-        fx: p.fx.clone(),
-        // Plugin LV2, si no librería (sampler), si no el sintetizador.
-        synth: if p.sampler.is_some() || p.plugin.is_some() {
-            None
-        } else {
-            p.synth.clone()
-        },
-        sampler: if p.plugin.is_some() {
-            None
-        } else {
-            p.sampler.clone()
-        },
-        plugin: p.plugin.clone(),
-        // Las pistas de audio escuchan la entrada de la interfaz (monitoreo y grabación).
-        input: if p.tipo == TipoPista::Audio {
-            p.entrada.canales(canales_entrada)
-        } else {
-            None
-        },
-        midi_puerto: if p.tipo == TipoPista::Instrumento { puerto } else { None },
-        vol_auto: p.vol_auto.clone(),
-        pan_auto: p.pan_auto.clone(),
-        gain_auto: vec![],
-        // Envíos y, si sale a un bus, un envío más a 0 dB en lugar del master.
-        sends: p.envios.iter().copied().chain(p.salida.map(|b| (b, 1.0))).collect(),
-        to_master: p.salida.is_none(),
-        bus: p.bus,
-        click: false,
-        recv: Node::recv_buffer(),
-        salida: Node::recv_buffer(),
-        salidas: None,
-    }
-}
 
 /// Ancho máximo de la imagen de una onda (más allá se estira; el detalle ya es de muestras).
 const ONDA_MAX: usize = 8192;
@@ -587,41 +462,7 @@ fn libreria_vista(k: usize) -> Libreria {
     }
 }
 
-/// Un efecto copiado: su tipo (o la clave del plugin), sus parámetros, si estaba encendido y el
-/// estado interno del plugin.
-#[derive(Clone)]
-pub struct CopiaFx {
-    kind: FxKind,
-    /// «lv2:…», «vst3:…» o «vst2:…» si es un plugin; vacío si es un efecto de QUANTUM.
-    clave: String,
-    params: Vec<f32>,
-    activo: bool,
-    estado: String,
-}
 
-impl CopiaFx {
-    pub fn de(f: &Fx) -> Self {
-        Self {
-            kind: f.kind,
-            clave: if f.kind == FxKind::Externo { f.clave() } else { String::new() },
-            params: f.params.iter().map(|p| p.get()).collect(),
-            activo: !f.bypass.load(Relaxed),
-            estado: cancion::estado_plugin(f),
-        }
-    }
-
-    /// Un efecto nuevo con los mismos valores (None si el plugin ya no se puede abrir).
-    pub fn crear(&self, sr: u32) -> Option<Arc<Fx>> {
-        let f = if self.clave.is_empty() { Fx::new(self.kind, sr) } else { Fx::desde_clave(&self.clave, sr)? };
-        // Primero el estado interno del plugin y después los valores de las perillas (mandan).
-        cancion::restaurar_plugin(&f, &self.estado);
-        for (p, v) in f.params.iter().zip(&self.params) {
-            p.set(*v);
-        }
-        f.bypass.store(!self.activo, Relaxed);
-        Some(Arc::new(f))
-    }
-}
 
 /// Vista de una región para el arreglo.
 /// Vista de una región. `zoom` (píxeles por segundo) da el detalle de la onda y `altura` su amplitud.

@@ -6,7 +6,8 @@
 use gtk::prelude::*;
 use gtk::{Align, Application, ApplicationWindow, Box as Caja, Button, CssProvider, Image, Label, Orientation, ToggleButton, gdk, gio, glib};
 use std::{
-    cell::Cell,
+    cell::{Cell, RefCell},
+    path::PathBuf,
     rc::Rc,
     sync::{Arc, atomic::Ordering::Relaxed},
 };
@@ -74,6 +75,11 @@ popovermenubar > item:selected { background: rgba(255,255,255,0.08); color: whit
 .panel .titulo { font-size: 10px; font-weight: 800; letter-spacing: 1px; color: #8b93a3; margin: 10px 12px; }
 .centro .grande { font-size: 18px; font-weight: 800; }
 .centro .detalle { color: #8b93a3; }
+button.reciente { background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); border-radius: 10px; padding: 8px 14px; min-width: 440px; box-shadow: none; }
+button.reciente:hover { background: rgba(255,255,255,0.07); }
+.nombre { font-size: 12px; font-weight: 700; }
+.info { color: #8b93a3; font-size: 10px; }
+.fila-pista { background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.07); border-radius: 8px; padding: 6px 12px; min-width: 440px; }
 .estado { padding: 4px 12px; color: #8b93a3; font-size: 10px; border-top: 1px solid rgba(255,255,255,0.07); }
 "#;
 
@@ -168,13 +174,39 @@ struct Motor {
 }
 
 /// Lo que comparten las acciones y el refresco.
+type Carga = std::sync::mpsc::Receiver<(PathBuf, Result<nucleo::cancion::Abierta, String>)>;
+
 struct App {
     motor: Option<Motor>,
     bpm: Cell<f32>,
     metrica: Cell<(u32, u32)>,
+    /// Canción que se está leyendo en otro hilo.
+    cargando: RefCell<Option<Carga>>,
 }
 
 impl App {
+    /// Lee la canción de `dir` en otro hilo (el refresco la recibe y la pone en el motor).
+    fn abrir(&self, dir: PathBuf) {
+        let Some(m) = &self.motor else { return };
+        let sr = m.motor.sample_rate;
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let r = nucleo::cancion::abrir(&dir, sr).map_err(|e| format!("{e:#}"));
+            let _ = tx.send((dir, r));
+        });
+        *self.cargando.borrow_mut() = Some(rx);
+    }
+    /// Pone la canción en el motor: pistas, master, tempo y métrica.
+    fn poner_cancion(&self, c: &nucleo::cancion::Abierta) {
+        let Some(m) = &self.motor else { return };
+        m.motor.playing.store(false, Relaxed);
+        m.motor.pos.store(0, Relaxed);
+        let ich = m.motor.in_channels;
+        m.motor.graph.store(Arc::new(c.pistas.iter().map(|p| nucleo::pista::nodo(p, ich, None)).collect()));
+        m.motor.master_fx.store(Arc::new(c.master_fx.clone()));
+        self.poner_tempo(c.bpm);
+        self.poner_metrica(c.metrica.0, c.metrica.1);
+    }
     fn poner_tempo(&self, bpm: f32) {
         let bpm = bpm.clamp(20.0, 300.0).round();
         self.bpm.set(bpm);
@@ -242,6 +274,74 @@ fn menus() -> gio::Menu {
     barra
 }
 
+/// Canciones recientes como botones (un clic la abre).
+fn mostrar_recientes(lista: &Caja, e: &Rc<App>) {
+    while let Some(h) = lista.first_child() {
+        lista.remove(&h);
+    }
+    let fichas: Vec<nucleo::tipos::Ficha> = nucleo::proyecto::recientes().iter().filter_map(|d| nucleo::proyecto::ficha(d)).take(8).collect();
+    if fichas.is_empty() {
+        return;
+    }
+    let t = Label::new(Some("CANCIONES RECIENTES"));
+    t.add_css_class("leyenda");
+    lista.append(&t);
+    for f in fichas {
+        let b = Button::new();
+        b.add_css_class("reciente");
+        let c = Caja::new(Orientation::Vertical, 2);
+        let n = Label::new(Some(&f.titulo));
+        n.add_css_class("nombre");
+        n.set_halign(Align::Start);
+        let i = Label::new(Some(&format!("{} pistas · {} · guardada {}", f.pistas, f.tempo, f.guardado)));
+        i.add_css_class("info");
+        i.set_halign(Align::Start);
+        c.append(&n);
+        c.append(&i);
+        b.set_child(Some(&c));
+        let (e, ruta) = (e.clone(), PathBuf::from(&f.ruta));
+        b.connect_clicked(move |_| e.abrir(ruta.clone()));
+        lista.append(&b);
+    }
+}
+
+/// Las pistas de la canción abierta (hasta que llegue el arreglo, en la etapa 2).
+fn mostrar_pistas(lista: &Caja, c: &nucleo::cancion::Abierta) {
+    while let Some(h) = lista.first_child() {
+        lista.remove(&h);
+    }
+    for p in &c.pistas {
+        let fila = Caja::new(Orientation::Horizontal, 10);
+        fila.add_css_class("fila-pista");
+        // El color de la pista: una barrita redondeada dibujada a mano.
+        let color = gtk::DrawingArea::new();
+        color.set_size_request(6, 26);
+        let (r, g, b) = (((p.color >> 16) & 255) as f64 / 255.0, ((p.color >> 8) & 255) as f64 / 255.0, (p.color & 255) as f64 / 255.0);
+        color.set_draw_func(move |_, cr, w, h| {
+            let (w, h, rad) = (w as f64, h as f64, 3.0);
+            cr.new_sub_path();
+            cr.arc(w - rad, rad, rad, -std::f64::consts::FRAC_PI_2, 0.0);
+            cr.arc(w - rad, h - rad, rad, 0.0, std::f64::consts::FRAC_PI_2);
+            cr.arc(rad, h - rad, rad, std::f64::consts::FRAC_PI_2, std::f64::consts::PI);
+            cr.arc(rad, rad, rad, std::f64::consts::PI, 1.5 * std::f64::consts::PI);
+            cr.close_path();
+            cr.set_source_rgb(r, g, b);
+            let _ = cr.fill();
+        });
+        let n = Label::new(Some(&p.nombre));
+        n.add_css_class("nombre");
+        n.set_halign(Align::Start);
+        n.set_hexpand(true);
+        let regiones = p.clips.len();
+        let i = Label::new(Some(&format!("{regiones} {}", if regiones == 1 { "región" } else { "regiones" })));
+        i.add_css_class("info");
+        fila.append(&color);
+        fila.append(&n);
+        fila.append(&i);
+        lista.append(&fila);
+    }
+}
+
 fn construir(app: &Application) {
     if let Some(ajustes) = gtk::Settings::default() {
         ajustes.set_gtk_application_prefer_dark_theme(true);
@@ -258,9 +358,13 @@ fn construir(app: &Application) {
         Ok((motor, flujos)) => (Some(Motor { motor, _flujos: Box::new(flujos) }), String::new()),
         Err(e) => (None, format!(" · sin audio: {e:#}")),
     };
-    let estado = Rc::new(App { motor, bpm: Cell::new(120.0), metrica: Cell::new((4, 4)) });
+    let estado = Rc::new(App { motor, bpm: Cell::new(120.0), metrica: Cell::new((4, 4)), cargando: RefCell::new(None) });
     estado.poner_tempo(120.0);
     estado.poner_metrica(4, 4);
+    // QUANTUM_ABRIR=carpeta: abre esa canción al arrancar (pruebas y capturas).
+    if let Some(d) = std::env::var_os("QUANTUM_ABRIR") {
+        estado.abrir(PathBuf::from(d));
+    }
 
     // ── Barra superior ──
     let barra = Caja::new(Orientation::Horizontal, 8);
@@ -379,6 +483,12 @@ fn construir(app: &Application) {
     detalle.set_valign(Align::Start);
     centro.append(&titulo_vista);
     centro.append(&detalle);
+    let lista = Caja::new(Orientation::Vertical, 6);
+    lista.set_halign(Align::Center);
+    lista.set_vexpand(true);
+    lista.set_valign(Align::Start);
+    centro.append(&lista);
+    mostrar_recientes(&lista, &estado);
     let columna = Caja::new(Orientation::Vertical, 0);
     columna.set_hexpand(true);
     columna.append(&centro);
@@ -434,7 +544,20 @@ fn construir(app: &Application) {
     };
 
     // Lo que espera a la canción cargada (etapa 0, parte 2): visible pero desactivado.
-    for n in ["nueva", "abrir", "guardar", "guardar-como", "importar", "exportar", "preferencias", "deshacer", "rehacer", "cortar", "copiar", "pegar", "borrar", "nueva-audio", "nueva-instrumento", "nueva-bus", "renombrar", "duplicar", "eliminar", "final", "grabar"] {
+    {
+        let (e, v) = (estado.clone(), ventana.clone());
+        accion("abrir", Box::new(move || {
+            let e = e.clone();
+            let dialogo = gtk::FileDialog::builder().title("Abrir una canción de QUANTUM").modal(true).build();
+            dialogo.set_initial_folder(Some(&gio::File::for_path(nucleo::proyecto::Ajustes::cargar().carpeta_proyectos())));
+            dialogo.select_folder(Some(&v), gio::Cancellable::NONE, move |r| {
+                if let Some(dir) = r.ok().and_then(|f| f.path()) {
+                    e.abrir(dir);
+                }
+            });
+        }));
+    }
+    for n in ["nueva", "guardar", "guardar-como", "importar", "exportar", "preferencias", "deshacer", "rehacer", "cortar", "copiar", "pegar", "borrar", "nueva-audio", "nueva-instrumento", "nueva-bus", "renombrar", "duplicar", "eliminar", "final", "grabar"] {
         accion(n, Box::new(|| {})).set_enabled(false);
     }
     {
@@ -593,7 +716,26 @@ fn construir(app: &Application) {
         let (e, tiempo, posicion, bpm, metrica, play) = (estado.clone(), tiempo.clone(), posicion.clone(), bpm.clone(), metrica.clone(), play.clone());
         let previo = Rc::new(Cell::new((u64::MAX, false, 0f32, (0u32, 0u32))));
         let (img_play, img_pausa) = (icono("reproducir"), icono("pausa"));
+        let (lista, titulo_vista, detalle, estado_txt) = (lista.clone(), titulo_vista.clone(), detalle.clone(), estado_txt.clone());
         glib::timeout_add_local(std::time::Duration::from_millis(33), move || {
+            // Canción leída en otro hilo: al motor y a la vista.
+            let llego = e.cargando.borrow().as_ref().and_then(|rx| rx.try_recv().ok());
+            if let Some((dir, r)) = llego {
+                *e.cargando.borrow_mut() = None;
+                match r {
+                    Ok(c) => {
+                        e.poner_cancion(&c);
+                        if std::env::var_os("QUANTUM_CAPTURA").is_none() {
+                            nucleo::proyecto::agregar_reciente(&dir);
+                        }
+                        titulo_vista.set_text(&c.titulo);
+                        detalle.set_text(&format!("{} pistas · {:.0} BPM · {}/{} · Espacio para escuchar", c.pistas.len(), c.bpm, c.metrica.0, c.metrica.1));
+                        mostrar_pistas(&lista, &c);
+                        estado_txt.set_text(&if c.avisos.is_empty() { format!("«{}» abierta", c.titulo) } else { format!("«{}» abierta · {}", c.titulo, c.avisos.join(" · ")) });
+                    }
+                    Err(err) => estado_txt.set_text(&format!("No se pudo abrir {}: {err}", dir.display())),
+                }
+            }
             let (pos, sonando, sr) = e.motor.as_ref().map_or((0, false, 48_000), |m| (m.motor.pos.load(Relaxed), m.motor.playing.load(Relaxed), m.motor.sample_rate));
             let ahora = (pos, sonando, e.bpm.get(), e.metrica.get());
             let antes = previo.replace(ahora);
@@ -628,7 +770,8 @@ fn construir(app: &Application) {
 fn capturar_si_se_pide(app: &Application, ventana: &ApplicationWindow) {
     let Ok(ruta) = std::env::var("QUANTUM_CAPTURA") else { return };
     let (app, ventana) = (app.clone(), ventana.clone());
-    glib::timeout_add_local_once(std::time::Duration::from_millis(2000), move || {
+    let espera = std::env::var("QUANTUM_CAPTURA_ESPERA").ok().and_then(|v| v.parse().ok()).unwrap_or(2000);
+    glib::timeout_add_local_once(std::time::Duration::from_millis(espera), move || {
         let (w, h) = (ventana.width() as f64, ventana.height() as f64);
         let pintable = gtk::WidgetPaintable::new(Some(&ventana));
         let snapshot = gtk::Snapshot::new();

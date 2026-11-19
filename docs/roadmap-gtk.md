@@ -342,7 +342,16 @@ Se marca ✅ cuando la versión GTK lo hace igual o mejor.
 - **La interfaz de Slint usa el núcleo y funciona igual:** las mismas 27 pruebas (14 en la interfaz y 13 en el núcleo) y las capturas sin cambios.
 - **`quantum-gtk` usa el núcleo:** muestra las canciones recientes y el catálogo de efectos.
 
-### Etapa 0 — segunda parte (pendiente)
+### Etapa 0 — segunda parte (en curso)
+
+**Hecho:**
+- `Pista`, `TipoPista`, `EntradaAudio`, colores, altos y el nodo que se le da al motor están en `nucleo::pista`.
+- Los efectos guardados, los plugins, los instrumentos y `CopiaFx` están en `nucleo::cancion`.
+- `nucleo::cancion::pista_de` arma cada pista de una canción guardada; la usa `abrir` de Slint.
+- `nucleo::cancion::abrir` lee una canción entera sin interfaz.
+- `quantum-gtk` abre canciones (Archivo → Abrir… o un clic en una reciente) en otro hilo, las pone en el motor y las reproduce.
+
+**Falta:**
 
 - Mudar el `Estado` (hoy en `crates/interfaz/src/main.rs`, con listas de Slint adentro) y lo que depende de él:
   - pistas, regiones, selección, historial, canción;

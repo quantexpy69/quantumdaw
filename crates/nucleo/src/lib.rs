@@ -1,6 +1,7 @@
 //! QUANTUM: la lógica de la interfaz que no depende de ninguna biblioteca gráfica. La usan la
 //! interfaz de Slint (`crates/interfaz`) y la de GTK (`crates/interfaz-gtk`). Ver docs/roadmap-gtk.md.
 pub mod biblioteca;
+pub mod cancion;
 pub mod clasicos;
 pub mod demo;
 pub mod efectos;
@@ -9,6 +10,7 @@ pub mod informe;
 pub mod intercambio;
 pub mod librerias;
 pub mod midi_archivo;
+pub mod pista;
 pub mod presets;
 pub mod proyecto;
 pub mod separar;

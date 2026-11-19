@@ -1,0 +1,409 @@
+//! Canción en disco ↔ pistas: colores, efectos y plugins guardados, instrumentos y cómo se arma cada
+//! pista al abrir una canción. Sin interfaz.
+use crate::pista::{ALTO_PISTA, COLORES, Pista, TipoPista};
+use crate::librerias;
+use engine::{AudioBuf, Clip, Fx, FxKind, Note, Params, Source};
+use project::{FxState, TrackKind, TrackState};
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+    sync::{Arc, atomic::Ordering::Relaxed},
+};
+
+pub fn a_rgb(c: u32) -> [u8; 3] {
+    [(c >> 16) as u8, (c >> 8) as u8, c as u8]
+}
+
+pub fn de_rgb(c: [u8; 3]) -> u32 {
+    (c[0] as u32) << 16 | (c[1] as u32) << 8 | c[2] as u32
+}
+
+/// Nombre de archivo seguro a partir del nombre de una pista o audio.
+pub fn nombre_archivo(base: &str) -> String {
+    let limpio: String = base
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() || " -_.".contains(c) {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let limpio = limpio.trim().trim_matches('.');
+    if limpio.is_empty() {
+        "audio".into()
+    } else {
+        limpio.chars().take(60).collect()
+    }
+}
+
+/// Estado interno de un plugin VST3 o VST2 (lo que el plugin guarda de sí mismo), en base64; vacío
+/// si no es uno de esos.
+pub fn estado_plugin(f: &Fx) -> String {
+    use base64::Engine as _;
+    f.vst3
+        .as_ref()
+        .and_then(|v| v.estado())
+        .or_else(|| f.vst2.as_ref().and_then(|v| v.estado()))
+        .map(|b| base64::engine::general_purpose::STANDARD.encode(b))
+        .unwrap_or_default()
+}
+
+/// Devuelve a un plugin el estado guardado (y, en VST2, sus perillas toman los valores que quedaron).
+pub fn restaurar_plugin(f: &Fx, estado: &str) {
+    use base64::Engine as _;
+    if estado.is_empty() {
+        return;
+    }
+    let Ok(datos) = base64::engine::general_purpose::STANDARD.decode(estado) else { return };
+    if let Some(v) = &f.vst3 {
+        v.cargar_estado(&datos);
+    }
+    if let Some(v) = &f.vst2
+        && v.cargar_estado(&datos)
+    {
+        for (p, x) in f.params.iter().zip(v.valores()) {
+            p.set(x);
+        }
+    }
+}
+
+/// ¿Es la clave de un plugin de terceros?
+pub fn es_plugin(clave: &str) -> bool {
+    clave.starts_with("lv2:") || clave.starts_with("vst3:") || clave.starts_with("vst2:")
+}
+
+pub fn estado_fx(f: &Fx) -> FxState {
+    FxState {
+        kind: f.clave(),
+        params: f.params.iter().map(|p| p.get()).collect(),
+        bypass: f.bypass.load(Relaxed),
+        sidechain: None,
+        estado: estado_plugin(f),
+    }
+}
+
+/// Efecto guardado → efecto del motor (None si es un plugin que no está instalado o un efecto que
+/// esta interfaz no conoce).
+pub fn fx_de(s: &FxState, sr: u32) -> Option<Arc<Fx>> {
+    if es_plugin(&s.kind) {
+        return CopiaFx { kind: FxKind::Externo, clave: s.kind.clone(), params: s.params.clone(), activo: !s.bypass, estado: s.estado.clone() }.crear(sr);
+    }
+    let kind = FxKind::from_name(&s.kind).filter(|k| *k != FxKind::Externo)?;
+    CopiaFx { kind, clave: String::new(), params: s.params.clone(), activo: !s.bypass, estado: String::new() }.crear(sr)
+}
+
+/// Nombre legible de un plugin guardado («vst3:/ruta/Plugin.vst3#…» → «Plugin»).
+pub fn nombre_plugin(clave: &str) -> String {
+    let resto = clave.split_once(':').map_or(clave, |(_, r)| r);
+    let archivo = resto.split('#').next().unwrap_or(resto);
+    let n = archivo.trim_end_matches('/').rsplit(['/', '\\']).next().unwrap_or(archivo);
+    n.trim_end_matches(".vst3").trim_end_matches(".so").trim_end_matches(".dll").to_string()
+}
+
+/// Qué cargar en el sampler de una pista al abrir: un .sfz, o un instrumento clásico que primero
+/// hay que descargar.
+pub enum Carga {
+    Sfz(PathBuf),
+    Clasico(&'static crate::clasicos::Entry),
+}
+
+/// Instrumento de una pista según su campo `instrument` en el proyecto.
+pub enum Instrumento {
+    /// Un .sfz para el sampler (y el id si es una librería de QUANTUM).
+    Sfz(PathBuf, Option<String>),
+    /// Un plugin (LV2, VST3 o VST2) por su clave.
+    Plugin(String),
+    /// Del catálogo clásico, sin instalar: se descarga al abrir.
+    Instalar(&'static crate::clasicos::Entry),
+    /// No se puede cargar aquí: por qué.
+    Falta(String),
+    Synth,
+}
+
+/// Carpeta de los instrumentos del catálogo de la app anterior (~/.local/share/quantum-daw/instruments).
+pub fn instrumentos_app(id: &str) -> PathBuf {
+    librerias::carpeta("")
+        .parent()
+        .map_or_else(PathBuf::new, |d| d.join("instruments").join(id))
+}
+
+pub fn primer_sfz(dir: &Path) -> Option<PathBuf> {
+    let mut pendientes = vec![dir.to_path_buf()];
+    let mut hallados = vec![];
+    while let Some(d) = pendientes.pop() {
+        for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                pendientes.push(p);
+            } else if p.extension().is_some_and(|x| x.eq_ignore_ascii_case("sfz")) {
+                hallados.push(p);
+            }
+        }
+    }
+    hallados.sort_by_key(|p| (p.components().count(), p.clone()));
+    hallados.into_iter().next()
+}
+
+pub fn instrumento(id: &str) -> Instrumento {
+    if id.is_empty() || id.starts_with("synth:") || id.starts_with("keys:") || id == "ninguno" {
+        return Instrumento::Synth;
+    }
+    if let Some(lib) = id.strip_prefix("libreria:") {
+        return match librerias::sfz(lib) {
+            Some(sfz) => Instrumento::Sfz(sfz, Some(lib.to_string())),
+            None => Instrumento::Falta(format!(
+                "la librería «{lib}» no está instalada (descárgala en Biblioteca → Librerías)"
+            )),
+        };
+    }
+    if let Some(ruta) = id.strip_prefix("sfz:") {
+        let p = PathBuf::from(ruta);
+        return if p.is_file() {
+            Instrumento::Sfz(p, None)
+        } else {
+            Instrumento::Falta(format!("no se encuentra el instrumento {ruta}"))
+        };
+    }
+    if es_plugin(id) {
+        return Instrumento::Plugin(id.to_string());
+    }
+    if id.contains(':') {
+        return Instrumento::Falta(format!(
+            "el instrumento «{id}» es de una versión anterior y ya no existe"
+        ));
+    }
+    // Instrumento del catálogo de la app anterior, si está instalado.
+    match primer_sfz(&instrumentos_app(id)) {
+        Some(sfz) if crate::clasicos::instalado(id) || crate::clasicos::find(id).is_none() => {
+            Instrumento::Sfz(sfz, None)
+        }
+        _ if crate::clasicos::find(id).is_some() => {
+            Instrumento::Instalar(crate::clasicos::find(id).unwrap())
+        }
+        _ => Instrumento::Falta(format!(
+            "el instrumento «{id}» de QUANTUM clásico no está instalado en esta computadora"
+        )),
+    }
+}
+
+/// Un efecto copiado: su tipo (o la clave del plugin), sus parámetros, si estaba encendido y el
+/// estado interno del plugin.
+#[derive(Clone)]
+pub struct CopiaFx {
+    pub kind: FxKind,
+    /// «lv2:…», «vst3:…» o «vst2:…» si es un plugin; vacío si es un efecto de QUANTUM.
+    pub clave: String,
+    pub params: Vec<f32>,
+    pub activo: bool,
+    pub estado: String,
+}
+
+impl CopiaFx {
+    pub fn de(f: &Fx) -> Self {
+        Self {
+            kind: f.kind,
+            clave: if f.kind == FxKind::Externo { f.clave() } else { String::new() },
+            params: f.params.iter().map(|p| p.get()).collect(),
+            activo: !f.bypass.load(Relaxed),
+            estado: estado_plugin(f),
+        }
+    }
+
+    /// Un efecto nuevo con los mismos valores (None si el plugin ya no se puede abrir).
+    pub fn crear(&self, sr: u32) -> Option<Arc<Fx>> {
+        let f = if self.clave.is_empty() { Fx::new(self.kind, sr) } else { Fx::desde_clave(&self.clave, sr)? };
+        // Primero el estado interno del plugin y después los valores de las perillas (mandan).
+        restaurar_plugin(&f, &self.estado);
+        for (p, v) in f.params.iter().zip(&self.params) {
+            p.set(*v);
+        }
+        f.bypass.store(!self.activo, Relaxed);
+        Some(Arc::new(f))
+    }
+}
+
+/// Arma la pista `i` de una canción guardada (`ts`) que está en `dir`: regiones (decodifica cada
+/// archivo una sola vez, con `cargados`), mezcla, efectos, automatización e instrumento. Los
+/// instrumentos que se cargan aparte quedan en `librerias`; lo que no se pudo, en `avisos`.
+#[allow(clippy::too_many_arguments)]
+pub fn pista_de(i: usize, ts: &TrackState, dir: &Path, sr: u32, cargados: &mut HashMap<String, Arc<AudioBuf>>, archivos: &mut HashMap<usize, String>, avisos: &mut Vec<String>, librerias: &mut Vec<(Arc<Params>, String, Carga)>) -> Pista {
+    let frames = |secs: f64| (secs.max(0.0) * sr as f64) as u64;
+        let tipo = match ts.kind {
+            TrackKind::Midi => TipoPista::Instrumento,
+            TrackKind::Video => TipoPista::Video,
+            _ => TipoPista::Audio,
+        };
+        let mut clips = Vec::new();
+        // Regiones MIDI: notas en segundos desde el origen de la región.
+        for c in ts.clips.iter().filter(|c| {
+            c.file.is_empty() && (tipo == TipoPista::Instrumento || !c.notes.is_empty())
+        }) {
+            let notas: Vec<Note> = c
+                .notes
+                .iter()
+                .enumerate()
+                .map(|(k, &(ini, dur, tecla, vel))| {
+                    let (gain, attack) = c.notes_extra.get(k).copied().unwrap_or((100, 0));
+                    Note {
+                        gain,
+                        attack,
+                        ..Note::new(frames(ini), frames(dur).max(1), tecla, vel)
+                    }
+                })
+                .collect();
+            let fin = notas.iter().map(|n| n.start + n.len).max().unwrap_or(0);
+            let largo = if c.len.is_finite() && c.len > 0.0 && c.len < 1e9 {
+                frames(c.len)
+            } else {
+                fin.saturating_sub(frames(c.offset))
+            };
+            clips.push(Clip {
+                offset: frames(c.offset),
+                fade_in: frames(c.fade_in),
+                fade_out: frames(c.fade_out),
+                gain: 10f32.powf(c.gain_db / 20.0),
+                ..Clip::new(Source::Midi(Arc::new(notas)), frames(c.start), largo.max(1))
+            });
+        }
+        for c in ts.clips.iter().filter(|c| !c.file.is_empty()) {
+            let buf = match cargados.get(&c.file) {
+                Some(b) => b.clone(),
+                None => match engine::decode(&dir.join(&c.file), sr) {
+                    Ok(f) => {
+                        let b = AudioBuf::new(c.file.clone(), f);
+                        archivos.insert(Arc::as_ptr(&b) as usize, c.file.clone());
+                        cargados.insert(c.file.clone(), b.clone());
+                        b
+                    }
+                    Err(e) => {
+                        avisos.push(format!("{}: {e:#}", c.file));
+                        continue;
+                    }
+                },
+            };
+            let total = buf.frames.len() as u64;
+            let offset = frames(c.offset).min(total);
+            let largo = if c.len.is_finite() && c.len < 1e9 {
+                frames(c.len).min(total - offset)
+            } else {
+                total - offset
+            };
+            clips.push(Clip {
+                start: frames(c.start),
+                offset,
+                len: largo,
+                fade_in: frames(c.fade_in),
+                fade_out: frames(c.fade_out),
+                gain: 10f32.powf(c.gain_db / 20.0),
+                ..Clip::audio(buf, 0)
+            });
+        }
+        let color = if ts.color == [0, 0, 0] {
+            COLORES[i % COLORES.len()]
+        } else {
+            de_rgb(ts.color)
+        };
+        let mut pista = Pista::nueva(ts.name.clone(), color, tipo, clips);
+        pista.params.gain.set(ts.gain);
+        pista.params.pan.set(ts.pan);
+        pista.params.mute.store(ts.mute, Relaxed);
+        pista.params.solo.store(ts.solo, Relaxed);
+        pista.params.monitor.store(ts.monitor, Relaxed);
+        pista.params.in_gain.set(10f32.powf(ts.in_gain_db.clamp(-24.0, 24.0) / 20.0));
+        pista.params.invert.store(ts.fase_invertida, Relaxed);
+        pista.params.retardo.store((ts.retardo_ms / 1000.0 * sr as f32) as i64, Relaxed);
+        pista.params.transponer.store(ts.transponer.clamp(-48, 48), Relaxed);
+        pista.params.velocidad.set(ts.velocidad.clamp(-100.0, 100.0));
+        pista.auto_apagada = ts.auto_apagada;
+        pista.tono_auto = ts.tono_auto.iter().map(|&(t, st)| ((t * sr as f64) as u64, ((st + 12.0) / 24.0).clamp(0.0, 1.0))).collect();
+        // Entrada de la interfaz (mono o par estéreo) y teclado MIDI de la pista.
+        pista.entrada = crate::pista::EntradaAudio::de_proyecto(ts.input, ts.kind != TrackKind::AudioMono);
+        pista.teclado = (!ts.teclado.is_empty()).then(|| ts.teclado.clone());
+        pista.envios = ts.sends.clone();
+        pista.salida = ts.salida;
+        pista.bus = ts.bus;
+        // 76 era el alto por defecto de antes: esas pistas pasan al de ahora.
+        pista.alto = if ts.height > 0.0 && (ts.height - 76.0).abs() > 0.5 {
+            ts.height.clamp(crate::pista::ALTO_MIN, crate::pista::ALTO_MAX)
+        } else {
+            ALTO_PISTA
+        };
+        pista.fx = ts
+            .fx
+            .iter()
+            .filter_map(|f| {
+                let r = fx_de(f, sr);
+                if r.is_none() && es_plugin(&f.kind) {
+                    avisos.push(format!("{}: el plugin «{}» no está instalado en esta computadora (se quitó de la cadena)", ts.name, nombre_plugin(&f.kind)));
+                }
+                r
+            })
+            .collect();
+        pista.vol_auto = ts.vol_auto.iter().map(|&(t, v)| (frames(t), v)).collect();
+        pista.pan_auto = ts.pan_auto.iter().map(|&(t, v)| (frames(t), v)).collect();
+        // Instrumento de la pista (de esta interfaz o de las versiones anteriores de QUANTUM).
+        if tipo == TipoPista::Instrumento {
+            if let Some(s) = &pista.synth {
+                s.params.iter().zip(&ts.synth).for_each(|(a, v)| a.set(*v));
+            }
+            match instrumento(&ts.instrument) {
+                Instrumento::Sfz(sfz, libreria) => {
+                    pista.libreria = libreria;
+                    librerias.push((
+                        pista.params.clone(),
+                        ts.name.clone(),
+                        Carga::Sfz(sfz),
+                    ));
+                }
+                Instrumento::Instalar(e) => librerias.push((
+                    pista.params.clone(),
+                    ts.name.clone(),
+                    Carga::Clasico(e),
+                )),
+                Instrumento::Plugin(clave) => match Fx::desde_clave(&clave, sr) {
+                    Some(fx) => {
+                        restaurar_plugin(&fx, &ts.plugin_estado);
+                        for (p, v) in fx.params.iter().zip(&ts.plugin_params) {
+                            p.set(*v);
+                        }
+                        pista.plugin = Some(Arc::new(fx));
+                    }
+                    None => avisos.push(format!(
+                        "{}: el plugin «{}» no está instalado en esta computadora (suena el QUANTUM Synth)",
+                        ts.name,
+                        nombre_plugin(&clave)
+                    )),
+                },
+                Instrumento::Falta(texto) => {
+                    avisos.push(format!("{}: {texto} (suena el QUANTUM Synth)", ts.name))
+                }
+                Instrumento::Synth => {}
+            }
+        }
+    pista.original = Some(ts.clone());
+    pista
+}
+
+/// Una canción leída de disco, lista para el motor (sin interfaz).
+pub struct Abierta {
+    pub titulo: String,
+    pub pistas: Vec<Pista>,
+    pub master_fx: Vec<Arc<Fx>>,
+    pub bpm: f32,
+    pub metrica: (u32, u32),
+    pub avisos: Vec<String>,
+}
+
+/// Lee la canción de `dir` y arma sus pistas a la frecuencia `sr` (decodifica el audio: llamarla
+/// fuera del hilo de la interfaz si la canción es grande).
+pub fn abrir(dir: &Path, sr: u32) -> anyhow::Result<Abierta> {
+    let p = project::Project::load(dir)?;
+    let (mut cargados, mut archivos, mut avisos, mut librerias) = (HashMap::new(), HashMap::new(), Vec::new(), Vec::new());
+    let pistas = p.tracks.iter().enumerate().map(|(i, ts)| pista_de(i, ts, dir, sr, &mut cargados, &mut archivos, &mut avisos, &mut librerias)).collect();
+    let master_fx = p.master_fx.iter().filter_map(|f| fx_de(f, sr)).collect();
+    let titulo = if p.meta.title.trim().is_empty() { dir.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default() } else { p.meta.title.clone() };
+    let (n, d) = p.signature;
+    Ok(Abierta { titulo, pistas, master_fx, bpm: if p.bpm > 0.0 { p.bpm } else { 120.0 }, metrica: if n > 0 && d > 0 { (n, d) } else { (4, 4) }, avisos })
+}
