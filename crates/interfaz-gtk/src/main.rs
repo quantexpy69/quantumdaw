@@ -8,6 +8,7 @@ mod inicio;
 mod mixer;
 mod efectos_ui;
 mod inspector;
+mod exportar;
 
 use gtk::prelude::*;
 use gtk::{Align, Application, ApplicationWindow, Box as Caja, Button, CssProvider, Image, Label, Orientation, ToggleButton, gdk, gio, glib};
@@ -281,6 +282,8 @@ struct App {
     nivel_master: Cell<f32>,
     /// La toma en curso (colas del motor y picos para la vista).
     grabacion: RefCell<nucleo::grabacion::Grabacion>,
+    /// Ventanas propias de los plugins VST3 abiertas.
+    ventanas: RefCell<nucleo::plugins::Ventanas>,
 }
 
 impl App {
@@ -754,7 +757,9 @@ fn construir(app: &Application) {
         Ok((motor, flujos)) => (Some(Motor { motor, _flujos: Box::new(flujos) }), String::new()),
         Err(e) => (None, format!(" · sin audio: {e:#}")),
     };
-    let estado = Rc::new(App { motor, bpm: Cell::new(120.0), metrica: Cell::new((4, 4)), cargando: RefCell::new(None), dir: RefCell::new(None), cambios: Cell::new(false), metronomo: Cell::new(false), looping: Cell::new(false), atras: RefCell::new(vec![]), adelante: RefCell::new(vec![]), ultimo_paso: Cell::new(None), pistas: RefCell::new(vec![]), elegida: Cell::new(None), importando: RefCell::new(None), seguir: Cell::new(true), herramienta: Cell::new(0), iman: Cell::new(true), rejilla: Cell::new(4), region: Cell::new(None), portapapeles: RefCell::new(None), midi: RefCell::new(None), midi_nombres: RefCell::new(vec![]), cuenta: Cell::new(false), cuenta_compases: Cell::new(1), al_cambiar: RefCell::new(None), niveles: RefCell::new(vec![]), nivel_master: Cell::new(0.0), grabacion: RefCell::new(Default::default()) });
+    let estado = Rc::new(App { motor, bpm: Cell::new(120.0), metrica: Cell::new((4, 4)), cargando: RefCell::new(None), dir: RefCell::new(None), cambios: Cell::new(false), metronomo: Cell::new(false), looping: Cell::new(false), atras: RefCell::new(vec![]), adelante: RefCell::new(vec![]), ultimo_paso: Cell::new(None), pistas: RefCell::new(vec![]), elegida: Cell::new(None), importando: RefCell::new(None), seguir: Cell::new(true), herramienta: Cell::new(0), iman: Cell::new(true), rejilla: Cell::new(4), region: Cell::new(None), portapapeles: RefCell::new(None), midi: RefCell::new(None), midi_nombres: RefCell::new(vec![]), cuenta: Cell::new(false), cuenta_compases: Cell::new(1), al_cambiar: RefCell::new(None), niveles: RefCell::new(vec![]), nivel_master: Cell::new(0.0), grabacion: RefCell::new(Default::default()), ventanas: RefCell::new(Default::default()) });
+    // Plugins VST3, VST2 y LV2: se buscan en otro hilo; el catálogo de efectos los suma al terminar.
+    nucleo::plugins::buscar(nucleo::plugins::carpetas(&nucleo::proyecto::Ajustes::cargar()));
     estado.poner_tempo(120.0);
     estado.poner_metrica(4, 4);
     estado.conectar_midi();
@@ -1142,6 +1147,53 @@ fn construir(app: &Application) {
         let (e, avisar) = (estado.clone(), avisar.clone());
         accion("guardar", Box::new(move || avisar(&match e.guardar() { Ok(t) | Err(t) => t })));
     }
+    {
+        let (e, v) = (estado.clone(), ventana.clone());
+        accion("exportar", Box::new(move || exportar::abrir(&e, &v)));
+    }
+    {
+        // Ir al final de la canción (después de la última región).
+        let e = estado.clone();
+        accion("final", Box::new(move || {
+            if let Some(m) = &e.motor {
+                let fin = e.pistas.borrow().iter().flat_map(|p| &p.clips).map(|c| c.end()).max().unwrap_or(0);
+                m.motor.pos.store(fin, Relaxed);
+            }
+        }));
+    }
+    {
+        // Cerrar con cambios sin guardar: preguntar (guardar / no guardar / cancelar).
+        let e = estado.clone();
+        ventana.connect_close_request(move |v| {
+            if e.grabando() {
+                e.terminar_grabacion();
+            }
+            if !e.cambios.get() || e.dir.borrow().is_none() {
+                return glib::Propagation::Proceed;
+            }
+            let d = gtk::AlertDialog::builder()
+                .modal(true)
+                .message("¿Guardar los cambios antes de cerrar?")
+                .detail("Si no guardas, se pierden los cambios desde la última vez que guardaste.")
+                .buttons(["Cancelar", "No guardar", "Guardar"])
+                .cancel_button(0)
+                .default_button(2)
+                .build();
+            let (e, v2) = (e.clone(), v.clone());
+            d.choose(Some(v), gtk::gio::Cancellable::NONE, move |r| match r {
+                Ok(1) => {
+                    e.cambios.set(false);
+                    v2.close();
+                }
+                Ok(2) => match e.guardar() {
+                    Ok(_) => v2.close(),
+                    Err(t) => eprintln!("{t}"),
+                },
+                _ => {}
+            });
+            glib::Propagation::Stop
+        });
+    }
     for (nombre, adelante) in [("deshacer", false), ("rehacer", true)] {
         let (e, avisar, l) = (estado.clone(), avisar.clone(), lista.clone());
         accion(nombre, Box::new(move || {
@@ -1319,7 +1371,7 @@ fn construir(app: &Application) {
             });
         }));
     }
-    for n in ["exportar", "preferencias", "final"] {
+    for n in ["preferencias"] {
         accion(n, Box::new(|| {})).set_enabled(false);
     }
     {
@@ -1541,7 +1593,7 @@ fn construir(app: &Application) {
         app.set_accels_for_action(a, teclas);
     }
     app.set_accels_for_action("app.rehacer", &["<Control><Shift>z", "<Control>y"]);
-    for (a, t) in [("app.renombrar", "F2"), ("app.grabar", "<Control>r"), ("app.copiar", "<Control>c"), ("app.cortar", "<Control>x"), ("app.pegar", "<Control>v"), ("app.borrar", "Delete"), ("app.atras", "comma"), ("app.adelante", "period"), ("app.importar", "<Control><Shift>i"), ("app.nueva", "<Control>n"), ("app.guardar-como", "<Control><Shift>s"), ("app.nueva-audio", "<Control>t"), ("app.nueva-instrumento", "<Control><Shift>t"), ("app.duplicar", "<Control>d"), ("app.eliminar", "<Control>Delete")] {
+    for (a, t) in [("app.renombrar", "F2"), ("app.grabar", "<Control>r"), ("app.exportar", "<Control>e"), ("app.copiar", "<Control>c"), ("app.cortar", "<Control>x"), ("app.pegar", "<Control>v"), ("app.borrar", "Delete"), ("app.atras", "comma"), ("app.adelante", "period"), ("app.importar", "<Control><Shift>i"), ("app.nueva", "<Control>n"), ("app.guardar-como", "<Control><Shift>s"), ("app.nueva-audio", "<Control>t"), ("app.nueva-instrumento", "<Control><Shift>t"), ("app.duplicar", "<Control>d"), ("app.eliminar", "<Control>Delete")] {
         app.set_accels_for_action(a, &[t]);
     }
 
@@ -1655,6 +1707,13 @@ fn construir(app: &Application) {
             // Barra de transporte: vúmetro (cada cuadro), rendimiento, kHz y latencia, loop (cada
             // medio segundo) y tiempo de grabación en disco (cada 3 s).
             if let Some(m) = &e.motor {
+                // Plugins VST3: atenderlos desde este hilo (y sus ventanas abiertas).
+                {
+                    let pistas = e.pistas.borrow();
+                    let en_uso: Vec<Arc<engine::Fx>> = pistas.iter().flat_map(|p| p.fx.iter().cloned().chain(p.plugin.clone())).collect();
+                    drop(pistas);
+                    e.ventanas.borrow_mut().atender(en_uso.iter());
+                }
                 let (cambio_pistas, cambio_master) = e.medir();
                 medidores.set((cambio_pistas, cambio_master));
                 let p = e.nivel_master.get();

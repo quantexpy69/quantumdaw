@@ -266,7 +266,12 @@ pub fn llenar(e: &Rc<App>, k: Option<usize>, caja: &Caja) {
         caja.append(&flujo);
     }
 
-    // Efectos: abre el panel de la cadena.
+    // Instrumento (pistas de instrumento): sintetizador, un archivo SFZ o un plugin.
+    if tipo == TipoPista::Instrumento {
+        caja.append(&leyenda("INSTRUMENTO"));
+        instrumento(e, k, caja);
+    }
+        // Efectos: abre el panel de la cadena.
     caja.append(&leyenda("EFECTOS"));
     let fx = Button::with_label(&if n_fx == 0 { "Agregar efectos…".to_string() } else { format!("{n_fx} efecto(s) · editar…") });
     {
@@ -277,6 +282,130 @@ pub fn llenar(e: &Rc<App>, k: Option<usize>, caja: &Caja) {
         });
     }
     caja.append(&fx);
+}
+
+/// El instrumento actual y para cambiarlo: sintetizador, SFZ (archivo) o plugin de instrumento.
+fn instrumento(e: &Rc<App>, k: usize, caja: &Caja) {
+    let (actual, plugin) = {
+        let pistas = e.pistas.borrow();
+        let p = &pistas[k];
+        let t = match (&p.plugin, &p.sampler) {
+            (Some(f), _) => format!("{} · {}", f.nombre(), nucleo::plugins::formato(f)),
+            (None, Some(_)) => p.libreria.clone().map_or("Instrumento sampleado (SFZ)".into(), |l| format!("Librería {l}")),
+            _ => "Sintetizador QUANTUM".into(),
+        };
+        (t, p.plugin.clone())
+    };
+    let l = Label::new(Some(&actual));
+    l.add_css_class("nombre");
+    l.set_halign(Align::Start);
+    l.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    caja.append(&l);
+    let botones = Caja::new(Orientation::Horizontal, 4);
+    if let Some(f) = plugin.filter(|f| nucleo::plugins::tiene_ventana(f)) {
+        let v = Button::with_label("Ventana");
+        v.add_css_class("chico");
+        let e = e.clone();
+        v.connect_clicked(move |_| {
+            let _ = e.ventanas.borrow_mut().abrir(&f);
+        });
+        botones.append(&v);
+    }
+    let synth = Button::with_label("Sintetizador");
+    synth.add_css_class("chico");
+    {
+        let (e, c) = (e.clone(), caja.clone());
+        synth.connect_clicked(move |_| {
+            e.paso(false);
+            poner(&e, k, None, None, String::new());
+            refrescar(&e, k, &c);
+        });
+    }
+    let sfz = Button::with_label("Archivo SFZ…");
+    sfz.add_css_class("chico");
+    {
+        let (e, c) = (e.clone(), caja.clone());
+        sfz.connect_clicked(move |b| {
+            let filtro = gtk::FileFilter::new();
+            filtro.set_name(Some("Instrumentos SFZ"));
+            filtro.add_suffix("sfz");
+            let filtros = gtk::gio::ListStore::new::<gtk::FileFilter>();
+            filtros.append(&filtro);
+            let d = gtk::FileDialog::builder().title("Elegir un instrumento SFZ").filters(&filtros).build();
+            let ventana = b.root().and_downcast::<gtk::Window>();
+            let (e, c) = (e.clone(), c.clone());
+            d.open(ventana.as_ref(), gtk::gio::Cancellable::NONE, move |r| {
+                let Some(ruta) = r.ok().and_then(|f| f.path()) else { return };
+                let sr = e.motor.as_ref().map_or(48_000, |m| m.motor.sample_rate);
+                match engine::Sampler::load(&ruta, sr) {
+                    Ok(s) => {
+                        e.paso(false);
+                        poner(&e, k, None, Some(std::sync::Arc::new(s)), format!("sfz:{}", ruta.display()));
+                        refrescar(&e, k, &c);
+                    }
+                    Err(err) => eprintln!("no se pudo cargar {}: {err}", ruta.display()),
+                }
+            });
+        });
+    }
+    botones.append(&synth);
+    botones.append(&sfz);
+    caja.append(&botones);
+    // Plugins de instrumento (cuando terminó la búsqueda).
+    let plugins: Vec<nucleo::efectos::Efecto> = nucleo::efectos::Efecto::todos().into_iter().filter(|ef| ef.es_instrumento()).collect();
+    if plugins.is_empty() {
+        let l = Label::new(Some(if nucleo::plugins::encontrados().is_some() { "No hay plugins de instrumento instalados." } else { "Buscando plugins de instrumento…" }));
+        l.add_css_class("info");
+        l.set_halign(Align::Start);
+        caja.append(&l);
+        return;
+    }
+    let nombres: Vec<String> = std::iter::once("Plugin de instrumento…".to_string()).chain(plugins.iter().map(|p| p.detalle_corto())).collect();
+    let refs: Vec<&str> = nombres.iter().map(String::as_str).collect();
+    let lista = gtk::DropDown::from_strings(&refs);
+    lista.set_enable_search(true);
+    let (e, c) = (e.clone(), caja.clone());
+    lista.connect_selected_notify(move |d| {
+        let i = d.selected() as usize;
+        let Some(ef) = i.checked_sub(1).and_then(|i| plugins.get(i)) else { return };
+        let sr = e.motor.as_ref().map_or(48_000, |m| m.motor.sample_rate);
+        match ef.crear(sr) {
+            Ok(f) => {
+                e.paso(false);
+                let clave = f.clave();
+                poner(&e, k, Some(std::sync::Arc::new(f)), None, clave);
+                refrescar(&e, k, &c);
+            }
+            Err(t) => eprintln!("{t}"),
+        }
+    });
+    caja.append(&lista);
+}
+
+/// Cambia el instrumento de la pista `k` (lo anota también en cómo se guarda).
+fn poner(e: &Rc<App>, k: usize, plugin: Option<std::sync::Arc<engine::Fx>>, sampler: Option<std::sync::Arc<engine::Sampler>>, texto: String) {
+    if let Some(p) = e.pistas.borrow_mut().get_mut(k) {
+        p.plugin = plugin;
+        p.sampler = sampler;
+        p.libreria = None;
+        let o = p.original.get_or_insert_with(|| {
+            let mut t = project::TrackState::default();
+            t.kind = project::TrackKind::Midi;
+            t
+        });
+        o.instrument = texto;
+        o.plugin_estado.clear();
+        o.plugin_params.clear();
+    }
+    e.reconstruir();
+    avisar_cambio(e);
+}
+
+/// Vuelve a llenar el inspector donde está `c` (panel lateral o flotante).
+fn refrescar(e: &Rc<App>, k: usize, c: &Caja) {
+    let c = c.clone();
+    let e = e.clone();
+    gtk::glib::idle_add_local_once(move || llenar(&e, Some(k), &c));
 }
 
 fn db_txt(g: f32) -> String {

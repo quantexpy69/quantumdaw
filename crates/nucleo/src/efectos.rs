@@ -121,6 +121,31 @@ impl Efecto {
         }
     }
     /// Abre el efecto o el plugin.
+    /// ¿Es un instrumento de plugin (va en una pista de instrumento, no en la cadena)?
+    pub fn es_instrumento(&self) -> bool {
+        match self {
+            Self::Vst3(i) => i.instrumento,
+            Self::Vst2(i) => i.instrumento,
+            Self::Lv2(i) => i.instrumento,
+            _ => false,
+        }
+    }
+
+    /// Nombre con el formato («Surge XT · VST3»), para listas.
+    pub fn detalle_corto(&self) -> String {
+        match self {
+            Self::Vst3(_) => format!("{} · VST3", self.nombre()),
+            Self::Vst2(_) => format!("{} · VST2", self.nombre()),
+            Self::Lv2(_) => format!("{} · LV2", self.nombre()),
+            _ => self.nombre(),
+        }
+    }
+
+    /// Todo el catálogo: con los plugins solo si su búsqueda ya terminó (no la frena).
+    pub fn todos() -> Vec<Efecto> {
+        catalogo(crate::plugins::encontrados().is_some())
+    }
+
     pub fn crear(&self, sr: u32) -> Result<Fx, String> {
         match self {
             Self::Interno(k) => Ok(Fx::new(*k, sr)),

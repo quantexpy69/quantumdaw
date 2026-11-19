@@ -12,6 +12,7 @@ pub mod intercambio;
 pub mod librerias;
 pub mod midi_archivo;
 pub mod pista;
+pub mod plugins;
 pub mod presets;
 pub mod proyecto;
 pub mod separar;

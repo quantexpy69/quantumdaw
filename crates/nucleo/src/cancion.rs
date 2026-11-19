@@ -407,7 +407,18 @@ pub struct Abierta {
 pub fn abrir(dir: &Path, sr: u32) -> anyhow::Result<Abierta> {
     let p = project::Project::load(dir)?;
     let (mut cargados, mut archivos, mut avisos, mut librerias) = (HashMap::new(), HashMap::new(), Vec::new(), Vec::new());
-    let pistas = p.tracks.iter().enumerate().map(|(i, ts)| pista_de(i, ts, dir, sr, &mut cargados, &mut archivos, &mut avisos, &mut librerias)).collect();
+    let mut pistas: Vec<Pista> = p.tracks.iter().enumerate().map(|(i, ts)| pista_de(i, ts, dir, sr, &mut cargados, &mut archivos, &mut avisos, &mut librerias)).collect();
+    // Instrumentos sampleados (SFZ): se cargan aquí mismo (abrir ya corre en otro hilo).
+    for (params, nombre, carga) in librerias {
+        let Some(pista) = pistas.iter_mut().find(|t| Arc::ptr_eq(&t.params, &params)) else { continue };
+        match carga {
+            Carga::Sfz(ruta) => match engine::Sampler::load(&ruta, sr) {
+                Ok(s) => pista.sampler = Some(Arc::new(s)),
+                Err(e) => avisos.push(format!("«{nombre}»: no se pudo cargar el instrumento ({e})")),
+            },
+            Carga::Clasico(_) => avisos.push(format!("«{nombre}»: su instrumento clásico no está instalado (suena el sintetizador)")),
+        }
+    }
     let master_fx = p.master_fx.iter().filter_map(|f| fx_de(f, sr)).collect();
     let titulo = if p.meta.title.trim().is_empty() { dir.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default() } else { p.meta.title.clone() };
     let (n, d) = p.signature;
@@ -492,8 +503,37 @@ pub fn guardar(dir: &Path, a: &Ajustes, pistas: &[Pista], sr: u32) -> anyhow::Re
             ts.mute = t.params.mute.load(Relaxed);
             ts.solo = t.params.solo.load(Relaxed);
             ts.sends = t.envios.clone();
+            ts.no_master = t.salida.is_some();
             ts.salida = t.salida;
             ts.bus = t.bus;
+            ts.monitor = t.params.monitor.load(Relaxed);
+            ts.in_gain_db = 20.0 * t.params.in_gain.get().max(1e-6).log10();
+            ts.fase_invertida = t.params.invert.load(Relaxed);
+            ts.retardo_ms = t.params.retardo.load(Relaxed) as f32 / sr as f32 * 1000.0;
+            ts.transponer = t.params.transponer.load(Relaxed);
+            ts.velocidad = t.params.velocidad.get();
+            ts.teclado = t.teclado.clone().unwrap_or_default();
+            if t.tipo == TipoPista::Audio {
+                ts.input = t.entrada.a_proyecto().0;
+                if let crate::pista::EntradaAudio::Mono(_) = t.entrada {
+                    ts.kind = TrackKind::AudioMono;
+                } else {
+                    ts.kind = TrackKind::AudioStereo;
+                }
+            }
+            // La cadena de efectos y el instrumento (librería, plugin con su estado, o sintetizador).
+            ts.fx = t.fx.iter().map(|f| estado_fx(f)).collect();
+            if let Some(id) = &t.libreria {
+                ts.instrument = format!("libreria:{id}");
+            }
+            if let Some(pl) = &t.plugin {
+                ts.instrument = pl.clave();
+                ts.plugin_params = pl.params.iter().map(|p| p.get()).collect();
+                ts.plugin_estado = estado_plugin(pl);
+            }
+            if let Some(sy) = &t.synth {
+                ts.synth = sy.params.iter().map(|p| p.get()).collect();
+            }
             ts
         })
         .collect();

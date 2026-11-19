@@ -88,6 +88,24 @@ fn llenar(e: &Rc<App>, k: usize, contenido: &Caja) {
         }
         cab.append(&on);
         cab.append(&n);
+        // Plugins con ventana propia (VST3): abrirla, se puede llevar a otra pantalla.
+        if nucleo::plugins::tiene_ventana(f) {
+            let v = Button::with_label("Ventana");
+            v.add_css_class("chico");
+            let (f, e) = (f.clone(), e.clone());
+            v.connect_clicked(move |_| {
+                if let Err(t) = e.ventanas.borrow_mut().abrir(&f) {
+                    eprintln!("{t}");
+                }
+            });
+            cab.append(&v);
+        }
+        let formato = nucleo::plugins::formato(f);
+        if !formato.is_empty() {
+            let l = Label::new(Some(formato));
+            l.add_css_class("leyenda");
+            cab.append(&l);
+        }
         cab.append(&quitar);
         tarjeta.append(&cab);
         // Parámetros: un deslizador por cada uno, con su valor escrito al lado.
@@ -140,10 +158,20 @@ fn llenar(e: &Rc<App>, k: usize, contenido: &Caja) {
     let agregar = gtk::Expander::new(Some("Agregar efecto"));
     agregar.add_css_class("agregar-fx");
     let lista = Caja::new(Orientation::Vertical, 1);
+    let buscar = gtk::SearchEntry::new();
+    buscar.set_placeholder_text(Some("Buscar efecto o plugin…"));
+    lista.append(&buscar);
+    if nucleo::plugins::encontrados().is_none() {
+        let l = Label::new(Some(&format!("{} (los plugins aparecen al terminar)", nucleo::plugins::paso())));
+        l.add_css_class("info");
+        l.set_halign(Align::Start);
+        lista.append(&l);
+    }
+    let mut botones: Vec<(String, Button)> = vec![];
     let mut categoria_previa = String::new();
     let sr = e.motor.as_ref().map_or(48_000, |m| m.motor.sample_rate);
-    for ef in nucleo::efectos::catalogo(false) {
-        if matches!(ef, nucleo::efectos::Efecto::Herramienta(_)) {
+    for ef in nucleo::efectos::Efecto::todos() {
+        if matches!(ef, nucleo::efectos::Efecto::Herramienta(_)) || ef.es_instrumento() {
             continue;
         }
         let cat = ef.detalle();
@@ -155,6 +183,7 @@ fn llenar(e: &Rc<App>, k: usize, contenido: &Caja) {
             lista.append(&c);
             categoria_previa = cat;
         }
+        let nombre_busqueda = ef.detalle_corto().to_lowercase();
         let b = Button::with_label(&ef.nombre());
         b.add_css_class("fila-cancion");
         b.set_tooltip_text(Some(&ef.descripcion()));
@@ -170,7 +199,15 @@ fn llenar(e: &Rc<App>, k: usize, contenido: &Caja) {
             llenar(&e, k, &c);
         });
         lista.append(&b);
+        botones.push((nombre_busqueda, b));
     }
+    // Buscar: deja solo los que coinciden (las categorías quedan como guía).
+    buscar.connect_search_changed(move |s| {
+        let t = s.text().to_lowercase();
+        for (n, b) in &botones {
+            b.set_visible(t.is_empty() || n.contains(t.as_str()));
+        }
+    });
     agregar.set_child(Some(&lista));
     agregar.set_expanded(fx.is_empty());
     contenido.append(&agregar);

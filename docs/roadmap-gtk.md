@@ -431,3 +431,13 @@ Se marca ✅ cuando la versión GTK lo hace igual o mejor.
 - **Buses:** Pista → Nueva pista de bus, o «+ Bus nuevo» desde los envíos.
 - **Inspector (I):** nombre, entrada y ganancia de entrada, polaridad, retardo, transponer y velocidad (instrumentos), salida (Master o bus), envíos con nivel y quitar, y la cadena de efectos.
 - **Mixer:** fila de ruteo en cada tira (salida y envíos); el clic abre el inspector de esa pista.
+
+### Avance: plugins, instrumentos, exportar y cerrar
+- **Plugins VST3, VST2 y LV2** (`nucleo::plugins`): se buscan al arrancar en otro hilo; el panel de efectos los suma al terminar, con buscador, formato y botón «Ventana» para los que tienen ventana propia (se atienden desde el reloj de la interfaz).
+- **Instrumentos** (inspector de pistas de instrumento): sintetizador QUANTUM, archivo SFZ o plugin de instrumento, con su ventana.
+- **Guardar completo:** ahora también se guardan efectos (con el estado de los plugins), instrumento, entrada, monitoreo, ganancia de entrada, polaridad, retardo, transponer, velocidad y teclado.
+- **Abrir:** los instrumentos sampleados (SFZ y librerías) se cargan al abrir la canción.
+- **Exportar (Ctrl+E):** mezcla o stems, toda la canción o el loop, WAV/FLAC/MP3/OGG, cola, avance y cancelar; avisa si satura.
+- **Ir al final (Fin)** y **cerrar preguntando si guardar**.
+
+**Falta:** autoguardado, presets y copiar/pegar cadenas, editores propios (EQ, compresor, Opto…), piano roll, Master, Sync, separador, preferencias.
