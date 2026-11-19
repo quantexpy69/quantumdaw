@@ -11,6 +11,7 @@ mod cancion;
 mod captura;
 mod clasicos;
 mod controles;
+mod masterizacion;
 mod demo;
 mod dialogo;
 mod efectos;
@@ -489,6 +490,16 @@ struct Estado {
     /// Controles MIDI asignados (número de control, destino: «vol:3», «pan:-1», «fx:2:0:1»), el
     /// destino que se está aprendiendo, lo que se escribe de automatización y el último punto del lápiz.
     controles_midi: Vec<(u8, String)>,
+    /// Masterización: canciones, cadena de master (elegido = -2), la canción elegida, el objetivo de
+    /// entrega, el historial de sonoridad y el canal de los hilos (ver `masterizacion.rs`).
+    master: Vec<masterizacion::Cancion>,
+    master_cadena: Vec<Arc<Fx>>,
+    master_elegida: usize,
+    master_objetivo: usize,
+    master_historia: Vec<f32>,
+    master_cuenta: u32,
+    master_tx: mpsc::Sender<masterizacion::Aviso>,
+    master_rx: mpsc::Receiver<masterizacion::Aviso>,
     aprendiendo: Option<String>,
     escritura: std::collections::HashMap<String, controles::Escritura>,
     lapiz: Option<u64>,
@@ -1155,11 +1166,13 @@ impl Estado {
             self.pistas.iter().map(|p| nodo(p, ich, self.puerto_de(&p.teclado))).collect(),
         ));
         self.motor.master_fx.store(Arc::new(self.master_fx.clone()));
+        self.master_cadena_al_motor();
     }
 
     /// Efectos de la pista elegida (o del master).
     fn fx_elegidos(&self) -> &[Arc<Fx>] {
         match self.elegido {
+            -2 => &self.master_cadena,
             i if i < 0 => &self.master_fx,
             i => self.pistas.get(i as usize).map_or(&[][..], |p| &p.fx),
         }
@@ -1167,6 +1180,7 @@ impl Estado {
 
     fn fx_elegidos_mut(&mut self) -> Option<&mut Vec<Arc<Fx>>> {
         match self.elegido {
+            -2 => Some(&mut self.master_cadena),
             i if i < 0 => Some(&mut self.master_fx),
             i => self.pistas.get_mut(i as usize).map(|p| &mut p.fx),
         }
@@ -1937,6 +1951,7 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
         .filter(|r| !r.is_empty());
     let ventana_captura = captura.as_ref().map(|_| captura::instalar());
     let ventana = Ventana::new()?;
+    let master_canal = masterizacion::canal();
     let estado = Rc::new(RefCell::new(Estado {
         motor: motor.clone(),
         pistas: vec![],
@@ -2011,6 +2026,14 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
         tono_en_curso: vec![],
         sep_cancelar: None,
         controles_midi: Vec::new(),
+        master: Vec::new(),
+        master_cadena: Vec::new(),
+        master_elegida: 0,
+        master_objetivo: 0,
+        master_historia: Vec::new(),
+        master_cuenta: 0,
+        master_tx: master_canal.0,
+        master_rx: master_canal.1,
         aprendiendo: None,
         escritura: std::collections::HashMap::new(),
         lapiz: None,
@@ -2278,6 +2301,13 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
         ventana.on_elegir_pista(move |i| {
             let mut e = estado.borrow_mut();
             e.elegido = i;
+            // -2: la cadena de la masterización (vista Master).
+            if i == -2 {
+                e.master_preparar();
+                if let Some(w) = debil.upgrade() {
+                    e.vista_master(&w);
+                }
+            }
             e.refrescar_dispositivos();
             if let Some(w) = debil.upgrade() {
                 w.set_detalle(e.detalle().into());
@@ -5202,6 +5232,14 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
             e.globales_version += 1;
         });
     }
+    // ── Masterización ──
+    {
+        let (estado, debil) = (estado.clone(), ventana.as_weak());
+        ventana.on_master_accion(move |id, k, v| {
+            let Some(w) = debil.upgrade() else { return };
+            estado.borrow_mut().master_accion(&w, &id, k, v);
+        });
+    }
     // ── Lápiz de automatización y mover pistas ──
     {
         let estado = estado.clone();
@@ -5883,6 +5921,11 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
                     w.set_previa_progreso(progreso);
                 }
             }
+            // Masterización: lo que llega de sus hilos y, con la vista abierta, medidores y cursor.
+            e.revisar_master(&w);
+            if w.get_vista() == 2 {
+                e.master_vivo(&w);
+            }
             // Perillas MIDI: aprender o mover lo asignado; y la automatización que se escribe.
             if let Some(t) = e.controles_llegados(&w) {
                 w.set_estado(t.into());
@@ -6511,6 +6554,76 @@ fn arrancar(motor: Arc<Engine>, _audio: engine::HiloAudio) -> Result<Option<Box<
                 e.vista_metronomo(&ventana);
                 e.reconstruir_grafo();
                 e.refrescar_canales();
+            }
+            Ok("master") => {
+                // Dos canciones sintéticas en la vista Master, con medidores de ejemplo.
+                let mut e = estado.borrow_mut();
+                let sr = e.motor.sample_rate as usize;
+                for (k, (nombre, segs, amp)) in [("Amanecer", 34, 0.35f32), ("Ciudad de noche", 41, 0.6), ("Final", 26, 0.25)].into_iter().enumerate() {
+                    let audio: Vec<[f32; 2]> = (0..sr * segs)
+                        .map(|i| {
+                            let t = i as f32 / sr as f32;
+                            let env = amp * (0.55 + 0.45 * (t * (0.7 + k as f32 * 0.3)).sin().abs()) * (t * 3.0).min(1.0);
+                            let v = env * ((t * 220.0 * std::f32::consts::TAU).sin() * 0.6 + (t * 331.0 * std::f32::consts::TAU).sin() * 0.4);
+                            [v, v * 0.95]
+                        })
+                        .collect();
+                    e.master_agregar(nombre.into(), audio);
+                }
+                e.master_elegida = 1;
+                e.master_preparar();
+                e.elegido = -2;
+                e.master_historia = (0..900).map(|k| -15.5 + 2.5 * (k as f32 * 0.02).sin() + (k as f32 * 0.31).sin()).collect();
+                ventana.set_vista(2);
+                ventana.set_elegido(-2);
+                e.refrescar_dispositivos();
+                e.vista_master(&ventana);
+                e.motor.master_pos.store((sr * 50) as u64, Relaxed);
+                for _ in 0..15 {
+                    e.master_vivo(&ventana);
+                }
+                e.motor.master_medidor.momentaneo.set(-12.8);
+                e.motor.master_medidor.corto.set(-13.9);
+                e.motor.master_medidor.true_peak.set(-1.2);
+                ventana.set_master_integrado(-14.4);
+                ventana.set_master_momentaneo(-12.8);
+                ventana.set_master_corto(-13.9);
+                ventana.set_master_tp(-1.2);
+                ventana.set_master_lra(6.3);
+                ventana.set_master_correlacion(0.82);
+            }
+            Ok("dinamica") => {
+                // QUANTUM EQ y el compresor óptico en la pista elegida, con el panel alto.
+                let mut e = estado.borrow_mut();
+                let sr = e.motor.sample_rate;
+                if let Some(p) = e.pistas.first_mut() {
+                    let eq = Fx::new(FxKind::EqPro, sr);
+                    // Corte de graves, una campana fija y una dinámica en 6 kHz (bajando ahora 5 de 8 dB).
+                    for (k, v) in [(0, 1.0), (2, 80.0), (12, 1.0), (14, 300.0), (15, -3.0), (30, 1.0), (32, 6000.0), (33, -8.0), (34, 2.0), (62 + 10, 1.0), (62 + 11, -30.0)] {
+                        eq.params[k].set(v);
+                    }
+                    eq.reduccion[5].set(-5.0);
+                    p.fx.push(Arc::new(eq));
+                    let opto = Fx::new(FxKind::Opto, sr);
+                    opto.readout[0].set(6.5);
+                    opto.vivo.nivel[0].set(0.4);
+                    p.fx.push(Arc::new(opto));
+                    if std::env::var_os("QUANTUM_CAPTURA_CONGELAR").is_some() {
+                        for f in &p.fx {
+                            f.bypass.store(true, Relaxed);
+                        }
+                    }
+                    if std::env::var_os("QUANTUM_CAPTURA_COMPRESOR").is_some() {
+                        let c = Fx::new(FxKind::Compressor, sr);
+                        c.readout[0].set(4.0);
+                        c.vivo.nivel[0].set(0.3);
+                        p.fx.remove(0);
+                        p.fx.push(Arc::new(c));
+                    }
+                }
+                ventana.set_alto_mixer(430.0);
+                e.reconstruir_grafo();
+                e.refrescar_dispositivos();
             }
             Ok("efectos") => {
                 let mut e = estado.borrow_mut();

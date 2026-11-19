@@ -2,7 +2,8 @@
 // panel inferior (dispositivos o mixer), biblioteca y barra de estado.
 import { AboutSlint } from "std-widgets.slint";
 import { Tema, Escala, Vidrio, Iconos, Arrastre } from "tema.slint";
-import { BusVista, RegionInspector, ZonaEspectro, AcordeVista, TempoVista, NotaAfinacion, Canal, Medicion, PistaArreglo, Region, Entrada, Parametro, Dispositivo, TipoEfecto, Libreria, Ficha, DispositivoAudio, NotaRoll, Simbolo, Linea, SeccionVista, AcordeSugerido } from "tipos.slint";
+import { BusVista, RegionInspector, ZonaEspectro, AcordeVista, TempoVista, NotaAfinacion, Canal, Medicion, PistaArreglo, Region, Entrada, Parametro, Dispositivo, TipoEfecto, Libreria, Ficha, DispositivoAudio, NotaRoll, Simbolo, Linea, SeccionVista, AcordeSugerido, CancionMaster } from "tipos.slint";
+import { VistaMaster } from "master.slint";
 import { BotonIcono, Pestana } from "controles.slint";
 import { VistaMixer } from "mixer.slint";
 import { VistaArreglo } from "arreglo.slint";
@@ -219,6 +220,31 @@ export component Ventana inherits Window {
     in property <string> version;
     // Vista: 0 arreglo (con el panel inferior), 1 mixer a pantalla completa.
     in-out property <int> vista: 0;
+    // Al salir de la vista Master, la cadena elegida vuelve a ser la de una pista.
+    changed vista => {
+        if vista != 2 && elegido == -2 {
+            elegido = 0;
+            elegir-pista(0);
+        }
+    }
+    // ── Masterización (vista 2) ──
+    in property <[CancionMaster]> master-canciones;
+    in property <float> master-cursor;
+    in property <string> master-tiempo: "0:00";
+    in property <string> master-total: "0:00";
+    in property <bool> master-sonando;
+    in property <float> master-momentaneo: -120;
+    in property <float> master-corto: -120;
+    in property <float> master-integrado: -120;
+    in property <float> master-tp: -120;
+    in property <float> master-lra;
+    in property <float> master-correlacion: 1;
+    in property <string> master-historia;
+    in property <int> master-objetivo;
+    in property <float> master-objetivo-lufs: -14;
+    in property <float> master-objetivo-tp: -1;
+    in property <string> master-ocupado;
+    callback master-accion(string, int, float);
     in-out property <bool> ver-biblioteca: true;
     in-out property <bool> ver-inspector: false;
     in-out property <bool> ver-marca: true;
@@ -1712,6 +1738,7 @@ export component Ventana inherits Window {
                 Capsula {
                     Pestana { y: 4px; texto: "Arreglo"; activa: vista == 0; clic => { vista = 0; teclas.focus(); } }
                     Pestana { y: 4px; texto: "Mixer"; activa: vista == 1; clic => { vista = 1; teclas.focus(); } }
+                    Pestana { y: 4px; texto: "Master"; activa: vista == 2; clic => { vista = 2; elegido = -2; elegir-pista(-2); teclas.focus(); } }
                 }
                 // Transporte.
                 Capsula {
@@ -2170,6 +2197,47 @@ export component Ventana inherits Window {
                                 ver-efectos(i) => { ver-efectos(i); }
                                 accion-pista(i, id) => { elegido = i; accion-pista(i, id); }
                             }
+                        }
+                    }
+                    if vista == 2: Vidrio {
+                        vertical-stretch: 1;
+                        VistaMaster {
+                            canciones: master-canciones;
+                            cursor: master-cursor;
+                            tiempo: master-tiempo;
+                            total: master-total;
+                            sonando: master-sonando;
+                            momentaneo: master-momentaneo;
+                            corto: master-corto;
+                            integrado: master-integrado;
+                            tp: master-tp;
+                            lra: master-lra;
+                            correlacion: master-correlacion;
+                            historia: master-historia;
+                            objetivo: master-objetivo;
+                            objetivo-lufs: master-objetivo-lufs;
+                            objetivo-tp: master-objetivo-tp;
+                            ocupado: master-ocupado;
+                            accion(id, k, v) => { master-accion(id, k, v); teclas.focus(); }
+                        }
+                    }
+                    // La cadena de master, con las mismas tarjetas que las pistas.
+                    if vista == 2: Vidrio {
+                        height: 340px;
+                        CadenaDispositivos {
+                            dispositivos: dispositivos;
+                            pista: "Cadena de master";
+                            color-pista: Tema.acento;
+                            parametro(d, k, v) => { parametro(d, k, v); }
+                            reiniciar(d, k) => { reiniciar-parametro(d, k); }
+                            restablecer(d) => { restablecer-dispositivo(d); }
+                            alternar(d) => { alternar-dispositivo(d); }
+                            quitar(d) => { quitar-dispositivo(d); }
+                            pedir-selector => { buscar-efecto(""); selector.show(); }
+                            accion(id, d) => { accion-dispositivo(id, d); teclas.focus(); }
+                            eq(d, b, c, a, v) => { eq-banda(d, b, c, a, v); }
+                            hay-cadena-copiada: hay-cadena-copiada;
+                            hay-instrumento-plugin: hay-instrumento-plugin;
                         }
                     }
                     if vista == 1: Vidrio {

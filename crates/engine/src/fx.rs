@@ -16,6 +16,8 @@ pub enum FxKind {
     /// EQ paramétrico de 8 bandas «analog-matched» con analizador (ver `eq_pro.rs`).
     EqPro,
     Compressor,
+    /// QUANTUM Opto: compresor-nivelador óptico (ver `opto.rs`).
+    Opto,
     Delay,
     Reverb,
     Drive,
@@ -68,10 +70,11 @@ const FFT_HOP: usize = 256;
 pub const BANDAS: usize = 96;
 
 impl FxKind {
-    pub const ALL: [Self; 32] = [
+    pub const ALL: [Self; 33] = [
         Self::EqPro,
         Self::Eq,
         Self::Curves,
+        Self::Opto,
         Self::Compressor,
         Self::Limiter,
         Self::Gate,
@@ -126,6 +129,7 @@ impl FxKind {
             Self::Eq => "EQ 3 bandas",
             Self::EqPro => "QUANTUM EQ",
             Self::Compressor => "Compresor",
+            Self::Opto => "QUANTUM Opto",
             Self::Delay => "Delay",
             Self::Reverb => "Reverb",
             Self::Drive => "Saturación",
@@ -168,6 +172,7 @@ impl FxKind {
         match self {
             Self::EqPro => &crate::eq_pro::PARAMS,
             Self::VozLimpia => &crate::voz_limpia::PARAMS,
+            Self::Opto => &crate::opto::PARAMS,
             Self::Eq => &[
                 ("Graves dB", -15.0, 15.0, 0.0),
                 ("Medios dB", -15.0, 15.0, 0.0),
@@ -377,6 +382,7 @@ struct State {
     potencia: f32,
     fdn: Option<Box<crate::reverb_fdn::Fdn>>,
     eqpro: Option<Box<crate::eq_pro::EqPro>>,
+    opto: Option<Box<crate::opto::Opto>>,
     voz_limpia: Option<Box<crate::voz_limpia::VozLimpia>>,
 }
 
@@ -479,6 +485,7 @@ impl Fx {
             FxKind::Tune => (st.line, st.ana, st.yin) = (vec![[0.0; 2]; 8192], vec![0.0; YIN_W], vec![0.0; YIN_W]),
             FxKind::Curves => st.espectral = Some(Box::new(Espectral::new(sample_rate as f32))),
             FxKind::EqPro => st.eqpro = Some(Box::new(crate::eq_pro::EqPro::new(sample_rate as f32))),
+            FxKind::Opto => st.opto = Some(Box::new(crate::opto::Opto::new())),
             // Limitador: retardo de anticipación y ganancia necesaria de cada muestra (10 ms como máximo).
             FxKind::Limiter => {
                 let n = sample_rate as usize / 100 + 2;
@@ -624,7 +631,7 @@ impl Fx {
     /// Reducción de ganancia que muestra el visor (dB, positiva), según el efecto.
     fn reduccion_actual(&self) -> f32 {
         match self.kind {
-            FxKind::Compressor | FxKind::Limiter | FxKind::Gate | FxKind::DeEsser | FxKind::VozAlFrente => self.readout[0].get(),
+            FxKind::Compressor | FxKind::Opto | FxKind::Limiter | FxKind::Gate | FxKind::DeEsser | FxKind::VozAlFrente => self.readout[0].get(),
             FxKind::AntiPop => self.readout[0].get().max(self.readout[1].get()),
             _ => 0.0,
         }
@@ -654,10 +661,15 @@ impl Fx {
         }
         if let Some(eq) = st.eqpro.as_mut() {
             let p: [f32; crate::eq_pro::N_PARAMS] = std::array::from_fn(|i| self.params.get(i).map_or(crate::eq_pro::PARAMS[i].3, |a| a.get()));
-            eq.procesar(buf, &p, sr, &self.espectro, &self.promedio);
+            eq.procesar(buf, &p, sr, &self.espectro, &self.promedio, &self.reduccion);
             return;
         }
         let p: [f32; 32] = std::array::from_fn(|i| self.params.get(i).map_or(0.0, |a| a.get()));
+        if let Some(o) = st.opto.as_mut() {
+            let gr = o.procesar(buf, &p, sr);
+            self.readout[0].set(gr);
+            return;
+        }
         if let Some(pro) = st.pro.as_mut() {
             pro.process(buf, sr, bpm, &p, &self.medidores, offline);
             if !crate::pro::licenciado(self.kind) {

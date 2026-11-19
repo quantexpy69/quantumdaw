@@ -27,7 +27,15 @@ pub const P_AUTO: usize = P_SALIDA + 4;
 pub const P_SOLO: usize = P_SALIDA + 5;
 /// Canal de cada banda (8 parámetros): 0 estéreo, 1 mid, 2 side, 3 izquierdo, 4 derecho.
 pub const P_CANAL: usize = P_SALIDA + 6;
-pub const N_PARAMS: usize = P_CANAL + BANDAS_EQ;
+/// EQ dinámico: por banda, si es dinámica y su umbral (dB). La banda solo aplica su ganancia
+/// cuando lo que suena en su zona pasa el umbral: toda la ganancia a 12 dB por encima.
+pub const P_DIN: usize = P_CANAL + BANDAS_EQ;
+/// Ataque y release (ms) de las bandas dinámicas.
+pub const P_DIN_ATAQUE: usize = P_DIN + 2 * BANDAS_EQ;
+pub const P_DIN_RELEASE: usize = P_DIN_ATAQUE + 1;
+pub const N_PARAMS: usize = P_DIN_RELEASE + 1;
+/// Cuántos dB por encima del umbral hacen falta para que la banda dinámica llegue a toda su ganancia.
+pub const RANGO_DIN: f32 = 12.0;
 /// Secciones de segundo orden como máximo por banda (48 dB/octava).
 const SECCIONES: usize = 4;
 
@@ -63,6 +71,16 @@ const fn juntar(b: [[(&'static str, f32, f32, f32); POR_BANDA]; BANDAS_EQ]) -> [
         out[P_CANAL + b] = (CANALES[b], 0.0, 4.0, 0.0);
         b += 1;
     }
+    const DIN: [&str; BANDAS_EQ] = ["B1 dinámica", "B2 dinámica", "B3 dinámica", "B4 dinámica", "B5 dinámica", "B6 dinámica", "B7 dinámica", "B8 dinámica"];
+    const UMBRAL: [&str; BANDAS_EQ] = ["B1 umbral dB", "B2 umbral dB", "B3 umbral dB", "B4 umbral dB", "B5 umbral dB", "B6 umbral dB", "B7 umbral dB", "B8 umbral dB"];
+    let mut b = 0;
+    while b < BANDAS_EQ {
+        out[P_DIN + 2 * b] = (DIN[b], 0.0, 1.0, 0.0);
+        out[P_DIN + 2 * b + 1] = (UMBRAL[b], -60.0, 0.0, -24.0);
+        b += 1;
+    }
+    out[P_DIN_ATAQUE] = ("Ataque dinámico ms", 0.5, 200.0, 10.0);
+    out[P_DIN_RELEASE] = ("Release dinámico ms", 10.0, 2000.0, 150.0);
     out
 }
 
@@ -134,6 +152,9 @@ pub struct Banda {
     pub pendiente: usize,
     /// 0 estéreo, 1 mid, 2 side, 3 izquierdo, 4 derecho.
     pub canal: usize,
+    /// Banda dinámica (solo campanas, estantes e inclinación) y su umbral (dB).
+    pub dinamica: bool,
+    pub umbral: f32,
 }
 
 /// La banda `b` como suena: con la escala de ganancias aplicada.
@@ -149,6 +170,8 @@ pub fn banda(p: &[f32], b: usize) -> Banda {
         q: v(b * POR_BANDA + 4),
         pendiente: (v(b * POR_BANDA + 5).round().max(0.0) as usize).min(SECCIONES - 1),
         canal: (v(P_CANAL + b).round().max(0.0) as usize).min(4),
+        dinamica: tipo.usa_ganancia() && v(P_DIN + 2 * b) >= 0.5,
+        umbral: v(P_DIN + 2 * b + 1),
     }
 }
 
@@ -364,6 +387,12 @@ pub struct EqPro {
     solo: (Coefs, usize),
     z_solo: [[f64; 2]; 2],
     copia: Vec<[f64; 2]>,
+    /// Bandas dinámicas: detector (paso banda en su zona) y su memoria, envolvente y ganancia que
+    /// suena ahora (dB).
+    detector: [Coefs; BANDAS_EQ],
+    z_det: [[f64; 2]; BANDAS_EQ],
+    envolvente: [f32; BANDAS_EQ],
+    ganancia_din: [f32; BANDAS_EQ],
 }
 
 impl EqPro {
@@ -380,15 +409,29 @@ impl EqPro {
             solo: (NEUTRO, 0),
             z_solo: Default::default(),
             copia: Vec::new(),
+            detector: [NEUTRO; BANDAS_EQ],
+            z_det: Default::default(),
+            envolvente: [0.0; BANDAS_EQ],
+            ganancia_din: [0.0; BANDAS_EQ],
         }
     }
 
     /// Filtra `buf` con los parámetros `p` y, si el analizador está encendido, escribe el espectro
-    /// de lo que sale (`espectro`) y de lo que entra (`espectro_pre`).
-    pub fn procesar(&mut self, buf: &mut [[f32; 2]], p: &[f32; N_PARAMS], sr: f32, espectro: &[AtomicF32], espectro_pre: &[AtomicF32]) {
+    /// de lo que sale (`espectro`) y de lo que entra (`espectro_pre`). En `ganancias` deja la
+    /// ganancia que suena ahora en cada banda (dB; las dinámicas se mueven con la señal).
+    pub fn procesar(&mut self, buf: &mut [[f32; 2]], p: &[f32; N_PARAMS], sr: f32, espectro: &[AtomicF32], espectro_pre: &[AtomicF32], ganancias: &[AtomicF32]) {
         if *p != self.ultimos || sr != self.sr {
             for b in 0..BANDAS_EQ {
-                let nueva = secciones(&banda(p, b), sr);
+                let mut bd = banda(p, b);
+                if bd.on && bd.dinamica {
+                    // Detector: paso banda en la zona de la banda (los estantes miran desde su frecuencia).
+                    let q = if bd.tipo == Tipo::Campana { bd.q.clamp(0.3, 10.0) } else { 0.5 };
+                    self.detector[b] = emparejado(prototipo(Tipo::PasoBanda, 0.0, q as f64), bd.freq as f64, sr as f64, false);
+                    bd.gain = self.ganancia_din[b];
+                } else {
+                    (self.z_det[b], self.envolvente[b], self.ganancia_din[b]) = ([0.0; 2], 0.0, 0.0);
+                }
+                let nueva = secciones(&bd, sr);
                 // Una banda que se apaga o cambia de tipo empieza con memoria limpia.
                 if nueva.1 != self.coefs[b].1 {
                     self.z[b] = Default::default();
@@ -411,7 +454,8 @@ impl EqPro {
         if self.temp.len() < buf.len() {
             self.temp.resize(buf.len(), [0.0; 2]);
         }
-        let x = &mut self.temp[..buf.len()];
+        let mut temp = std::mem::take(&mut self.temp);
+        let x = &mut temp[..buf.len()];
         let entrada = 10f64.powf(p[P_ENTRADA] as f64 / 20.0);
         for (d, s) in x.iter_mut().zip(buf.iter()) {
             *d = [s[0] as f64 * entrada, s[1] as f64 * entrada];
@@ -426,13 +470,66 @@ impl EqPro {
             self.copia.clear();
             self.copia.extend_from_slice(x);
         }
+        // Bandas dinámicas: se procesa en trozos de 32 muestras; antes de cada trozo, cada detector
+        // mide su zona y la banda se rediseña con la ganancia que le toca.
+        let bandas: [Banda; BANDAS_EQ] = std::array::from_fn(|b| banda(p, b));
+        let hay_din = bandas.iter().any(|b| b.on && b.dinamica);
+        let (ataque, release) = ((-1.0 / (p[P_DIN_ATAQUE].max(0.1) * 0.001 * sr)).exp(), (-1.0 / (p[P_DIN_RELEASE].max(1.0) * 0.001 * sr)).exp());
+        let tam = if hay_din { 32 } else { x.len().max(1) };
+        let mut inicio = 0;
+        while inicio < x.len() {
+            let fin = (inicio + tam).min(x.len());
+            if hay_din {
+                for (b, bd) in bandas.iter().enumerate() {
+                    if !(bd.on && bd.dinamica) {
+                        continue;
+                    }
+                    let (c, z) = (self.detector[b], &mut self.z_det[b]);
+                    let mut env = self.envolvente[b];
+                    for s in &x[inicio..fin] {
+                        let v = match bd.canal {
+                            2 => (s[0] - s[1]) * 0.5,
+                            3 => s[0],
+                            4 => s[1],
+                            _ => (s[0] + s[1]) * 0.5,
+                        };
+                        let y = c[0] * v + z[0];
+                        z[0] = c[1] * v - c[3] * y + z[1];
+                        z[1] = c[2] * v - c[4] * y;
+                        let a = y.abs() as f32;
+                        env = a + if a > env { ataque } else { release } * (env - a);
+                    }
+                    if !z[0].is_finite() || !z[1].is_finite() || !env.is_finite() {
+                        (*z, env) = ([0.0; 2], 0.0);
+                    }
+                    self.envolvente[b] = env;
+                    let sobre = 20.0 * env.max(1e-7).log10() - bd.umbral;
+                    let g = bd.gain * (sobre / RANGO_DIN).clamp(0.0, 1.0);
+                    if (g - self.ganancia_din[b]).abs() > 0.02 {
+                        self.ganancia_din[b] = g;
+                        self.coefs[b] = secciones(&Banda { gain: g, ..*bd }, sr);
+                    }
+                }
+            }
+            self.filtrar(&mut x[inicio..fin], &bandas);
+            inicio = fin;
+        }
+        for (b, (a, bd)) in ganancias.iter().zip(&bandas).enumerate() {
+            a.set(if !bd.on { 0.0 } else if bd.dinamica { self.ganancia_din[b] } else { bd.gain });
+        }
+        self.temp = temp;
+        self.terminar(buf, p, sr, modo, espectro);
+    }
+
+    /// Pasa el trozo `x` por los filtros de todas las bandas.
+    fn filtrar(&mut self, x: &mut [[f64; 2]], bandas: &[Banda; BANDAS_EQ]) {
         for b in 0..BANDAS_EQ {
             let (c, n) = &self.coefs[b];
             if *n == 0 {
                 continue;
             }
             // Mid/side: se pasa a M/S, se filtra un solo canal y se vuelve a izquierdo/derecho.
-            let canal = banda(p, b).canal;
+            let canal = bandas[b].canal;
             if matches!(canal, 1 | 2) {
                 for s in x.iter_mut() {
                     *s = [(s[0] + s[1]) * 0.5, (s[0] - s[1]) * 0.5];
@@ -466,6 +563,11 @@ impl EqPro {
                 }
             }
         }
+    }
+
+    /// Solo de banda, ganancia de salida y analizador de lo que sale.
+    fn terminar(&mut self, buf: &mut [[f32; 2]], p: &[f32; N_PARAMS], sr: f32, modo: i32, espectro: &[AtomicF32]) {
+        let x = &mut self.temp[..buf.len()];
         // Solo: se escucha solo la zona de la banda (de la señal de entrada).
         if self.solo.1 > 0 {
             let c = self.solo.0;
@@ -542,6 +644,30 @@ mod pruebas {
         assert!(err_m < 1.0 && err_m * 2.0 < err_b, "error máximo: emparejado {err_m:.2} dB, bilineal {err_b:.2} dB");
     }
 
+    /// Una campana dinámica de -9 dB no toca una señal suave y baja la fuerte.
+    #[test]
+    fn banda_dinamica_sigue_a_la_senal() {
+        let sr = 48_000.0f32;
+        let mut p = params_con(0, Tipo::Campana, 3000.0, -9.0, 1.0, 0.0);
+        p[P_ANALIZADOR] = 0.0;
+        p[P_DIN] = 1.0;
+        p[P_DIN + 1] = -30.0;
+        let medir = |amp: f32| {
+            let mut eq = EqPro::new(sr);
+            let v: Vec<AtomicF32> = (0..96).map(|_| AtomicF32::new(0.0)).collect();
+            let mut buf: Vec<[f32; 2]> = (0..48_000).map(|i| [(2.0 * std::f32::consts::PI * 3000.0 * i as f32 / sr).sin() * amp; 2]).collect();
+            for t in buf.chunks_mut(256) {
+                eq.procesar(t, &p, sr, &v, &v, &v);
+            }
+            let pico = buf[40_000..].iter().fold(0f32, |m, s| m.max(s[0].abs()));
+            (20.0 * (pico / amp).log10(), v[0].get())
+        };
+        let (suave, g_suave) = medir(0.003); // -50 dB: debajo del umbral
+        let (fuerte, g_fuerte) = medir(0.5); // -6 dB: 24 dB por encima
+        assert!(suave.abs() < 0.3 && g_suave.abs() < 0.1, "suave: {suave} dB (banda {g_suave})");
+        assert!((fuerte + 9.0).abs() < 0.6 && (g_fuerte + 9.0).abs() < 0.1, "fuerte: {fuerte} dB (banda {g_fuerte})");
+    }
+
     #[test]
     fn estantes_llegan_a_su_ganancia() {
         let sr = 48_000.0;
@@ -578,7 +704,7 @@ mod pruebas {
         for b in 0..BANDAS_EQ {
             for tipo in Tipo::TODOS {
                 for f in [20.0, 1000.0, 20_000.0] {
-                    let (c, n) = secciones(&Banda { on: true, tipo, freq: f, gain: 18.0, q: 10.0, pendiente: 3, canal: 0 }, sr);
+                    let (c, n) = secciones(&Banda { on: true, tipo, freq: f, gain: 18.0, q: 10.0, pendiente: 3, canal: 0, dinamica: false, umbral: 0.0 }, sr);
                     for c in &c[..n] {
                         // Polos dentro del círculo unidad: |a2| < 1 y |a1| < 1 + a2.
                         assert!(c[4].abs() < 1.0 && c[3].abs() < 1.0 + c[4], "{tipo:?} {f} Hz banda {b}: inestable {c:?}");
@@ -592,7 +718,7 @@ mod pruebas {
         let n = 48_000;
         let mut buf: Vec<[f32; 2]> = (0..n).map(|i| [((2.0 * std::f32::consts::PI * 3000.0 * i as f32 / sr).sin()) * 0.1; 2]).collect();
         for trozo in buf.chunks_mut(512) {
-            eq.procesar(trozo, &p, sr, &espectro, &espectro);
+            eq.procesar(trozo, &p, sr, &espectro, &espectro, &espectro);
         }
         let pico = buf[n / 2..].iter().fold(0f32, |m, s| m.max(s[0].abs()));
         let g = 20.0 * (pico / 0.1).log10();

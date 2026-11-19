@@ -134,6 +134,8 @@ export struct BandaEq {
     // Tecla del piano más cercana a su frecuencia (MIDI) y su nombre.
     tecla: int,
     nota: string,
+    // Banda dinámica: solo actúa cuando su zona pasa el umbral.
+    dinamica: bool,
 }
 
 // Un dispositivo (efecto) de la cadena de la pista elegida.
@@ -172,10 +174,37 @@ export struct Dispositivo {
     eq-escala: float,
     eq-solo: int,
     eq-compensacion: string,
+    // Curva que suena ahora (con las bandas dinámicas movidas); vacía si no hay dinámicas.
+    eq-viva: string,
+    // Compresor (1) y QUANTUM Opto (2): editor con aguja, curva de transferencia y punto en vivo.
+    editor-din: int,
+    din-curva: string,
+    din-umbral: float,
+    din-x: float,
+    din-y: float,
+    din-gr: float,
     // QUANTUM Voz Limpia: su espectrograma en vivo (voz y lo quitado) y cuánto baja cada banda (dB).
     editor-voz: bool,
     espectrograma: image,
     voz-bandas: [float],
+}
+
+// Una canción de la masterización: lugar en la línea de tiempo (0..1), forma de onda (1000 × 100).
+export struct CancionMaster {
+    numero: int,
+    nombre: string,
+    duracion: string,
+    lufs: string,
+    pico: string,
+    ganancia: float,
+    texto-ganancia: string,
+    pausa: float,
+    texto-pausa: string,
+    elegida: bool,
+    color: color,
+    inicio: float,
+    ancho: float,
+    onda: string,
 }
 
 // Un efecto que se puede agregar, con su categoría.

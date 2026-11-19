@@ -1,0 +1,335 @@
+// Vista Master: las canciones terminadas en fila (con su pausa y su ganancia), la línea de tiempo del
+// disco, la sonoridad (EBU R128) frente al objetivo de entrega y su historial. La cadena de efectos
+// del master se edita debajo, con las mismas tarjetas que las pistas.
+import { Tema } from "tema.slint";
+import { CancionMaster } from "tipos.slint";
+
+component BotonMaster inherits Rectangle {
+    in property <string> texto;
+    in property <bool> primario;
+    callback clic();
+    height: 28px;
+    width: etiqueta.preferred-width + 22px;
+    border-radius: Tema.r-chico;
+    background: primario ? (zona.has-hover ? Tema.acento.brighter(0.15) : Tema.acento) : (zona.has-hover ? Tema.superficie-elevada : Tema.hondo);
+    border-width: primario ? 0px : 1px;
+    border-color: Tema.separador;
+    etiqueta := Text { text: texto; font-size: Tema.texto-normal; font-weight: 700; color: primario ? white : Tema.texto; }
+    zona := TouchArea { mouse-cursor: pointer; clicked => { clic(); } }
+}
+
+// Un valor que se cambia con la rueda o arrastrando arriba/abajo (doble clic: vuelve a 0).
+component ValorRueda inherits Rectangle {
+    in property <string> texto;
+    in property <string> etiqueta;
+    in property <float> valor;
+    in property <float> paso;
+    in property <float> reposo;
+    callback cambio(float);
+    property <float> al-tocar;
+    width: 64px;
+    height: 34px;
+    border-radius: Tema.r-chico;
+    background: zona.has-hover || zona.pressed ? Tema.superficie-elevada : #00000030;
+    VerticalLayout {
+        alignment: center;
+        Text { text: etiqueta; font-size: 8px; color: Tema.apagado; horizontal-alignment: center; }
+        Text { text: texto; font-size: Tema.texto-chico; font-weight: 700; color: Tema.texto; horizontal-alignment: center; }
+    }
+    zona := TouchArea {
+        mouse-cursor: ns-resize;
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down { al-tocar = valor; }
+        }
+        moved => { if self.pressed { cambio(al-tocar + Math.round((self.pressed-y - self.mouse-y) / 6px) * paso); } }
+        double-clicked => { cambio(reposo); }
+        scroll-event(e) => { cambio(valor + (e.delta-y > 0 ? paso : -paso)); return accept; }
+    }
+}
+
+component Barra inherits Rectangle {
+    in property <string> nombre;
+    in property <float> lufs;
+    in property <float> objetivo;
+    height: 30px;
+    // −36..0 LUFS.
+    property <float> f: Math.clamp((lufs + 36) / 36, 0, 1);
+    Text { x: 0; y: 0; text: nombre; font-size: 9px; color: Tema.tenue; }
+    Text { y: 0; x: parent.width - 70px; width: 70px; horizontal-alignment: right; text: lufs > -100 ? (Math.round(lufs * 10) / 10) + " LUFS" : "—"; font-size: 9.5px; font-weight: 700; color: Tema.texto; }
+    Rectangle {
+        y: 16px;
+        height: 8px;
+        border-radius: 4px;
+        background: #00000050;
+        Rectangle {
+            x: 0;
+            width: parent.width * f;
+            border-radius: 4px;
+            background: @linear-gradient(90deg, #3f8fe0 0%, #4cb860 70%, #e0a020 88%, #e5534b 100%);
+            animate width { duration: 90ms; }
+        }
+        Rectangle { x: parent.width * Math.clamp((objetivo + 36) / 36, 0, 1) - 1px; width: 2px; y: -3px; height: 14px; background: white; }
+    }
+}
+
+export component VistaMaster inherits Rectangle {
+    in property <[CancionMaster]> canciones;
+    in property <float> cursor;
+    in property <string> tiempo;
+    in property <string> total;
+    in property <bool> sonando;
+    in property <float> momentaneo;
+    in property <float> corto;
+    in property <float> integrado;
+    in property <float> tp;
+    in property <float> lra;
+    in property <float> correlacion;
+    in property <string> historia;
+    in property <int> objetivo;
+    in property <float> objetivo-lufs;
+    in property <float> objetivo-tp;
+    in property <string> ocupado;
+    callback accion(string, int, float);
+    property <[string]> objetivos: ["Spotify · YouTube", "Apple Music", "Amazon · Tidal", "CD", "Club · radio"];
+    // Qué tan cerca del objetivo está el integrado: verde (±1 LU), ámbar (±3) o rojo.
+    property <float> distancia: Math.abs(integrado - objetivo-lufs);
+    property <color> color-integrado: integrado < -100 ? Tema.tenue : (distancia <= 1 ? Tema.play : (distancia <= 3 ? Tema.medidor-ambar : Tema.medidor-rojo));
+    VerticalLayout {
+        padding: 12px;
+        spacing: 10px;
+        HorizontalLayout {
+            height: 30px;
+            spacing: 8px;
+            Text { text: "Masterización"; font-size: 18px; font-weight: 800; color: Tema.texto; vertical-alignment: center; }
+            Text { text: canciones.length + (canciones.length == 1 ? " canción" : " canciones") + " · " + total; font-size: Tema.texto-normal; color: Tema.tenue; vertical-alignment: center; }
+            Rectangle { horizontal-stretch: 1; }
+            if ocupado != "": Text { text: ocupado; font-size: Tema.texto-normal; color: Tema.medidor-ambar; vertical-alignment: center; }
+            BotonMaster { texto: "+ Canción abierta"; clic => { accion("agregar-actual", 0, 0); } }
+            BotonMaster { texto: "+ Archivos de audio…"; clic => { accion("importar", 0, 0); } }
+            BotonMaster { texto: "Igualar volumen"; clic => { accion("igualar", 0, 0); } }
+            BotonMaster { texto: "Exportar disco…"; primario: true; clic => { accion("exportar", 0, 0); } }
+        }
+        HorizontalLayout {
+            vertical-stretch: 1;
+            spacing: 10px;
+            // ── Canciones ──
+            Rectangle {
+                width: 360px;
+                border-radius: Tema.r-medio;
+                background: Tema.hondo;
+                border-width: 1px;
+                border-color: Tema.separador;
+                VerticalLayout {
+                    padding: 8px;
+                    spacing: 6px;
+                    Text { text: "CANCIONES"; font-size: 9.5px; font-weight: 800; letter-spacing: 1px; color: Tema.tenue; }
+                    if canciones.length == 0: Text {
+                        text: "Agrega la canción abierta (su mezcla) o archivos de audio terminados. Después ordénalos, iguala el volumen y exporta el disco.";
+                        font-size: Tema.texto-normal;
+                        color: Tema.tenue;
+                        wrap: word-wrap;
+                    }
+                    Flickable {
+                        vertical-stretch: 1;
+                        content-height: canciones.length * 62px;
+                        for c[k] in canciones: Rectangle {
+                            y: k * 62px;
+                            height: 56px;
+                            border-radius: Tema.r-chico;
+                            background: c.elegida ? Tema.seleccion : (zona-c.has-hover ? Tema.superficie-elevada : Tema.tira);
+                            border-width: c.elegida ? 1px : 0px;
+                            border-color: c.color;
+                            zona-c := TouchArea { clicked => { accion("elegir", k, 0); } }
+                            Rectangle { x: 0; width: 4px; border-radius: 2px; background: c.color; }
+                            Text { x: 12px; y: 8px; text: c.numero; font-size: 16px; font-weight: 800; color: c.color; }
+                            Text { x: 36px; y: 8px; width: parent.width - 36px - 176px; text: c.nombre; font-size: 12px; font-weight: 700; color: Tema.texto; overflow: elide; }
+                            Text { x: 36px; y: 29px; width: parent.width - 36px - 176px; text: c.duracion + " · " + c.lufs + " · pico " + c.pico; font-size: 9.5px; color: Tema.tenue; overflow: elide; }
+                            ValorRueda {
+                                x: parent.width - 172px;
+                                y: 11px;
+                                etiqueta: "GANANCIA";
+                                texto: c.texto-ganancia;
+                                valor: c.ganancia;
+                                paso: 0.5;
+                                reposo: 0;
+                                cambio(v) => { accion("ganancia", k, v); }
+                            }
+                            ValorRueda {
+                                x: parent.width - 104px;
+                                y: 11px;
+                                width: 50px;
+                                etiqueta: "PAUSA";
+                                texto: c.texto-pausa;
+                                valor: c.pausa;
+                                paso: 0.5;
+                                reposo: 2;
+                                cambio(v) => { accion("pausa", k, v); }
+                            }
+                            for b[j] in ["▲", "▼", "✕"]: Rectangle {
+                                x: parent.width - 50px + Math.mod(j, 2) * 22px;
+                                y: j < 2 ? 6px : 30px;
+                                width: 20px;
+                                height: 20px;
+                                border-radius: Tema.r-chico;
+                                background: zona-b.has-hover ? (j == 2 ? Tema.grabar.with-alpha(0.3) : Tema.superficie-acento) : transparent;
+                                Text { text: b; font-size: 9px; color: j == 2 ? Tema.grabar.brighter(0.2) : Tema.tenue; }
+                                zona-b := TouchArea { mouse-cursor: pointer; clicked => { accion(["subir", "bajar", "quitar"][j], k, 0); } }
+                            }
+                        }
+                    }
+                }
+            }
+            // ── Línea de tiempo, transporte e historial ──
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 10px;
+                Rectangle {
+                    height: 110px;
+                    border-radius: Tema.r-medio;
+                    background: Tema.hondo;
+                    border-width: 1px;
+                    border-color: Tema.separador;
+                    clip: true;
+                    for c[k] in canciones: Rectangle {
+                        x: parent.width * c.inicio;
+                        width: Math.max(2px, parent.width * c.ancho);
+                        y: 8px;
+                        height: parent.height - 16px;
+                        border-radius: 4px;
+                        background: c.color.with-alpha(c.elegida ? 0.28 : 0.16);
+                        border-width: 1px;
+                        border-color: c.color.with-alpha(c.elegida ? 0.9 : 0.4);
+                        clip: true;
+                        Path {
+                            width: 100%;
+                            height: 100%;
+                            viewbox-width: 1000;
+                            viewbox-height: 100;
+                            fill: c.color.with-alpha(0.65);
+                            commands: c.onda;
+                        }
+                        Text { x: 6px; y: 4px; text: c.numero + ". " + c.nombre; font-size: 9.5px; font-weight: 700; color: white; overflow: elide; width: parent.width - 10px; }
+                    }
+                    Rectangle {
+                        x: parent.width * cursor - 1px;
+                        width: 2px;
+                        background: white;
+                        animate x { duration: 40ms; }
+                    }
+                    TouchArea { clicked => { accion("ir", 0, self.mouse-x / self.width); } }
+                }
+                HorizontalLayout {
+                    height: 34px;
+                    spacing: 8px;
+                    Rectangle {
+                        width: 34px;
+                        border-radius: 17px;
+                        background: zona-parar.has-hover ? Tema.superficie-elevada : Tema.hondo;
+                        Rectangle { width: 10px; height: 10px; border-radius: 2px; background: Tema.texto; }
+                        zona-parar := TouchArea { mouse-cursor: pointer; clicked => { accion("parar", 0, 0); } }
+                    }
+                    Rectangle {
+                        width: 34px;
+                        border-radius: 17px;
+                        background: zona-play.has-hover ? Tema.acento.brighter(0.15) : Tema.acento;
+                        Text { text: sonando ? "❚❚" : "▶"; font-size: 12px; color: white; }
+                        zona-play := TouchArea { mouse-cursor: pointer; clicked => { accion("play", 0, 0); } }
+                    }
+                    Text { text: tiempo + " / " + total; font-size: 15px; font-weight: 800; color: Tema.texto; vertical-alignment: center; }
+                    Rectangle { horizontal-stretch: 1; }
+                    Text { text: "OBJETIVO"; font-size: 9px; font-weight: 800; letter-spacing: 1px; color: Tema.tenue; vertical-alignment: center; }
+                    for o[k] in objetivos: Rectangle {
+                        width: chip.preferred-width + 16px;
+                        border-radius: Tema.r-chico;
+                        background: k == objetivo ? Tema.acento : (zona-o.has-hover ? Tema.superficie-elevada : Tema.hondo);
+                        chip := Text { text: o; font-size: Tema.texto-chico; font-weight: 700; color: k == objetivo ? white : Tema.texto; }
+                        zona-o := TouchArea { mouse-cursor: pointer; clicked => { accion("objetivo", k, 0); } }
+                    }
+                }
+                // Historial de la sonoridad de corto plazo (últimos 60 s) con la línea del objetivo.
+                Rectangle {
+                    vertical-stretch: 1;
+                    border-radius: Tema.r-medio;
+                    background: Tema.hondo;
+                    border-width: 1px;
+                    border-color: Tema.separador;
+                    clip: true;
+                    for k in 5: Rectangle {
+                        y: parent.height * (k + 1) / 6;
+                        height: 1px;
+                        background: #ffffff0a;
+                        Text { x: 6px; y: -12px; text: "−" + ((k + 1) * 6); font-size: 8px; color: Tema.apagado; }
+                    }
+                    Path {
+                        width: 100%;
+                        height: 100%;
+                        viewbox-width: 300;
+                        viewbox-height: 100;
+                        fill: Tema.acento.with-alpha(0.25);
+                        stroke: Tema.acento.brighter(0.3);
+                        stroke-width: 1.4px;
+                        commands: historia;
+                    }
+                    Rectangle {
+                        y: parent.height * Math.clamp(-objetivo-lufs / 36, 0, 1);
+                        height: 1px;
+                        background: Tema.medidor-ambar;
+                        Text { x: parent.width - 120px; y: -14px; text: "objetivo " + objetivo-lufs + " LUFS"; font-size: 9px; color: Tema.medidor-ambar; }
+                    }
+                    Text { x: 8px; y: 6px; text: "SONORIDAD (CORTO PLAZO) · ÚLTIMOS 60 s"; font-size: 8.5px; font-weight: 800; color: Tema.tenue; }
+                }
+            }
+            // ── Medidores ──
+            Rectangle {
+                width: 240px;
+                border-radius: Tema.r-medio;
+                background: Tema.hondo;
+                border-width: 1px;
+                border-color: Tema.separador;
+                VerticalLayout {
+                    padding: 12px;
+                    spacing: 8px;
+                    Text { text: "INTEGRADO"; font-size: 9.5px; font-weight: 800; letter-spacing: 1px; color: Tema.tenue; }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        Text { text: integrado > -100 ? Math.round(integrado * 10) / 10 : "—"; font-size: 34px; font-weight: 800; color: color-integrado; }
+                        Text { text: "LUFS"; font-size: 12px; font-weight: 700; color: Tema.tenue; vertical-alignment: bottom; }
+                    }
+                    Text {
+                        text: integrado < -100 ? "Dale play para medir el disco" : (distancia <= 1 ? "En el objetivo" : (integrado > objetivo-lufs ? "Más fuerte que el objetivo: " + Math.round((integrado - objetivo-lufs) * 10) / 10 + " LU" : "Más bajo que el objetivo: " + Math.round((objetivo-lufs - integrado) * 10) / 10 + " LU"));
+                        font-size: 9.5px;
+                        color: color-integrado;
+                        wrap: word-wrap;
+                    }
+                    Barra { nombre: "Momentáneo (400 ms)"; lufs: momentaneo; objetivo: objetivo-lufs; }
+                    Barra { nombre: "Corto plazo (3 s)"; lufs: corto; objetivo: objetivo-lufs; }
+                    Rectangle { height: 1px; background: Tema.separador; }
+                    HorizontalLayout {
+                        Text { text: "True peak"; font-size: 10px; color: Tema.tenue; horizontal-stretch: 1; }
+                        Text { text: tp > -100 ? (Math.round(tp * 10) / 10) + " dBTP" : "—"; font-size: 12px; font-weight: 800; color: tp > objetivo-tp + 0.05 ? Tema.medidor-rojo : Tema.texto; }
+                    }
+                    Text { text: "techo del objetivo: " + objetivo-tp + " dBTP"; font-size: 8.5px; color: Tema.apagado; }
+                    HorizontalLayout {
+                        Text { text: "Rango (LRA)"; font-size: 10px; color: Tema.tenue; horizontal-stretch: 1; }
+                        Text { text: (Math.round(lra * 10) / 10) + " LU"; font-size: 12px; font-weight: 800; color: Tema.texto; }
+                    }
+                    Text { text: "Correlación estéreo"; font-size: 10px; color: Tema.tenue; }
+                    Rectangle {
+                        height: 8px;
+                        border-radius: 4px;
+                        background: #00000050;
+                        Rectangle { x: parent.width / 2; width: 1px; background: #ffffff30; }
+                        Rectangle {
+                            x: parent.width * (Math.clamp(correlacion, -1, 1) + 1) / 2 - 4px;
+                            width: 8px;
+                            border-radius: 4px;
+                            background: correlacion < 0 ? Tema.medidor-rojo : Tema.play;
+                            animate x { duration: 120ms; }
+                        }
+                    }
+                    Rectangle { vertical-stretch: 1; }
+                }
+            }
+        }
+    }
+}

@@ -1,6 +1,7 @@
 //! Motor de audio en tiempo real. El hilo de audio solo lee atómicos, un `ArcSwap`
 //! con el grafo de pistas y ring buffers sin locks: no bloquea ni reserva memoria.
 pub mod bateria;
+pub mod opto;
 mod caja;
 mod devices;
 pub mod loudness;
@@ -600,6 +601,13 @@ pub struct Engine {
     pub scope_rx: Mutex<rtrb::Consumer<f32>>,
     /// Mapa de tempo (frame, BPM) que sigue el metrónomo.
     pub tempo: ArcSwap<Vec<(u64, f32)>>,
+    /// Masterización: la secuencia de canciones (con sus ganancias y pausas ya aplicadas), su cadena
+    /// de efectos, posición, si suena y su medidor de loudness. Mientras suena, reemplaza la salida.
+    pub master_audio: ArcSwapOption<Vec<[f32; 2]>>,
+    pub master_cadena: ArcSwap<Vec<Arc<Fx>>>,
+    pub master_pos: AtomicU64,
+    pub master_sonando: AtomicBool,
+    pub master_medidor: loudness::Medidor,
     /// Previsualización de la biblioteca: audio, posición, loop y volumen (independiente del transporte).
     pub preview: ArcSwapOption<Vec<[f32; 2]>>,
     pub preview_pos: AtomicU64,
@@ -885,6 +893,11 @@ impl Engine {
             scope_on: false.into(),
             scope_rx: Mutex::new(scope_rx),
             tempo: ArcSwap::from_pointee(vec![(0, 120.0)]),
+            master_audio: ArcSwapOption::empty(),
+            master_cadena: ArcSwap::from_pointee(Vec::new()),
+            master_pos: 0.into(),
+            master_sonando: false.into(),
+            master_medidor: loudness::Medidor::new(config.sample_rate),
             preview: ArcSwapOption::empty(),
             preview_pos: 0.into(),
             preview_loop: true.into(),
@@ -1045,6 +1058,9 @@ impl Engine {
         if playing && !offline && self.metronome.load(Relaxed) && (!self.clic_solo_grabando.load(Relaxed) || self.recording.load(Relaxed)) {
             self.click(out, pos);
         }
+        if !offline && self.master_sonando.load(Relaxed) {
+            self.sonar_masterizacion(out, sr, bpm_now);
+        }
         if !offline && let Some(p) = self.preview.load().as_ref().filter(|p| !p.is_empty()) {
             let (mut k, g, looped) = (self.preview_pos.load(Relaxed) as usize, self.preview_gain.get(), self.preview_loop.load(Relaxed));
             for o in out.iter_mut() {
@@ -1059,6 +1075,46 @@ impl Engine {
             }
             self.preview_pos.store(k as u64, Relaxed);
         }
+    }
+
+    /// Masterización: el trozo de la secuencia que toca, por la cadena de master y al medidor.
+    fn sonar_masterizacion(&self, out: &mut [[f32; 2]], sr: f32, bpm: f32) {
+        let Some(audio) = self.master_audio.load_full() else {
+            self.master_sonando.store(false, Relaxed);
+            return;
+        };
+        let mut k = self.master_pos.load(Relaxed) as usize;
+        for o in out.iter_mut() {
+            *o = audio.get(k).copied().unwrap_or([0.0; 2]);
+            k += 1;
+        }
+        if k >= audio.len() {
+            self.master_sonando.store(false, Relaxed);
+            k = audio.len();
+        }
+        self.master_pos.store(k as u64, Relaxed);
+        for fx in self.master_cadena.load().iter() {
+            fx.process(out, sr, bpm, false);
+        }
+        self.master_medidor.medir(out);
+    }
+
+    /// Masterización offline: `audio` por la cadena de master, en bloques (para exportar). Llamar con
+    /// la reproducción del master parada.
+    pub fn masterizar(&self, audio: &[[f32; 2]]) -> Vec<[f32; 2]> {
+        let sr = self.sample_rate as f32;
+        let cadena = self.master_cadena.load_full();
+        let mut out = audio.to_vec();
+        for (k, b) in out.chunks_mut(BLOCK).enumerate() {
+            if self.cancelar.load(Relaxed) {
+                break;
+            }
+            for fx in cadena.iter() {
+                fx.process(b, sr, 120.0, true);
+            }
+            self.progreso.store((k * BLOCK * 1000 / audio.len().max(1)) as u32, Relaxed);
+        }
+        out
     }
 
     /// Clic del metrónomo siguiendo el mapa de tempo; acento en el primer tiempo del compás.

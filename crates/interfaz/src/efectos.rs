@@ -20,7 +20,7 @@ fn categoria(k: FxKind) -> &'static str {
     use FxKind::*;
     match k {
         Eq | EqPro | Curves => "EQ",
-        Compressor | Limiter | Gate | DeEsser | AntiPop | Transitorios => "Dinámica",
+        Compressor | Opto | Limiter | Gate | DeEsser | AntiPop | Transitorios => "Dinámica",
         Delay | Reverb | Chorus | SpacePro => "Espacio",
         Drive | LoFi | TapePro => "Color",
         Phaser | Flanger | AutoPan | AutoFiltro | PuertaRitmica | FiltroDj | Desplazador
@@ -38,6 +38,7 @@ pub fn descripcion(k: FxKind) -> &'static str {
         Eq => "Ecualizador simple de graves, medios y agudos. Para retoques rápidos de color.",
         EqPro => "Ecualizador paramétrico de varias bandas con gráfica en vivo: corta, realza y limpia con precisión.",
         Compressor => "Controla la dinámica: baja los picos para que el sonido quede parejo y más presente.",
+        Opto => "Compresor-nivelador óptico: ataque suave, release en dos etapas que depende de lo que suena y color de válvula. Dos perillas (Reducción y Ganancia) y listo: voces, bajos y buses parejos y musicales.",
         Delay => "Eco que repite la señal en el tiempo, sincronizable con el tempo de la canción.",
         Reverb => "Simula una sala: da espacio y profundidad a voces e instrumentos.",
         Drive => "Saturación cálida: agrega armónicos, cuerpo y un poco de suciedad analógica.",
@@ -210,6 +211,8 @@ pub fn texto(nombre: &str, v: f32, min: f32, max: f32) -> SharedString {
         } else {
             format!("{v:.0} ms")
         }
+    } else if n == "limitar" {
+        if v >= 0.5 { "Limitar".into() } else { "Comprimir".into() }
     } else if n == "ratio" {
         format!("{v:.1}:1")
     } else if n.ends_with(" s") {
@@ -317,8 +320,58 @@ pub fn vista(fx: &Fx, sr: f32) -> Dispositivo {
         presets: ModelRc::new(VecModel::from(crate::presets::nombres(fx).into_iter().map(SharedString::from).collect::<Vec<_>>())),
         vivo: !matches!(fx.kind, FxKind::EqPro | FxKind::VozLimpia),
         editor_voz: fx.kind == FxKind::VozLimpia,
-        ..eq_vista(fx, sr)
+        ..if fx.kind == FxKind::EqPro { eq_vista(fx, sr) } else { din_vista(fx) }
     }
+}
+
+// ── Compresor y QUANTUM Opto ──
+
+/// Salida estática (dB) del compresor o del Opto para una entrada (dB): la curva que se dibuja.
+fn din_salida(fx: &Fx, entrada: f32) -> f32 {
+    let p: Vec<f32> = fx.params.iter().map(|a| a.get()).collect();
+    if fx.kind == FxKind::Opto {
+        return engine::opto::salida_estatica(entrada, &p);
+    }
+    let (umbral, ratio, ganancia, rodilla) = (p[0], p[1].max(1.0), p[2], p[5].max(0.01));
+    let pendiente = 1.0 - 1.0 / ratio;
+    let sobre = entrada - umbral;
+    let red = if sobre <= -rodilla / 2.0 {
+        0.0
+    } else if sobre < rodilla / 2.0 {
+        pendiente * (sobre + rodilla / 2.0).powi(2) / (2.0 * rodilla)
+    } else {
+        pendiente * sobre
+    };
+    entrada - red + ganancia
+}
+
+/// Editor de dinámica: la curva de transferencia (100 × 100, −60..0 dB en los dos ejes) y el umbral.
+fn din_vista(fx: &Fx) -> Dispositivo {
+    let tipo = match fx.kind {
+        FxKind::Compressor => 1,
+        FxKind::Opto => 2,
+        _ => return Dispositivo::default(),
+    };
+    let mut curva = String::with_capacity(61 * 14);
+    for k in 0..=60 {
+        let e = -60.0 + k as f32;
+        let y = (-din_salida(fx, e) / 60.0 * 100.0).clamp(-5.0, 105.0);
+        curva.push_str(&format!("{} {:.1} {y:.1} ", if k == 0 { "M" } else { "L" }, k as f32 * 100.0 / 60.0));
+    }
+    let umbral = if tipo == 2 { engine::opto::umbral(fx.params[0].get()) } else { fx.params[0].get() };
+    Dispositivo { editor_din: tipo, din_curva: curva.into(), din_umbral: ((umbral + 60.0) / 60.0).clamp(0.0, 1.0), ..Default::default() }
+}
+
+/// El punto que se mueve sobre la curva (0..1 desde arriba a la izquierda) y la reducción de ahora.
+fn din_vivo(fx: &Fx, d: &mut Dispositivo) -> bool {
+    let entrada = 20.0 * fx.vivo.nivel[0].get().max(1e-6).log10();
+    let (x, y) = if entrada < -60.0 { (0.0, 1.0) } else { ((entrada + 60.0) / 60.0, (-din_salida(fx, entrada) / 60.0).clamp(0.0, 1.0)) };
+    let gr = fx.readout[0].get().abs();
+    let cambio = (d.din_x - x).abs() > 0.003 || (d.din_y - y).abs() > 0.003 || (d.din_gr - gr).abs() > 0.05;
+    if cambio {
+        (d.din_x, d.din_y, d.din_gr, d.reduccion) = (x, y, gr, gr);
+    }
+    cambio
 }
 
 // ── QUANTUM EQ ──
@@ -405,6 +458,7 @@ fn eq_vista(fx: &Fx, sr: f32) -> Dispositivo {
                 texto_db: if bd.tipo.usa_ganancia() { format!("{db_banda:+.1} dB") } else { "—".into() }.into(),
                 texto_q: if bd.tipo.es_corte() { format!("{} dB/oct", (bd.pendiente + 1) * 12) } else { format!("{:.2}", bd.q) }.into(),
                 tecla,
+                dinamica: bd.dinamica,
                 nota: format!("{}{}", NOTAS[tecla.rem_euclid(12) as usize], tecla.div_euclid(12) - 1).into(),
             }
         })
@@ -422,6 +476,36 @@ fn eq_vista(fx: &Fx, sr: f32) -> Dispositivo {
         eq_elegida: -1,
         ..Default::default()
     }
+}
+
+/// Curva del EQ que suena ahora, con cada banda dinámica en la ganancia que le da el motor (vacía si
+/// no hay bandas dinámicas). Mismo trazo que `eq_suma` (1000 × 400).
+fn eq_viva(fx: &Fx) -> String {
+    let p = valores_eq(fx);
+    let bandas: Vec<eq_pro::Banda> = (0..BANDAS_EQ).map(|b| eq_pro::banda(&p, b)).filter(|b| b.on).collect();
+    if !bandas.iter().any(|b| b.dinamica) {
+        return String::new();
+    }
+    let sr = 48_000.0;
+    let secciones: Vec<_> = (0..BANDAS_EQ)
+        .map(|b| eq_pro::banda(&p, b))
+        .enumerate()
+        .filter(|(_, b)| b.on)
+        .map(|(k, b)| {
+            let g = if b.dinamica { fx.reduccion.get(k).map_or(0.0, |a| a.get()) } else { b.gain };
+            eq_pro::secciones(&eq_pro::Banda { gain: g, ..b }, sr)
+        })
+        .collect();
+    const N: usize = 240;
+    let base = p[eq_pro::P_SALIDA] + eq_pro::compensacion(&p, sr);
+    let mut t = String::with_capacity(N * 14);
+    for k in 0..N {
+        let x = k as f32 / (N - 1) as f32;
+        let f = eq_hz(x) as f64;
+        let y = base + secciones.iter().map(|(c, n)| c[..*n].iter().map(|c| eq_pro::magnitud_db(c, f, sr as f64)).sum::<f64>() as f32).sum::<f32>();
+        t.push_str(&format!("{} {:.1} {:.1} ", if k == 0 { "M" } else { "L" }, x * 1000.0, (eq_y(y) * 400.0).clamp(-20.0, 420.0)));
+    }
+    t
 }
 
 /// Espectro del analizador como trazo relleno (1000 × 400): -96..+6 dB de abajo arriba.
@@ -517,6 +601,7 @@ pub fn eq_cambiar(fx: &Fx, b: i32, campo: &str, a: f32, c: f32) -> Option<i32> {
                     }
                 }
                 "canal" => fijar(P_CANAL + bu, a),
+                "dinamica" => fijar(eq_pro::P_DIN + 2 * bu, if leer(eq_pro::P_DIN + 2 * bu) >= 0.5 { 0.0 } else { 1.0 }),
                 "pendiente" => fijar(k + 5, a),
                 _ => return None,
             }
@@ -540,13 +625,15 @@ pub fn vivo(fx: &Fx, d: &mut Dispositivo) -> bool {
         let post = if modo >= 1 { eq_espectro(&fx.espectro, true) } else { String::new() };
         let pre = if modo == 3 { eq_espectro(&fx.promedio, false) } else { String::new() };
         let (ne, ns) = (nivel(v.nivel[0].get()), nivel(v.nivel[1].get()));
-        let cambio = d.eq_espectro.as_str() != post || d.eq_espectro_pre.as_str() != pre || (d.nivel_entrada - ne).abs() > 0.004 || (d.nivel_salida - ns).abs() > 0.004;
+        let viva = eq_viva(fx);
+        let cambio = d.eq_espectro.as_str() != post || d.eq_espectro_pre.as_str() != pre || d.eq_viva.as_str() != viva || (d.nivel_entrada - ne).abs() > 0.004 || (d.nivel_salida - ns).abs() > 0.004;
         if cambio {
-            (d.eq_espectro, d.eq_espectro_pre) = (post.into(), pre.into());
+            (d.eq_espectro, d.eq_espectro_pre, d.eq_viva) = (post.into(), pre.into(), viva.into());
             (d.nivel_entrada, d.nivel_salida) = (ne, ns);
         }
         return cambio;
     }
+    let din = matches!(fx.kind, FxKind::Compressor | FxKind::Opto) && din_vivo(fx, d);
     // Pico lineal → alto (-60..0 dB de abajo arriba).
     let alto = |x: f32| 40.0 * (1.0 - ((20.0 * x.max(1e-6).log10() + 60.0) / 60.0).clamp(0.0, 1.0));
     let nivel = |x: f32| ((20.0 * x.max(1e-6).log10() + 60.0) / 60.0).clamp(0.0, 1.0);
@@ -579,12 +666,12 @@ pub fn vivo(fx: &Fx, d: &mut Dispositivo) -> bool {
         (d.vivo_entrada, d.vivo_salida, d.vivo_reduccion) = (e.into(), s.into(), r.into());
         (d.nivel_entrada, d.nivel_salida) = (ne, ns);
     }
-    cambio
+    cambio || din
 }
 
 /// Reducción de ganancia del compresor (dB, positiva).
 pub fn reduccion(fx: &Fx) -> f32 {
-    if fx.kind == FxKind::Compressor {
+    if matches!(fx.kind, FxKind::Compressor | FxKind::Opto) {
         fx.readout[0].get().abs()
     } else {
         0.0

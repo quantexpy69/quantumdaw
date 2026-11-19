@@ -618,9 +618,19 @@ component EditorEq inherits Rectangle {
                     height: alto-curva;
                     viewbox-width: 1000;
                     viewbox-height: 400;
-                    stroke: apagado ? Tema.apagado : white;
-                    stroke-width: 2px;
+                    stroke: apagado ? Tema.apagado : (dispositivo.eq-viva != "" ? #ffffff70 : white);
+                    stroke-width: dispositivo.eq-viva != "" ? 1.2px : 2px;
                     commands: dispositivo.eq-suma;
+                }
+                // Bandas dinámicas: la curva que suena ahora, moviéndose con la señal.
+                if dispositivo.eq-viva != "": Path {
+                    width: 100%;
+                    height: alto-curva;
+                    viewbox-width: 1000;
+                    viewbox-height: 400;
+                    stroke: apagado ? Tema.apagado : #ffd34d;
+                    stroke-width: 2.2px;
+                    commands: dispositivo.eq-viva;
                 }
                 // Piano a lo largo de las frecuencias: la tecla de la banda elegida, con su color.
                 if piano: Rectangle {
@@ -717,7 +727,7 @@ component EditorEq inherits Rectangle {
             if hay-elegida: VerticalLayout {
                 spacing: 5px;
                 alignment: center;
-                width: 168px;
+                width: 214px;
                 HorizontalLayout {
                     spacing: 4px;
                     ChipEq { texto: "◀"; clic => { eq(elegida, "paso", -1, 0); } }
@@ -739,6 +749,7 @@ component EditorEq inherits Rectangle {
                     spacing: 4px;
                     ChipEq { texto: "ON"; activo: banda.activa; tono: Tema.play; clic => { eq(elegida, "activa", 0, 0); } }
                     ChipEq { texto: "SOLO"; activo: dispositivo.eq-solo == elegida + 1; tono: Tema.medidor-ambar; clic => { eq(elegida, "solo", 0, 0); } }
+                    if banda.usa-ganancia: ChipEq { texto: "DIN"; activo: banda.dinamica; tono: #ffd34d; clic => { eq(elegida, "dinamica", 0, 0); } }
                     for c[k] in ["E", "M", "S", "L", "R"]: ChipEq {
                         texto: c;
                         activo: banda.canal == k;
@@ -764,6 +775,13 @@ component EditorEq inherits Rectangle {
                 apagado: apagado;
                 cambio(v) => { parametro(elegida * 6 + 4, v); }
                 reiniciar => { reiniciar(elegida * 6 + 4); }
+            }
+            // Banda dinámica: su umbral.
+            if hay-elegida && banda.dinamica: PerillaParam {
+                parametro: dispositivo.parametros[63 + elegida * 2];
+                apagado: apagado;
+                cambio(v) => { parametro(63 + elegida * 2, v); }
+                reiniciar => { reiniciar(63 + elegida * 2); }
             }
             if hay-elegida && banda.es-corte: VerticalLayout {
                 alignment: center;
@@ -795,6 +813,191 @@ component EditorEq inherits Rectangle {
                 apagado: apagado;
                 cambio(v) => { parametro(48, v); }
                 reiniciar => { reiniciar(48); }
+            }
+        }
+    }
+}
+
+// ── Editor de dinámica: Compresor y QUANTUM Opto ──
+// Medidor de aguja de la reducción (con inercia, como uno analógico), curva de transferencia con el
+// punto que se mueve con la señal, historial de entrada/salida/reducción y los controles.
+component EditorDinamica inherits Rectangle {
+    in property <Dispositivo> dispositivo;
+    in property <bool> apagado;
+    callback parametro(int, float);
+    callback reiniciar(int);
+    property <bool> opto: dispositivo.editor-din == 2;
+    // Escala de la aguja: 0 a 20 dB de reducción, abierta en los primeros dB.
+    pure function pos(db: float) -> float { return Math.pow(Math.clamp(db / 20, 0, 1), 0.6); }
+    property <float> aguja: pos(dispositivo.din-gr);
+    animate aguja { duration: 120ms; easing: ease-out; }
+    property <color> cara: opto ? #e9dfc4 : #1b1e24;
+    property <color> tinta: opto ? #2b2418 : #c9ced8;
+    VerticalLayout {
+        spacing: 8px;
+        HorizontalLayout {
+            height: 150px;
+            spacing: 8px;
+            // Medidor de aguja.
+            Rectangle {
+                width: 200px;
+                border-radius: Tema.r-medio;
+                background: opto ? @linear-gradient(180deg, #f3ebd3 0%, #ddd0ac 100%) : @linear-gradient(180deg, #23272f 0%, #15171c 100%);
+                border-width: 2px;
+                border-color: opto ? #8b7a55 : Tema.separador;
+                clip: true;
+                Path {
+                    width: 100%;
+                    height: 130px;
+                    y: 6px;
+                    viewbox-width: 200;
+                    viewbox-height: 130;
+                    stroke: tinta.with-alpha(0.5);
+                    stroke-width: 1.2px;
+                    commands: "M 29.4 66.4 A 95 95 0 0 1 170.6 66.4";
+                }
+                // Zona roja (más de 10 dB).
+                Path {
+                    width: 100%;
+                    height: 130px;
+                    y: 6px;
+                    viewbox-width: 200;
+                    viewbox-height: 130;
+                    stroke: #d2463c;
+                    stroke-width: 4px;
+                    commands: "M 29.4 66.4 A 95 95 0 0 1 " + (100 + 95 * Math.sin(48deg - pos(10) * 96deg)) + " " + (130 - 95 * Math.cos(48deg - pos(10) * 96deg));
+                }
+                for t[k] in [0, 1, 2, 3, 5, 7, 10, 15, 20]: Rectangle {
+                    property <angle> a: 48deg - pos(t) * 96deg;
+                    Path {
+                        x: 0;
+                        y: 6px;
+                        width: 200px;
+                        height: 130px;
+                        viewbox-width: 200;
+                        viewbox-height: 130;
+                        stroke: t >= 10 ? #d2463c : tinta;
+                        stroke-width: 1.4px;
+                        commands: "M " + (100 + 95 * Math.sin(a)) + " " + (130 - 95 * Math.cos(a)) + " L " + (100 + 104 * Math.sin(a)) + " " + (130 - 104 * Math.cos(a));
+                    }
+                    Text {
+                        x: (100 + 82 * Math.sin(a)) * 1px - 8px;
+                        y: 6px + (130 - 82 * Math.cos(a)) * 1px - 7px;
+                        width: 16px;
+                        text: t;
+                        font-size: 9px;
+                        font-weight: 700;
+                        color: t >= 10 ? #d2463c : tinta;
+                        horizontal-alignment: center;
+                    }
+                }
+                Text { x: 10px; y: parent.height - 18px; text: "REDUCCIÓN dB"; font-size: 8.5px; font-weight: 800; letter-spacing: 1px; color: tinta.with-alpha(0.7); }
+                Text { x: parent.width - 60px; y: parent.height - 24px; width: 50px; horizontal-alignment: right; text: dispositivo.din-gr < 0.05 ? "0.0" : "−" + Math.round(dispositivo.din-gr * 10) / 10; font-size: 15px; font-weight: 800; color: tinta; }
+                // La aguja.
+                Path {
+                    y: 6px;
+                    width: 200px;
+                    height: 130px;
+                    viewbox-width: 200;
+                    viewbox-height: 130;
+                    stroke: apagado ? #888888 : (opto ? #1a1410 : #ff5a4e);
+                    stroke-width: 1.8px;
+                    commands: "M 100 136 L " + (100 + 108 * Math.sin(48deg - aguja * 96deg)) + " " + (130 - 108 * Math.cos(48deg - aguja * 96deg));
+                }
+                Rectangle { x: parent.width / 2 - 7px; y: parent.height - 12px; width: 14px; height: 14px; border-radius: 7px; background: opto ? #3a3020 : #404650; }
+            }
+            // Curva de transferencia: entrada (−60..0 dB) a lo ancho, salida a lo alto.
+            Rectangle {
+                width: 150px;
+                border-radius: Tema.r-medio;
+                background: Tema.hondo;
+                border-width: 1px;
+                border-color: Tema.separador;
+                clip: true;
+                for k in 4: Rectangle { x: parent.width * (k + 1) / 5; width: 1px; background: #ffffff0a; }
+                for k in 4: Rectangle { y: parent.height * (k + 1) / 5; height: 1px; background: #ffffff0a; }
+                Rectangle { x: parent.width * dispositivo.din-umbral; width: 1px; background: Tema.medidor-ambar.with-alpha(0.45); }
+                Path {
+                    width: 100%;
+                    height: 100%;
+                    viewbox-width: 100;
+                    viewbox-height: 100;
+                    stroke: #ffffff20;
+                    stroke-width: 1px;
+                    commands: "M 0 100 L 100 0";
+                }
+                Path {
+                    width: 100%;
+                    height: 100%;
+                    viewbox-width: 100;
+                    viewbox-height: 100;
+                    stroke: apagado ? Tema.apagado : (opto ? #f0b85a : Tema.acento.brighter(0.3));
+                    stroke-width: 2px;
+                    commands: dispositivo.din-curva;
+                }
+                // El punto de la señal, sobre la curva.
+                if dispositivo.din-x > 0.01: Rectangle {
+                    x: parent.width * dispositivo.din-x - 6px;
+                    y: parent.height * dispositivo.din-y - 6px;
+                    width: 12px;
+                    height: 12px;
+                    border-radius: 6px;
+                    background: (opto ? #f0b85a : Tema.acento).with-alpha(0.3);
+                    Rectangle { x: 3px; y: 3px; width: 6px; height: 6px; border-radius: 3px; background: white; }
+                    animate x, y { duration: 60ms; }
+                }
+                Text { x: 5px; y: 3px; text: "SALIDA"; font-size: 8px; color: Tema.apagado; }
+                Text { x: parent.width - 42px; y: parent.height - 13px; text: "ENTRADA"; font-size: 8px; color: Tema.apagado; }
+            }
+            // Historial: entrada (relleno), salida (línea) y reducción (rojo, desde arriba).
+            Rectangle {
+                horizontal-stretch: 1;
+                border-radius: Tema.r-medio;
+                background: Tema.hondo;
+                border-width: 1px;
+                border-color: Tema.separador;
+                clip: true;
+                for k in 3: Rectangle { y: parent.height * (k + 1) / 4; height: 1px; background: #ffffff08; }
+                Rectangle {
+                    width: parent.width - 22px;
+                    Path { width: 100%; height: 100%; viewbox-width: 160; viewbox-height: 40; fill: #ffffff1c; commands: dispositivo.vivo-entrada; }
+                    Path { width: 100%; height: 100%; viewbox-width: 160; viewbox-height: 40; stroke: apagado ? Tema.apagado : Tema.acento.brighter(0.3); stroke-width: 1.3px; commands: dispositivo.vivo-salida; }
+                    Path { width: 100%; height: 100%; viewbox-width: 160; viewbox-height: 40; fill: Tema.medidor-rojo.with-alpha(0.3); stroke: Tema.medidor-rojo; stroke-width: 1px; commands: dispositivo.vivo-reduccion; }
+                }
+                for n[k] in [dispositivo.nivel-entrada, dispositivo.nivel-salida]: Rectangle {
+                    x: parent.width - 18px + k * 8px;
+                    y: 4px;
+                    width: 5px;
+                    height: parent.height - 8px;
+                    border-radius: 2px;
+                    background: #00000060;
+                    Rectangle {
+                        y: parent.height * (1 - Math.clamp(n, 0, 1));
+                        height: parent.height * Math.clamp(n, 0, 1);
+                        border-radius: 2px;
+                        background: n > 0.97 ? Tema.medidor-rojo : (n > 0.85 ? Tema.medidor-ambar : (k == 0 ? Tema.tenue : Tema.play));
+                    }
+                }
+                Text { x: 6px; y: 4px; text: "ENTRADA · SALIDA · REDUCCIÓN"; font-size: 8px; color: Tema.apagado; }
+            }
+        }
+        // Opto: comprimir o limitar.
+        if opto: HorizontalLayout {
+            height: 20px;
+            spacing: 5px;
+            ChipEq { texto: "Comprimir"; activo: dispositivo.parametros[2].valor < 0.5; tono: #f0b85a; clic => { parametro(2, 0); } }
+            ChipEq { texto: "Limitar"; activo: dispositivo.parametros[2].valor >= 0.5; tono: #f0b85a; clic => { parametro(2, 1); } }
+            Text { text: dispositivo.parametros[2].valor >= 0.5 ? "Limitar: ~12:1, frena los picos" : "Comprimir: ~3:1, rodilla ancha y release en dos etapas"; font-size: 9.5px; color: Tema.tenue; vertical-alignment: center; }
+        }
+        Rectangle {
+            vertical-stretch: 1;
+            for p[k] in dispositivo.parametros: PerillaParam {
+                visible: !(opto && k == 2);
+                x: (opto && k > 2 ? k - 1 : k) * 66px;
+                parametro: p;
+                apagado: apagado;
+                cambio(v) => { parametro(k, v); }
+                reiniciar => { reiniciar(k); }
             }
         }
     }
@@ -979,9 +1182,10 @@ export component Tarjeta inherits Rectangle {
     in property <bool> compacta;
     property <bool> editor: dispositivo.editor-eq && !compacta;
     property <bool> editor-voz: dispositivo.editor-voz && !compacta;
+    property <bool> editor-din: dispositivo.editor-din > 0 && !compacta;
     property <int> columnas: dispositivo.grafica > 0 ? 4 : Math.max(2, Math.min(5, Math.ceil(dispositivo.parametros.length / 2)));
     property <bool> apagado: !dispositivo.activo;
-    width: editor ? 800px : editor-voz ? 720px : Math.max(dispositivo.grafica > 0 ? 268px : 0px, columnas * 62px + 20px);
+    width: editor ? 800px : editor-voz ? 720px : editor-din ? 620px : Math.max(dispositivo.grafica > 0 ? 268px : 0px, columnas * 62px + 20px);
     border-radius: Tema.r-chico;
     background: apagado ? Tema.tira-callada : Tema.tira;
     border-width: 1px;
@@ -1172,18 +1376,25 @@ export component Tarjeta inherits Rectangle {
             parametro(k, v) => { root.parametro(k, v); }
             reiniciar(k) => { root.reiniciar(k); }
         }
-        if dispositivo.grafica > 0 && !editor: Grafica {
+        if editor-din: EditorDinamica {
+            vertical-stretch: 1;
+            dispositivo: dispositivo;
+            apagado: apagado;
+            parametro(k, v) => { root.parametro(k, v); }
+            reiniciar(k) => { root.reiniciar(k); }
+        }
+        if dispositivo.grafica > 0 && !editor && !editor-din: Grafica {
             tipo: dispositivo.grafica;
             trazo: dispositivo.trazo;
             reduccion: dispositivo.reduccion;
             apagado: apagado;
         }
-        if dispositivo.vivo: Visor {
+        if dispositivo.vivo && !editor-din: Visor {
             dispositivo: dispositivo;
             apagado: apagado;
         }
         // Perillas en filas; si no entran, se desplazan.
-        if !dispositivo.editor-eq && !editor-voz: Flickable {
+        if !dispositivo.editor-eq && !editor-voz && !editor-din: Flickable {
             // Sin arrastrar para desplazar: el arrastre es de los controles (la rueda desplaza).
             interactive: false;
             vertical-stretch: 1;
