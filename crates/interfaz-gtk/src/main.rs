@@ -88,6 +88,8 @@ button.ms.mute:checked { background: #d9a43a; color: #1a1205; }
 button.ms.solo:checked { background: #3b6fe0; color: white; }
 .cursor-reproduccion { background: white; }
 .arreglo { border-radius: 12px; }
+.transporte-barra { padding: 7px 12px; border-top: 1px solid rgba(255,255,255,0.07); background: rgba(0,0,0,0.28); }
+.dato-valor { font-size: 12px; font-weight: 800; font-feature-settings: "tnum"; }
 .estado { padding: 4px 12px; color: #8b93a3; font-size: 10px; border-top: 1px solid rgba(255,255,255,0.07); }
 "#;
 
@@ -115,6 +117,8 @@ fn icono(nombre: &str) -> Image {
         "inspector" => include_bytes!("../../interfaz/ui/iconos/inspector.svg"),
         "panel" => include_bytes!("../../interfaz/ui/iconos/panel.svg"),
         "biblioteca" => include_bytes!("../../interfaz/ui/iconos/biblioteca.svg"),
+        "atras" => br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="#000"><path d="M7.5 3.6v8.8a.6.6 0 0 1-1 .5L1.3 8.5a.6.6 0 0 1 0-1l5.2-4.4a.6.6 0 0 1 1 .5zm7 0v8.8a.6.6 0 0 1-1 .5L8.3 8.5a.6.6 0 0 1 0-1l5.2-4.4a.6.6 0 0 1 1 .5z"/></svg>"##,
+        "adelante" => br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="#000"><path d="M8.5 3.6v8.8a.6.6 0 0 0 1 .5l5.2-4.4a.6.6 0 0 0 0-1L9.5 3.1a.6.6 0 0 0-1 .5zm-7 0v8.8a.6.6 0 0 0 1 .5l5.2-4.4a.6.6 0 0 0 0-1L2.5 3.1a.6.6 0 0 0-1 .5z"/></svg>"##,
         _ => b"",
     };
     let texto = String::from_utf8_lossy(svg).replace("#000", "#dfe3ea").replacen("<svg ", "<svg width=\"32\" height=\"32\" ", 1);
@@ -167,6 +171,9 @@ fn visor(leyenda: &str, ancho: i32) -> (Caja, Label) {
     dentro.set_vexpand(true);
     let v = Label::new(None);
     v.add_css_class("valor");
+    // Ancho fijo: que el valor cambie no reacomoda la barra.
+    v.set_width_chars(((ancho - 24) / 9).max(3));
+    v.set_max_width_chars(((ancho - 24) / 9).max(3));
     let l = Label::new(Some(leyenda));
     l.add_css_class("leyenda");
     dentro.append(&v);
@@ -217,6 +224,9 @@ struct App {
     importando: RefCell<Option<Importacion>>,
     /// Seguir la reproducción y qué hacer cuando cambian las pistas (redibujar el arreglo).
     seguir: Cell<bool>,
+    /// Cuenta previa: encendida y cuántos compases.
+    cuenta: Cell<bool>,
+    cuenta_compases: Cell<u32>,
     al_cambiar: RefCell<Option<Rc<dyn Fn()>>>,
 }
 
@@ -440,6 +450,106 @@ fn mostrar_pistas(_lista: &Caja, e: &Rc<App>) {
     }
 }
 
+fn arreglo_redondeado(cr: &gtk::cairo::Context, x: f64, y: f64, w: f64, h: f64, r: f64) {
+    let r = r.min(w / 2.0).min(h / 2.0).max(0.0);
+    let pi = std::f64::consts::PI;
+    cr.new_sub_path();
+    cr.arc(x + w - r, y + r, r, -pi / 2.0, 0.0);
+    cr.arc(x + w - r, y + h - r, r, 0.0, pi / 2.0);
+    cr.arc(x + r, y + h - r, r, pi / 2.0, pi);
+    cr.arc(x + r, y + r, r, pi, 1.5 * pi);
+    cr.close_path();
+}
+
+/// Opciones del metrónomo: volumen, acento, sonido, subdivisión, acentuar el primer tiempo, sonar
+/// solo al grabar y compases de cuenta previa.
+fn opciones_metronomo(e: &Rc<App>) -> gtk::Popover {
+    let pop = gtk::Popover::new();
+    let caja = Caja::new(Orientation::Vertical, 8);
+    caja.set_margin_top(10);
+    caja.set_margin_bottom(10);
+    caja.set_margin_start(12);
+    caja.set_margin_end(12);
+    caja.set_size_request(260, -1);
+    let titulo = Label::new(Some("METRÓNOMO"));
+    titulo.add_css_class("leyenda");
+    titulo.set_halign(Align::Start);
+    caja.append(&titulo);
+    let Some(m) = e.motor.as_ref().map(|m| m.motor.clone()) else {
+        caja.append(&Label::new(Some("Sin audio")));
+        pop.set_child(Some(&caja));
+        return pop;
+    };
+    let fila = |t: &str, w: &gtk::Widget| {
+        let f = Caja::new(Orientation::Horizontal, 8);
+        let l = Label::new(Some(t));
+        l.set_halign(Align::Start);
+        l.set_hexpand(true);
+        f.append(&l);
+        w.set_size_request(140, -1);
+        f.append(w);
+        caja.append(&f);
+    };
+    let volumen = gtk::Scale::with_range(Orientation::Horizontal, -30.0, 6.0, 1.0);
+    volumen.set_value(m.clic_nivel.get() as f64);
+    let m2 = m.clone();
+    volumen.connect_value_changed(move |s| m2.clic_nivel.set(s.value() as f32));
+    fila("Volumen (dB)", volumen.upcast_ref());
+    let acento = gtk::Scale::with_range(Orientation::Horizontal, 0.0, 12.0, 1.0);
+    acento.set_value(m.clic_acento.get() as f64);
+    let m2 = m.clone();
+    acento.connect_value_changed(move |s| m2.clic_acento.set(s.value() as f32));
+    fila("Acento (dB)", acento.upcast_ref());
+    let sonido = gtk::DropDown::from_strings(&["Clásico", "Madera", "Campana", "Electrónico", "Suave"]);
+    sonido.set_selected(m.clic_sonido.load(Relaxed) as u32);
+    let m2 = m.clone();
+    sonido.connect_selected_notify(move |d| m2.clic_sonido.store(d.selected() as usize, Relaxed));
+    fila("Sonido", sonido.upcast_ref());
+    let sub = gtk::DropDown::from_strings(&["Negras", "Corcheas", "Tresillos", "Semicorcheas"]);
+    sub.set_selected(m.clic_subdivision.load(Relaxed).clamp(1, 4) as u32 - 1);
+    let m2 = m.clone();
+    sub.connect_selected_notify(move |d| m2.clic_subdivision.store(d.selected() as usize + 1, Relaxed));
+    fila("Subdivisión", sub.upcast_ref());
+    let cuenta = gtk::SpinButton::with_range(1.0, 4.0, 1.0);
+    cuenta.set_value(e.cuenta_compases.get() as f64);
+    let e2 = e.clone();
+    cuenta.connect_value_changed(move |s| e2.cuenta_compases.set(s.value() as u32));
+    fila("Cuenta previa (compases)", cuenta.upcast_ref());
+    let acentuar = gtk::CheckButton::with_label("Acentuar el primer tiempo");
+    acentuar.set_active(m.clic_acentuar.load(Relaxed));
+    let m2 = m.clone();
+    acentuar.connect_toggled(move |c| m2.clic_acentuar.store(c.is_active(), Relaxed));
+    caja.append(&acentuar);
+    let solo_rec = gtk::CheckButton::with_label("Sonar solo al grabar");
+    solo_rec.set_active(m.clic_solo_grabando.load(Relaxed));
+    let m2 = m.clone();
+    solo_rec.connect_toggled(move |c| m2.clic_solo_grabando.store(c.is_active(), Relaxed));
+    caja.append(&solo_rec);
+    pop.set_child(Some(&caja));
+    pop
+}
+
+/// Tiempo de grabación estéreo de 24 bits que entra en el disco de `dir` («41 h 12 min»).
+fn tiempo_de_grabacion(dir: &std::path::Path, sr: u32) -> Option<String> {
+    #[cfg(unix)]
+    {
+        let c = std::ffi::CString::new(dir.to_string_lossy().as_bytes()).ok()?;
+        let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
+        if unsafe { libc::statvfs(c.as_ptr(), &mut st) } != 0 {
+            return None;
+        }
+        let libres = st.f_bavail as f64 * st.f_frsize as f64;
+        let segundos = libres / (sr as f64 * 2.0 * 3.0);
+        let (h, m) = ((segundos / 3600.0) as u64, ((segundos % 3600.0) / 60.0) as u64);
+        Some(if h > 0 { format!("{h} h {m:02} min") } else { format!("{m} min") })
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (dir, sr);
+        None
+    }
+}
+
 /// Una carpeta para una canción nueva en la carpeta de proyectos («Nombre», «Nombre 2»…).
 fn carpeta_libre(nombre: &str) -> PathBuf {
     let raiz = nucleo::proyecto::Ajustes::cargar().carpeta_proyectos();
@@ -530,7 +640,7 @@ fn construir(app: &Application) {
         Ok((motor, flujos)) => (Some(Motor { motor, _flujos: Box::new(flujos) }), String::new()),
         Err(e) => (None, format!(" · sin audio: {e:#}")),
     };
-    let estado = Rc::new(App { motor, bpm: Cell::new(120.0), metrica: Cell::new((4, 4)), cargando: RefCell::new(None), dir: RefCell::new(None), cambios: Cell::new(false), metronomo: Cell::new(false), looping: Cell::new(false), atras: RefCell::new(vec![]), adelante: RefCell::new(vec![]), ultimo_paso: Cell::new(None), pistas: RefCell::new(vec![]), elegida: Cell::new(None), importando: RefCell::new(None), seguir: Cell::new(true), al_cambiar: RefCell::new(None) });
+    let estado = Rc::new(App { motor, bpm: Cell::new(120.0), metrica: Cell::new((4, 4)), cargando: RefCell::new(None), dir: RefCell::new(None), cambios: Cell::new(false), metronomo: Cell::new(false), looping: Cell::new(false), atras: RefCell::new(vec![]), adelante: RefCell::new(vec![]), ultimo_paso: Cell::new(None), pistas: RefCell::new(vec![]), elegida: Cell::new(None), importando: RefCell::new(None), seguir: Cell::new(true), cuenta: Cell::new(false), cuenta_compases: Cell::new(1), al_cambiar: RefCell::new(None) });
     estado.poner_tempo(120.0);
     estado.poner_metrica(4, 4);
     // QUANTUM_ABRIR=carpeta: abre esa canción al arrancar (pruebas y capturas).
@@ -552,6 +662,12 @@ fn construir(app: &Application) {
     logo.append(&nombre);
     logo.append(&version);
     barra.append(&logo);
+    let inicio_pagina = capsula();
+    let b_inicio = Button::with_label("Inicio");
+    b_inicio.set_detailed_action_name("app.pagina-inicio");
+    b_inicio.set_tooltip_text(Some("Página de inicio: canciones recientes"));
+    inicio_pagina.append(&b_inicio);
+    barra.append(&inicio_pagina);
 
     let vistas = capsula();
     for (k, t) in ["Arreglo", "Mixer", "Master"].iter().enumerate() {
@@ -560,21 +676,6 @@ fn construir(app: &Application) {
         vistas.append(&b);
     }
     barra.append(&vistas);
-
-    let transporte = capsula();
-    transporte.append(&boton("inicio", "app.inicio", "Ir al inicio (Inicio)"));
-    transporte.append(&boton("detener", "app.detener", "Detener (otra vez: al inicio)"));
-    let play = boton("reproducir", "app.reproducir", "Reproducir / pausa (Espacio)");
-    play.add_css_class("play");
-    transporte.append(&play);
-    let grabar = interruptor("grabar", "app.grabar", "Grabar en las pistas armadas (Ctrl+R)");
-    grabar.add_css_class("grabar");
-    transporte.append(&grabar);
-    transporte.append(&boton("final", "app.final", "Ir al final (Fin)"));
-    transporte.append(&separador());
-    transporte.append(&interruptor("loop", "app.loop", "Loop (L)"));
-    transporte.append(&interruptor("seguir", "app.seguir", "Seguir la reproducción (F)"));
-    barra.append(&transporte);
 
     let herramientas = capsula();
     for (k, (i, a)) in [("puntero", "Puntero (V)"), ("cuchilla", "Cuchilla (C)"), ("borrar", "Goma (E)"), ("silenciar", "Silenciar regiones (U)"), ("lapiz", "Lápiz: automatización (P)")].iter().enumerate() {
@@ -599,21 +700,6 @@ fn construir(app: &Application) {
     herramientas.append(&boton("lupa-menos", "app.alejar", "Alejar (Ctrl+−)"));
     herramientas.append(&boton("lupa-mas", "app.acercar", "Acercar (Ctrl++)"));
     barra.append(&herramientas);
-
-    let (caja_tiempo, tiempo) = visor("TIEMPO", 96);
-    barra.append(&caja_tiempo);
-    let compas = capsula();
-    compas.append(&interruptor("metronomo", "app.metronomo", "Metrónomo (K)"));
-    let (caja_pos, posicion) = visor("POSICIÓN", 82);
-    caja_pos.remove_css_class("visor");
-    compas.append(&caja_pos);
-    barra.append(&compas);
-    let (caja_bpm, bpm) = visor("BPM", 66);
-    caja_bpm.set_tooltip_text(Some("Tempo: rueda del mouse ±1 (Mayús ±10) · Ctrl ↑ / Ctrl ↓"));
-    barra.append(&caja_bpm);
-    let (caja_metrica, metrica) = visor("MÉTRICA", 66);
-    caja_metrica.set_tooltip_text(Some("Métrica: clic para elegir"));
-    barra.append(&caja_metrica);
 
     let espacio = Caja::new(Orientation::Horizontal, 0);
     espacio.set_hexpand(true);
@@ -686,6 +772,154 @@ fn construir(app: &Application) {
     medio.append(&columna);
     medio.append(&biblioteca);
 
+    // ── Barra de transporte (abajo): rendimiento, kHz y latencia, tiempo de grabación; tiempo,
+    // compás y transporte; metrónomo, tempo, métrica y vúmetro ──
+    let abajo = Caja::new(Orientation::Horizontal, 5);
+    abajo.add_css_class("transporte-barra");
+    let dato = |titulo: &str| {
+        let c = capsula();
+        c.add_css_class("dato");
+        let caja = Caja::new(Orientation::Vertical, 0);
+        caja.set_valign(Align::Center);
+        caja.set_margin_start(8);
+        caja.set_margin_end(8);
+        let v = Label::new(None);
+        v.add_css_class("dato-valor");
+        v.set_halign(Align::Start);
+        v.set_xalign(0.0);
+        v.set_width_chars(11);
+        let t = Label::new(Some(titulo));
+        t.add_css_class("leyenda");
+        t.set_halign(Align::Start);
+        caja.append(&v);
+        caja.append(&t);
+        c.append(&caja);
+        (c, v)
+    };
+    let rendimiento = capsula();
+    rendimiento.add_css_class("dato");
+    let midi_luz = gtk::DrawingArea::new();
+    midi_luz.set_size_request(8, 8);
+    midi_luz.set_valign(Align::Center);
+    midi_luz.set_margin_start(10);
+    midi_luz.set_tooltip_text(Some("Actividad MIDI (los teclados se conectan en una próxima etapa)"));
+    midi_luz.set_draw_func(|_, cr, w, h| {
+        cr.arc(w as f64 / 2.0, h as f64 / 2.0, w.min(h) as f64 / 2.0, 0.0, std::f64::consts::TAU);
+        cr.set_source_rgba(1.0, 1.0, 1.0, 0.18);
+        let _ = cr.fill();
+    });
+    let caja_rend = Caja::new(Orientation::Vertical, 0);
+    caja_rend.set_valign(Align::Center);
+    caja_rend.set_margin_start(6);
+    caja_rend.set_margin_end(8);
+    let dsp = Label::new(Some("DSP 0 %"));
+    dsp.set_width_chars(8);
+    dsp.set_xalign(0.0);
+    dsp.add_css_class("dato-valor");
+    dsp.set_halign(Align::Start);
+    let t_rend = Label::new(Some("MIDI · RENDIMIENTO"));
+    t_rend.add_css_class("leyenda");
+    caja_rend.append(&dsp);
+    caja_rend.append(&t_rend);
+    rendimiento.append(&midi_luz);
+    rendimiento.append(&caja_rend);
+    abajo.append(&rendimiento);
+    let (caja_khz, khz) = dato("KHZ · LATENCIA");
+    abajo.append(&caja_khz);
+    let (caja_disco, disco) = dato("GRABACIÓN LIBRE");
+    caja_disco.set_tooltip_text(Some("Tiempo de grabación estéreo de 24 bits que entra en el disco de la canción"));
+    abajo.append(&caja_disco);
+    let izquierda_esp = Caja::new(Orientation::Horizontal, 0);
+    izquierda_esp.set_hexpand(true);
+    abajo.append(&izquierda_esp);
+    let (caja_tiempo, tiempo) = visor("SEGUNDOS", 86);
+    abajo.append(&caja_tiempo);
+    let (caja_pos, posicion) = visor("COMPASES", 74);
+    abajo.append(&caja_pos);
+    let transporte = capsula();
+    transporte.append(&boton("inicio", "app.inicio", "Ir al inicio (Inicio)"));
+    transporte.append(&boton("atras", "app.atras", "Un compás atrás (,)"));
+    transporte.append(&boton("adelante", "app.adelante", "Un compás adelante (.)"));
+    transporte.append(&boton("detener", "app.detener", "Detener (otra vez: al inicio)"));
+    let play = boton("reproducir", "app.reproducir", "Reproducir / pausa (Espacio)");
+    play.add_css_class("play");
+    transporte.append(&play);
+    let grabar = interruptor("grabar", "app.grabar", "Grabar en las pistas armadas (Ctrl+R)");
+    grabar.add_css_class("grabar");
+    transporte.append(&grabar);
+    transporte.append(&separador());
+    transporte.append(&interruptor("loop", "app.loop", "Loop (L)"));
+    transporte.append(&interruptor("seguir", "app.seguir", "Seguir la reproducción (F)"));
+    abajo.append(&transporte);
+    let (caja_loop, loop_txt) = visor("LOOP", 76);
+    abajo.append(&caja_loop);
+    let derecha_esp = Caja::new(Orientation::Horizontal, 0);
+    derecha_esp.set_hexpand(true);
+    abajo.append(&derecha_esp);
+    // Metrónomo: encender, cuenta previa y todas sus opciones.
+    let metro = capsula();
+    metro.append(&interruptor("metronomo", "app.metronomo", "Metrónomo (K)"));
+    let cuenta_b = ToggleButton::with_label("1·2");
+    cuenta_b.set_detailed_action_name("app.cuenta");
+    cuenta_b.set_tooltip_text(Some("Cuenta previa antes de reproducir"));
+    metro.append(&cuenta_b);
+    let opciones = gtk::MenuButton::new();
+    opciones.set_child(Some(&Label::new(Some("⋯"))));
+    opciones.set_tooltip_text(Some("Opciones del metrónomo"));
+    opciones.set_popover(Some(&opciones_metronomo(&estado)));
+    metro.append(&opciones);
+    abajo.append(&metro);
+    let (caja_bpm, bpm) = visor("TEMPO", 60);
+    caja_bpm.set_tooltip_text(Some("Tempo: rueda del mouse ±1 (Mayús ±10) · Ctrl ↑ / Ctrl ↓"));
+    abajo.append(&caja_bpm);
+    let (caja_metrica, metrica) = visor("MÉTRICA", 58);
+    caja_metrica.set_tooltip_text(Some("Métrica: clic para elegir"));
+    abajo.append(&caja_metrica);
+    // Vúmetro del master.
+    let vu_caja = capsula();
+    let vu = gtk::DrawingArea::new();
+    vu.set_size_request(104, 28);
+    vu.set_valign(Align::Center);
+    vu.set_margin_start(8);
+    vu.set_margin_end(8);
+    vu.set_tooltip_text(Some("Nivel del master (−60 a 0 dBFS)"));
+    let nivel_vu = Rc::new(Cell::new((0f32, 0f32)));
+    {
+        let n = nivel_vu.clone();
+        vu.set_draw_func(move |_, cr, w, h| {
+            let (w, h) = (w as f64, h as f64);
+            let (nivel, pico) = n.get();
+            let pos = |x: f32| (((20.0 * x.max(1e-6).log10() + 60.0) / 60.0).clamp(0.0, 1.0)) as f64;
+            let (barra_h, y) = (8.0, 4.0);
+            // Segmentos encendidos hasta el nivel: verde, ámbar desde −12 dB, rojo desde −3 dB.
+            let n = 32;
+            let ancho_seg = w / n as f64;
+            for k in 0..n {
+                let f = (k as f64 + 0.5) / n as f64;
+                let db = f * 60.0 - 60.0;
+                let (r, g, b) = if db >= -3.0 { (0.85, 0.28, 0.24) } else if db >= -12.0 { (0.85, 0.64, 0.23) } else { (0.30, 0.76, 0.54) };
+                let encendido = f <= pos(nivel);
+                cr.set_source_rgba(r, g, b, if encendido { 1.0 } else { 0.13 });
+                arreglo_redondeado(cr, k as f64 * ancho_seg + 0.5, y, ancho_seg - 1.5, barra_h, 1.5);
+                let _ = cr.fill();
+            }
+            cr.set_source_rgba(1.0, 1.0, 1.0, 0.9);
+            cr.rectangle((w * pos(pico) - 1.0).max(0.0), y - 1.0, 2.0, barra_h + 2.0);
+            let _ = cr.fill();
+            // Escala: −48, −24, −12, 0.
+            cr.set_source_rgba(0.55, 0.58, 0.64, 1.0);
+            cr.select_font_face("Noto Sans", gtk::cairo::FontSlant::Normal, gtk::cairo::FontWeight::Normal);
+            cr.set_font_size(7.5);
+            for db in [-48.0f32, -24.0, -12.0, 0.0] {
+                let x = w * pos(10f32.powf(db / 20.0)).min(0.999);
+                cr.move_to((x - 6.0).clamp(0.0, w - 10.0), h - 2.0);
+                let _ = cr.show_text(&format!("{}", db as i32));
+            }
+        });
+    }
+    vu_caja.append(&vu);
+    abajo.append(&vu_caja);
+
     let estado_txt = Label::new(Some(&format!("QUANTUM GTK · {} efectos de QUANTUM{aviso_motor}", nucleo::efectos::catalogo(false).len())));
     estado_txt.add_css_class("estado");
     estado_txt.set_halign(Align::Start);
@@ -695,6 +929,7 @@ fn construir(app: &Application) {
     raiz.append(&gtk::PopoverMenuBar::from_model(Some(&menus())));
     raiz.append(&barra);
     raiz.append(&medio);
+    raiz.append(&abajo);
     raiz.append(&estado_txt);
     let ventana = ApplicationWindow::builder().application(app).title("QUANTUM").default_width(1440).default_height(880).child(&raiz).build();
     ventana.add_css_class("quantum");
@@ -900,8 +1135,14 @@ fn construir(app: &Application) {
         accion("reproducir", Box::new(move || {
             if let Some(m) = &e.motor {
                 let v = !m.motor.playing.load(Relaxed);
-                m.motor.playing.store(v, Relaxed);
-                avisar(if v { "Reproduciendo" } else { "En pausa" });
+                if v && e.cuenta.get() {
+                    // Cuenta previa: suena el clic y después arranca.
+                    m.motor.empezar_cuenta(e.cuenta_compases.get(), false);
+                    avisar("Cuenta previa…");
+                } else {
+                    m.motor.playing.store(v, Relaxed);
+                    avisar(if v { "Reproduciendo" } else { "En pausa" });
+                }
             }
         }));
     }
@@ -914,6 +1155,31 @@ fn construir(app: &Application) {
                 m.motor.pos.store(0, Relaxed);
             }
         }));
+    }
+    {
+        let (pila, lista, e) = (pila.clone(), lista.clone(), estado.clone());
+        accion("pagina-inicio", Box::new(move || {
+            mostrar_recientes(&lista, &e);
+            pila.set_visible_child_name(if pila.visible_child_name().as_deref() == Some("inicio") && e.dir.borrow().is_some() { "arreglo" } else { "inicio" });
+        }));
+    }
+    for (nombre, signo) in [("atras", -1.0f64), ("adelante", 1.0)] {
+        let e = estado.clone();
+        accion(nombre, Box::new(move || {
+            if let Some(m) = &e.motor {
+                let (n, d) = e.metrica.get();
+                let compas = 60.0 / e.bpm.get() as f64 * 4.0 / d as f64 * n as f64 * m.motor.sample_rate as f64;
+                let pos = m.motor.pos.load(Relaxed) as f64;
+                // Al compás anterior o siguiente (si está justo en uno, salta uno entero).
+                let k = (pos / compas + if signo < 0.0 { -1e-6 } else { 1e-6 }).floor() + if signo > 0.0 { 1.0 } else { 0.0 };
+                let k = if signo < 0.0 && (pos / compas - k).abs() < 1e-3 { k - 1.0 } else { k };
+                m.motor.pos.store((k.max(0.0) * compas) as u64, Relaxed);
+            }
+        }));
+    }
+    {
+        let e = estado.clone();
+        interruptor_accion("cuenta", false, Box::new(move |v| e.cuenta.set(v)));
     }
     {
         let e = estado.clone();
@@ -1031,7 +1297,7 @@ fn construir(app: &Application) {
         app.set_accels_for_action(a, teclas);
     }
     app.set_accels_for_action("app.rehacer", &["<Control><Shift>z", "<Control>y"]);
-    for (a, t) in [("app.renombrar", "F2"), ("app.importar", "<Control><Shift>i"), ("app.nueva", "<Control>n"), ("app.guardar-como", "<Control><Shift>s"), ("app.nueva-audio", "<Control>t"), ("app.nueva-instrumento", "<Control><Shift>t"), ("app.duplicar", "<Control>d"), ("app.eliminar", "<Control>Delete")] {
+    for (a, t) in [("app.renombrar", "F2"), ("app.atras", "comma"), ("app.adelante", "period"), ("app.importar", "<Control><Shift>i"), ("app.nueva", "<Control>n"), ("app.guardar-como", "<Control><Shift>s"), ("app.nueva-audio", "<Control>t"), ("app.nueva-instrumento", "<Control><Shift>t"), ("app.duplicar", "<Control>d"), ("app.eliminar", "<Control>Delete")] {
         app.set_accels_for_action(a, &[t]);
     }
 
@@ -1065,6 +1331,8 @@ fn construir(app: &Application) {
         let previo = Rc::new(Cell::new((u64::MAX, false, 0f32, (0u32, 0u32))));
         let (img_play, img_pausa) = (icono("reproducir"), icono("pausa"));
         let (lista, titulo_vista, detalle, estado_txt, app, ventana, pila, arr) = (lista.clone(), titulo_vista.clone(), detalle.clone(), estado_txt.clone(), app.clone(), ventana.clone(), pila.clone(), arr.clone());
+        let (dsp, khz, disco, loop_txt, vu, nivel_vu) = (dsp.clone(), khz.clone(), disco.clone(), loop_txt.clone(), vu.clone(), nivel_vu.clone());
+        let cuadro = Cell::new(0u32);
         let titulo_previo = RefCell::new(String::new());
         glib::timeout_add_local(std::time::Duration::from_millis(33), move || {
             // Canción leída en otro hilo: al motor y a la vista.
@@ -1099,6 +1367,39 @@ fn construir(app: &Application) {
                         estado_txt.set_text(&if c.avisos.is_empty() { format!("«{}» abierta", c.titulo) } else { format!("«{}» abierta · {}", c.titulo, c.avisos.join(" · ")) });
                     }
                     Err(err) => estado_txt.set_text(&format!("No se pudo abrir {}: {err}", dir.display())),
+                }
+            }
+            // Barra de transporte: vúmetro (cada cuadro), rendimiento, kHz y latencia, loop (cada
+            // medio segundo) y tiempo de grabación en disco (cada 3 s).
+            if let Some(m) = &e.motor {
+                let p = m.motor.master.meter.take();
+                let (nivel, pico) = nivel_vu.get();
+                // Debajo de −80 dB es cero: en silencio no se redibuja nada.
+                let corte = |x: f32| if x < 1e-4 { 0.0 } else { x };
+                let nivel = corte(p.max(nivel * 0.82));
+                let pico = corte(if p >= pico { p } else { pico * 0.985 });
+                if (nivel, pico) != nivel_vu.get() {
+                    nivel_vu.set((nivel, pico));
+                    vu.queue_draw();
+                }
+                let k = cuadro.get().wrapping_add(1);
+                cuadro.set(k);
+                if k % 15 == 0 {
+                    dsp.set_text(&format!("DSP {:.0} %", m.motor.carga.get() * 100.0));
+                    let sr = m.motor.sample_rate as f32;
+                    let bloque = m.motor.bloque.load(Relaxed).max(1) as f32;
+                    khz.set_text(&format!("{:.1} kHz · {:.1} ms", sr / 1000.0, bloque / sr * 1000.0));
+                    let (a, b) = (m.motor.loop_start.load(Relaxed) as f64 / sr as f64, m.motor.loop_end.load(Relaxed) as f64 / sr as f64);
+                    let compas_de = |t: f64| {
+                        let (n, d) = e.metrica.get();
+                        let tiempos = t * e.bpm.get() as f64 / 60.0 * d as f64 / 4.0;
+                        format!("{}.{}", (tiempos / n as f64) as u64 + 1, (tiempos % n as f64) as u64 + 1)
+                    };
+                    loop_txt.set_text(&if b > a { format!("{} – {}", compas_de(a), compas_de(b)) } else { "—".into() });
+                }
+                if k % 90 == 1 {
+                    let dir = e.dir.borrow().clone().unwrap_or_else(|| nucleo::proyecto::Ajustes::cargar().carpeta_proyectos());
+                    disco.set_text(&tiempo_de_grabacion(&dir, m.motor.sample_rate).unwrap_or_else(|| "—".into()));
                 }
             }
             // Audio importado: una pista nueva por archivo.
@@ -1172,18 +1473,29 @@ fn capturar_si_se_pide(app: &Application, ventana: &ApplicationWindow) {
     let (app, ventana) = (app.clone(), ventana.clone());
     let espera = std::env::var("QUANTUM_CAPTURA_ESPERA").ok().and_then(|v| v.parse().ok()).unwrap_or(2000);
     glib::timeout_add_local_once(std::time::Duration::from_millis(espera), move || {
-        let (w, h) = (ventana.width() as f64, ventana.height() as f64);
-        let pintable = gtk::WidgetPaintable::new(Some(&ventana));
-        let snapshot = gtk::Snapshot::new();
-        pintable.snapshot(&snapshot, w, h);
-        match (snapshot.to_node(), ventana.native().and_then(|n| n.renderer())) {
-            (Some(nodo), Some(r)) => match r.render_texture(&nodo, None).save_to_png(&ruta) {
-                Ok(()) => println!("Captura guardada en {ruta}"),
-                Err(e) => eprintln!("No se pudo guardar la captura: {e}"),
-            },
-            _ => eprintln!("No se pudo dibujar la ventana para la captura"),
-        }
-        app.quit();
+        // La foto se saca justo después de que GTK termina de dibujar un cuadro (si no, un cambio
+        // de tamaño a mitad de camino la deja vacía).
+        let Some(reloj) = ventana.frame_clock() else { return };
+        let hecho = Rc::new(Cell::new(false));
+        let (v2, app2, ruta2, hecho2) = (ventana.clone(), app.clone(), ruta.clone(), hecho.clone());
+        reloj.connect_after_paint(move |_| {
+            if hecho2.replace(true) {
+                return;
+            }
+            let (w, h) = (v2.width() as f64, v2.height() as f64);
+            let pintable = gtk::WidgetPaintable::new(Some(&v2));
+            let snapshot = gtk::Snapshot::new();
+            pintable.snapshot(&snapshot, w, h);
+            match (snapshot.to_node(), v2.native().and_then(|n| n.renderer())) {
+                (Some(nodo), Some(r)) => match r.render_texture(&nodo, None).save_to_png(&ruta2) {
+                    Ok(()) => println!("Captura guardada en {ruta2}"),
+                    Err(e) => eprintln!("No se pudo guardar la captura: {e}"),
+                },
+                (n, r) => eprintln!("No se pudo dibujar la ventana para la captura (nodo: {}, renderizador: {})", n.is_some(), r.is_some()),
+            }
+            app2.quit();
+        });
+        ventana.queue_draw();
     });
 }
 

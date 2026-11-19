@@ -10,6 +10,8 @@ name = "quantum-gtk"
 path = "src/main.rs"
 
 [dependencies]
+# Espacio libre en el disco (tiempo de grabación disponible).
+libc = "0.2"
 # La lógica sin interfaz, compartida con la interfaz de Slint (el motor se suma en la etapa 1).
 nucleo = { version = "0.62.5", path = "../nucleo" }
 # El motor de audio (transporte, metrónomo, tempo).

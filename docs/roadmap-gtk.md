@@ -374,3 +374,11 @@ Se marca ✅ cuando la versión GTK lo hace igual o mejor.
 - **Clics:** en la regla y en los carriles llevan el cursor; en las cabeceras eligen la pista; M y S funcionan.
 
 **Falta:** elegir, mover, recortar, dividir y borrar regiones; fundidos; automatización; soltar archivos; alto de pista ajustable.
+
+### Distribución como Studio Pro (hecha)
+
+- **Arriba:** menús, Inicio (página de canciones), vistas, herramientas, imán, rejilla, zoom y paneles.
+- **Abajo, barra de transporte:**
+  - rendimiento (MIDI y DSP), kHz y latencia, tiempo de grabación libre en disco;
+  - segundos y compases, transporte (inicio, compás atrás y adelante, detener, reproducir, grabar, loop, seguir) y rango del loop;
+  - metrónomo con cuenta previa y opciones (volumen, acento, sonido, subdivisión, compases de cuenta, acentuar, solo al grabar), tempo, métrica y vúmetro del master.
