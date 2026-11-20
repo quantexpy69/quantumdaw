@@ -13,6 +13,7 @@ mod preferencias;
 mod pianoroll;
 mod editores;
 mod master;
+mod region_ui;
 
 use gtk::prelude::*;
 use gtk::{Align, Application, ApplicationWindow, Box as Caja, Button, CssProvider, Image, Label, Orientation, ToggleButton, gdk, gio, glib};
@@ -291,6 +292,8 @@ struct App {
     /// Cadena de efectos copiada (para pegar en otra pista) y último autoguardado.
     cadena_copiada: RefCell<Vec<nucleo::cancion::CopiaFx>>,
     autoguardado: Cell<std::time::Instant>,
+    /// Aviso para la barra de estado desde cualquier parte (el refresco lo muestra).
+    aviso: RefCell<Option<String>>,
 }
 
 impl App {
@@ -359,7 +362,7 @@ impl App {
         m.motor.pos.store(0, Relaxed);
         let ich = m.motor.in_channels;
         for p in &c.pistas {
-            p.params.auto_read.store(!p.vol_auto.is_empty() || !p.pan_auto.is_empty(), Relaxed);
+            p.params.auto_read.store(!p.auto_apagada && (!p.vol_auto.is_empty() || !p.pan_auto.is_empty()), Relaxed);
         }
         m.motor.graph.store(Arc::new(c.pistas.iter().map(|p| nucleo::pista::nodo(p, ich, None)).collect()));
         m.motor.master_fx.store(Arc::new(c.master_fx.clone()));
@@ -460,13 +463,14 @@ impl App {
         let pistas = self.pistas.borrow();
         // La automatización mueve fader y panorama si la pista tiene puntos.
         for p in pistas.iter() {
-            p.params.auto_read.store(!p.vol_auto.is_empty() || !p.pan_auto.is_empty(), Relaxed);
+            p.params.auto_read.store(!p.auto_apagada && (!p.vol_auto.is_empty() || !p.pan_auto.is_empty()), Relaxed);
         }
         m.motor.graph.store(Arc::new(pistas.iter().map(|p| nucleo::pista::nodo(p, ich, None)).collect()));
     }
     fn guardar(&self) -> Result<String, String> {
         let Some(dir) = self.dir.borrow().clone() else { return Err("No hay una canción abierta".into()) };
-        let a = nucleo::cancion::Ajustes { bpm: self.bpm.get(), metrica: self.metrica.get(), metronomo: self.metronomo.get(), looping: self.looping.get() };
+        let loop_secs = self.motor.as_ref().map_or((0.0, 0.0), |m| (m.motor.loop_start.load(Relaxed) as f64 / m.motor.sample_rate as f64, m.motor.loop_end.load(Relaxed) as f64 / m.motor.sample_rate as f64));
+        let a = nucleo::cancion::Ajustes { bpm: self.bpm.get(), metrica: self.metrica.get(), metronomo: self.metronomo.get(), looping: self.looping.get(), loop_secs };
         nucleo::cancion::guardar(&dir, &a, &self.pistas.borrow(), self.motor.as_ref().map_or(48_000, |m| m.motor.sample_rate)).map_err(|e| format!("No se pudo guardar: {e:#}"))?;
         if let Some(mo) = &self.motor {
             nucleo::cancion::guardar_master(&dir, &mo.motor.master_fx.load()).map_err(|e| format!("No se pudo guardar el Master: {e:#}"))?;
@@ -532,7 +536,7 @@ fn menus() -> gio::Menu {
     let transporte = menu(&[
         seccion(&[("Reproducir / pausa", "app.reproducir"), ("Detener", "app.detener"), ("Grabar", "app.grabar")]),
         seccion(&[("Ir al inicio", "app.inicio"), ("Ir al final", "app.final")]),
-        seccion(&[("Loop", "app.loop"), ("Seguir la reproducción", "app.seguir"), ("Metrónomo", "app.metronomo")]),
+        seccion(&[("Loop", "app.loop"), ("Quitar el loop", "app.quitar-loop"), ("Seguir la reproducción", "app.seguir"), ("Metrónomo", "app.metronomo")]),
         seccion(&[("Subir el tempo", "app.tempo-mas"), ("Bajar el tempo", "app.tempo-menos")]),
     ]);
     transporte.append_submenu(Some("Métrica"), &seccion(&[("2/4", "app.metrica::2/4"), ("3/4", "app.metrica::3/4"), ("4/4", "app.metrica::4/4"), ("5/4", "app.metrica::5/4"), ("6/8", "app.metrica::6/8"), ("7/8", "app.metrica::7/8")]));
@@ -767,7 +771,7 @@ fn construir(app: &Application) {
         Ok((motor, flujos)) => (Some(Motor { motor, _flujos: Box::new(flujos) }), String::new()),
         Err(e) => (None, format!(" · sin audio: {e:#}")),
     };
-    let estado = Rc::new(App { motor, bpm: Cell::new(120.0), metrica: Cell::new((4, 4)), cargando: RefCell::new(None), dir: RefCell::new(None), cambios: Cell::new(false), metronomo: Cell::new(false), looping: Cell::new(false), atras: RefCell::new(vec![]), adelante: RefCell::new(vec![]), ultimo_paso: Cell::new(None), pistas: RefCell::new(vec![]), elegida: Cell::new(None), importando: RefCell::new(None), seguir: Cell::new(true), herramienta: Cell::new(0), iman: Cell::new(true), rejilla: Cell::new(4), region: Cell::new(None), portapapeles: RefCell::new(None), midi: RefCell::new(None), midi_nombres: RefCell::new(vec![]), cuenta: Cell::new(false), cuenta_compases: Cell::new(1), al_cambiar: RefCell::new(None), niveles: RefCell::new(vec![]), nivel_master: Cell::new(0.0), grabacion: RefCell::new(Default::default()), ventanas: RefCell::new(Default::default()), cadena_copiada: RefCell::new(vec![]), autoguardado: Cell::new(std::time::Instant::now()) });
+    let estado = Rc::new(App { motor, bpm: Cell::new(120.0), metrica: Cell::new((4, 4)), cargando: RefCell::new(None), dir: RefCell::new(None), cambios: Cell::new(false), metronomo: Cell::new(false), looping: Cell::new(false), atras: RefCell::new(vec![]), adelante: RefCell::new(vec![]), ultimo_paso: Cell::new(None), pistas: RefCell::new(vec![]), elegida: Cell::new(None), importando: RefCell::new(None), seguir: Cell::new(true), herramienta: Cell::new(0), iman: Cell::new(true), rejilla: Cell::new(4), region: Cell::new(None), portapapeles: RefCell::new(None), midi: RefCell::new(None), midi_nombres: RefCell::new(vec![]), cuenta: Cell::new(false), cuenta_compases: Cell::new(1), al_cambiar: RefCell::new(None), niveles: RefCell::new(vec![]), nivel_master: Cell::new(0.0), grabacion: RefCell::new(Default::default()), ventanas: RefCell::new(Default::default()), cadena_copiada: RefCell::new(vec![]), autoguardado: Cell::new(std::time::Instant::now()), aviso: RefCell::new(None) });
     // Plugins VST3, VST2 y LV2: se buscan en otro hilo; el catálogo de efectos los suma al terminar.
     nucleo::plugins::buscar(nucleo::plugins::carpetas(&nucleo::proyecto::Ajustes::cargar()));
     if let Some(mo) = &estado.motor {
@@ -1502,6 +1506,20 @@ fn construir(app: &Application) {
         }));
     }
     {
+        // Quitar el loop: lo apaga y borra su rango (doble clic dentro del loop en la regla).
+        let (e, avisar) = (estado.clone(), avisar.clone());
+        accion("quitar-loop", Box::new(move || {
+            if let Some(m) = &e.motor {
+                m.motor.looping.store(false, Relaxed);
+                m.motor.loop_start.store(0, Relaxed);
+                m.motor.loop_end.store(0, Relaxed);
+            }
+            e.looping.set(false);
+            e.cambios.set(true);
+            avisar("Loop quitado (arrastra en la regla para marcar otro)");
+        }));
+    }
+    {
         let e = estado.clone();
         interruptor_accion("seguir", true, Box::new(move |v| e.seguir.set(v)));
     }
@@ -1664,7 +1682,7 @@ fn construir(app: &Application) {
         let (inspector, insp_caja) = (inspector.clone(), insp_caja.clone());
         let roll = roll.clone();
         let mas = mas.clone();
-        let insp_previo = Cell::new((Some(usize::MAX), usize::MAX));
+        let insp_previo = Cell::new((Some(usize::MAX), usize::MAX, None::<(usize, usize)>));
         let (midi_luz, luz_midi) = (midi_luz.clone(), luz_midi.clone());
         let ultimo_midi = Cell::new(std::time::Instant::now());
         let apagar_en = Cell::new(std::time::Instant::now());
@@ -1769,6 +1787,15 @@ fn construir(app: &Application) {
                         arr.redibujar();
                     }
                 }
+                // El botón de loop sigue al motor (se enciende al marcar un rango en la regla).
+                let en_loop = m.motor.looping.load(Relaxed);
+                if let Some(a) = app.lookup_action("loop").and_downcast::<gio::SimpleAction>()
+                    && a.state().and_then(|s| s.get::<bool>()) != Some(en_loop)
+                {
+                    a.set_state(&en_loop.to_variant());
+                    e.looping.set(en_loop);
+                    arr.redibujar();
+                }
                 let grabando = e.grabando();
                 if let Some(a) = app.lookup_action("grabar").and_downcast::<gio::SimpleAction>()
                     && a.state().and_then(|s| s.get::<bool>()) != Some(grabando)
@@ -1853,15 +1880,18 @@ fn construir(app: &Application) {
             arr.tick(pos as f64 / sr as f64, sonando, e.seguir.get());
             // Inspector: se vuelve a llenar cuando cambia la pista elegida o la cantidad de pistas.
             if inspector.is_visible() {
-                let ahora = (e.elegida.get(), e.pistas.borrow().len());
+                let ahora = (e.elegida.get(), e.pistas.borrow().len(), e.region.get());
                 if insp_previo.replace(ahora) != ahora {
                     inspector::llenar(&e, ahora.0.filter(|&k| k < ahora.1), &insp_caja);
                 }
             } else {
-                insp_previo.set((Some(usize::MAX), usize::MAX));
+                insp_previo.set((Some(usize::MAX), usize::MAX, None));
             }
             if pila.visible_child_name().as_deref() == Some("master") {
                 mas.tick();
+            }
+            if let Some(t) = e.aviso.borrow_mut().take() {
+                estado_txt.set_text(&t);
             }
             if roll.raiz.is_visible() && roll.raiz.is_mapped() {
                 roll.tick();

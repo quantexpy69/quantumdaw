@@ -77,8 +77,51 @@ pub fn llenar(e: &Rc<App>, k: Option<usize>, caja: &Caja) {
             avisar_cambio(&e);
         });
     }
+    // La región elegida de esta pista (si hay): sus ediciones primero.
+    if let Some((rk, rj)) = e.region.get().filter(|r| r.0 == k) {
+        region(e, rk, rj, caja);
+    }
     caja.append(&leyenda(&format!("PISTA {} · {}", k + 1, if es_bus { "BUS" } else { match tipo { TipoPista::Audio => "AUDIO", TipoPista::Instrumento => "INSTRUMENTO", TipoPista::Video => "VIDEO" } })));
     caja.append(&nombre_e);
+    // Color de la pista.
+    let colores = gtk::FlowBox::new();
+    colores.set_selection_mode(gtk::SelectionMode::None);
+    colores.set_max_children_per_line(12);
+    colores.set_min_children_per_line(12);
+    let actual = e.pistas.borrow()[k].color;
+    for &c in nucleo::pista::COLORES.iter() {
+        let b = Button::new();
+        b.set_size_request(16, 16);
+        b.add_css_class("muestra-color");
+        let prov = gtk::CssProvider::new();
+        prov.load_from_string(&format!("button {{ background: #{c:06x}; min-width: 14px; min-height: 14px; padding: 0; border-radius: 4px; {} }}", if c == actual { "box-shadow: 0 0 0 2px white;" } else { "" }));
+        #[allow(deprecated)]
+        b.style_context().add_provider(&prov, gtk::STYLE_PROVIDER_PRIORITY_USER);
+        let (e, cj) = (e.clone(), caja.clone());
+        b.connect_clicked(move |_| {
+            if let Some(p) = e.pistas.borrow_mut().get_mut(k) {
+                p.color = c;
+            }
+            avisar_cambio(&e);
+            refrescar(&e, k, &cj);
+        });
+        colores.insert(&b, -1);
+    }
+    caja.append(&colores);
+    // Automatización: leerla o apagarla (queda guardada, solo no suena).
+    let auto = gtk::DropDown::from_strings(&["Leer", "Apagada"]);
+    auto.set_selected(if e.pistas.borrow()[k].auto_apagada { 1 } else { 0 });
+    {
+        let e = e.clone();
+        auto.connect_selected_notify(move |d| {
+            if let Some(p) = e.pistas.borrow_mut().get_mut(k) {
+                p.auto_apagada = d.selected() == 1;
+            }
+            e.reconstruir();
+            avisar_cambio(&e);
+        });
+    }
+    caja.append(&fila("Automatización", &auto));
 
     // Entrada (pistas de audio que no son bus) y su ganancia.
     if tipo == TipoPista::Audio && !es_bus {
@@ -282,6 +325,176 @@ pub fn llenar(e: &Rc<App>, k: Option<usize>, caja: &Caja) {
         });
     }
     caja.append(&fx);
+}
+
+/// Ediciones de la región `j` de la pista `k`: ganancia, fundidos, medir LUFS y pico, normalizar,
+/// tono, velocidad y edición rápida.
+fn region(e: &Rc<App>, k: usize, j: usize, caja: &Caja) {
+    let Some(c) = e.pistas.borrow().get(k).and_then(|p| p.clips.get(j)).cloned() else { return };
+    let es_midi = c.notes().is_some();
+    let sr = e.motor.as_ref().map_or(48_000, |m| m.motor.sample_rate) as f64;
+    let nombre = c.buf().map(|b| b.file.rsplit('/').next().unwrap_or(&b.file).trim_end_matches(".wav").to_string()).unwrap_or_else(|| "Región MIDI".into());
+    caja.append(&leyenda("REGIÓN ELEGIDA"));
+    let l = Label::new(Some(&nombre));
+    l.add_css_class("nombre");
+    l.set_halign(Align::Start);
+    l.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
+    caja.append(&l);
+    let info = Label::new(Some(&format!("Desde {:.2} s · dura {:.2} s{}", c.start as f64 / sr, c.len as f64 / sr, if es_midi { format!(" · {} notas", c.notes().map_or(0, |n| n.len())) } else { String::new() })));
+    info.add_css_class("info");
+    info.set_halign(Align::Start);
+    caja.append(&info);
+    if !es_midi {
+        // Ganancia de la región (se aplica al soltar el deslizador, rehaciendo el grafo).
+        let g = gtk::Scale::with_range(Orientation::Horizontal, -48.0, 24.0, 0.5);
+        g.set_value(if c.gain <= 0.0 { -48.0 } else { 20.0 * (c.gain as f64).log10() });
+        g.set_draw_value(true);
+        g.set_value_pos(gtk::PositionType::Right);
+        g.add_mark(0.0, gtk::PositionType::Bottom, None);
+        {
+            let e = e.clone();
+            g.connect_value_changed(move |s| {
+                if let Some(c) = e.pistas.borrow_mut().get_mut(k).and_then(|p| p.clips.get_mut(j)) {
+                    c.gain = if s.value() <= -47.9 { 0.0 } else { 10f32.powf(s.value() as f32 / 20.0) };
+                }
+                e.reconstruir();
+                e.cambios.set(true);
+                let f = e.al_cambiar.borrow().clone();
+                if let Some(f) = f {
+                    f();
+                }
+            });
+        }
+        caja.append(&fila("Ganancia dB", &g));
+        // Fundidos en ms.
+        for (t, de_entrada) in [("Fundido entra", true), ("Fundido sale", false)] {
+            let s = gtk::SpinButton::with_range(0.0, (c.len as f64 / sr * 1000.0 / 2.0).max(1.0), 5.0);
+            s.set_value((if de_entrada { c.fade_in } else { c.fade_out }) as f64 / sr * 1000.0);
+            let e = e.clone();
+            s.connect_value_changed(move |s| {
+                if let Some(c) = e.pistas.borrow_mut().get_mut(k).and_then(|p| p.clips.get_mut(j)) {
+                    let f = (s.value() / 1000.0 * sr) as u64;
+                    if de_entrada { c.fade_in = f } else { c.fade_out = f }
+                }
+                e.reconstruir();
+                e.cambios.set(true);
+                let f = e.al_cambiar.borrow().clone();
+                if let Some(f) = f {
+                    f();
+                }
+            });
+            caja.append(&fila(&format!("{t} ms"), &s));
+        }
+        // Medir y normalizar.
+        let medida = Label::new(Some("Sonoridad: — · pico: —"));
+        medida.add_css_class("valor-fx");
+        medida.set_halign(Align::Start);
+        let medir = Button::with_label("Medir LUFS");
+        medir.add_css_class("chico");
+        {
+            let (e, medida) = (e.clone(), medida.clone());
+            medir.connect_clicked(move |_| {
+                let c = e.pistas.borrow().get(k).and_then(|p| p.clips.get(j)).cloned();
+                if let Some((l, p)) = c.and_then(|c| nucleo::edicion::medir(&c, sr as u32)) {
+                    medida.set_text(&format!("Sonoridad: {} · pico: {p:+.1} dBFS", if l <= -70.0 { "silencio".into() } else { format!("{l:.1} LUFS") }));
+                }
+            });
+        }
+        let f = Caja::new(Orientation::Horizontal, 6);
+        f.append(&medir);
+        f.append(&medida);
+        caja.append(&f);
+        let objetivo = gtk::SpinButton::with_range(-40.0, -5.0, 0.5);
+        objetivo.set_value(-14.0);
+        let a_lufs = Button::with_label("Normalizar LUFS");
+        a_lufs.add_css_class("chico");
+        {
+            let (e, o, cj) = (e.clone(), objetivo.clone(), caja.clone());
+            a_lufs.connect_clicked(move |_| {
+                crate::region_ui::normalizar(&e, k, j, Some(o.value() as f32));
+                refrescar(&e, k, &cj);
+            });
+        }
+        let a_pico = Button::with_label("Pico −1 dB");
+        a_pico.add_css_class("chico");
+        {
+            let (e, cj) = (e.clone(), caja.clone());
+            a_pico.connect_clicked(move |_| {
+                crate::region_ui::normalizar(&e, k, j, None);
+                refrescar(&e, k, &cj);
+            });
+        }
+        let f = Caja::new(Orientation::Horizontal, 6);
+        f.append(&objetivo);
+        f.append(&a_lufs);
+        f.append(&a_pico);
+        caja.append(&fila("Normalizar", &f));
+    }
+    // Tono y velocidad (con «Aplicar»: el audio se procesa en otro hilo).
+    let tono = gtk::SpinButton::with_range(-24.0, 24.0, if es_midi { 1.0 } else { 0.5 });
+    tono.set_digits(if es_midi { 0 } else { 1 });
+    let aplicar_tono = Button::with_label("Aplicar");
+    aplicar_tono.add_css_class("chico");
+    {
+        let (e, t) = (e.clone(), tono.clone());
+        aplicar_tono.connect_clicked(move |_| {
+            if t.value() != 0.0 {
+                crate::region_ui::procesar(&e, k, j, nucleo::edicion::Proceso::Tono(t.value() as f32));
+            }
+        });
+    }
+    let f = Caja::new(Orientation::Horizontal, 6);
+    f.append(&tono);
+    f.append(&aplicar_tono);
+    caja.append(&fila("Tono (semitonos)", &f));
+    let vel = gtk::SpinButton::with_range(25.0, 400.0, 1.0);
+    vel.set_value(100.0);
+    let bpm_txt = Label::new(None);
+    bpm_txt.add_css_class("info");
+    {
+        let (b, bpm) = (bpm_txt.clone(), e.bpm.get());
+        vel.connect_value_changed(move |s| b.set_text(&format!("≈ {:.1} BPM si estaba a {bpm:.0}", bpm as f64 * s.value() / 100.0)));
+    }
+    let aplicar_vel = Button::with_label("Aplicar");
+    aplicar_vel.add_css_class("chico");
+    {
+        let (e, v) = (e.clone(), vel.clone());
+        aplicar_vel.connect_clicked(move |_| {
+            if (v.value() - 100.0).abs() > 0.01 {
+                crate::region_ui::procesar(&e, k, j, nucleo::edicion::Proceso::Velocidad(v.value() as f32));
+            }
+        });
+    }
+    let f = Caja::new(Orientation::Horizontal, 6);
+    f.append(&vel);
+    f.append(&aplicar_vel);
+    caja.append(&fila("Velocidad %", &f));
+    bpm_txt.set_halign(Align::Start);
+    caja.append(&bpm_txt);
+    // Edición rápida.
+    let f = gtk::FlowBox::new();
+    f.set_selection_mode(gtk::SelectionMode::None);
+    f.set_max_children_per_line(4);
+    type Rapida = fn(&Rc<App>, usize, usize);
+    let mut rapidas: Vec<(&str, Rapida)> = vec![("Duplicar", crate::region_ui::duplicar), ("Dividir en cursor", crate::region_ui::dividir), ("Silenciar", crate::region_ui::silenciar)];
+    if !es_midi {
+        rapidas.push(("Invertir", |e, k, j| crate::region_ui::procesar(e, k, j, nucleo::edicion::Proceso::Invertir)));
+    }
+    rapidas.push(("Borrar", crate::region_ui::borrar));
+    for (t, accion) in rapidas {
+        let b = Button::with_label(t);
+        b.add_css_class("chico");
+        let (e, cj) = (e.clone(), caja.clone());
+        b.connect_clicked(move |_| {
+            accion(&e, k, j);
+            refrescar(&e, k, &cj);
+        });
+        f.insert(&b, -1);
+    }
+    caja.append(&f);
+    let sep = gtk::Separator::new(Orientation::Horizontal);
+    sep.set_margin_top(6);
+    caja.append(&sep);
 }
 
 /// El instrumento actual y para cambiarlo: sintetizador, SFZ (archivo) o plugin de instrumento.

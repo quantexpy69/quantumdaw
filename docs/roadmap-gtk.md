@@ -457,3 +457,8 @@ Se marca ✅ cuando la versión GTK lo hace igual o mejor.
 - **Vista Master:** momentáneo, corto plazo, integrado, true peak, LRA y correlación; historial de corto plazo contra el objetivo de entrega (Spotify, Apple Music, CD…), reiniciar, exportar y la cadena del Master editable; se guarda con la canción.
 
 **Falta:** masterización de disco (varias canciones), Sync, separador, partitura, afinación y espectro.
+
+### Avance: ediciones de audio, inspector completo y loop
+- **Ediciones de región** (`nucleo::edicion`, menú de clic derecho e inspector): normalizar al pico (−1 dBFS) o a una sonoridad LUFS (por ganancia, no destructivo), medir LUFS y pico, cambiar el tono (semitonos con decimales) y la velocidad conservando el tono (audio procesado en otro hilo y escrito en «Audio Files»), invertir, duplicar, dividir en el cursor, silenciar y borrar. Las regiones MIDI transponen y estiran sus notas. Todo se deshace.
+- **Inspector completo:** sección de la región elegida (ganancia, fundidos en ms, medir, normalizar, tono, velocidad con el BPM resultante, edición rápida) y de la pista (color, automatización Leer/Apagada, además de lo anterior).
+- **Loop:** arrastrar en la regla marca el rango (con imán) y lo enciende; doble clic dentro del loop o Transporte → Quitar el loop lo elimina. El rango se guarda con la canción.

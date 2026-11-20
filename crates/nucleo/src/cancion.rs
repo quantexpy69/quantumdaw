@@ -432,6 +432,8 @@ pub struct Ajustes {
     pub metrica: (u32, u32),
     pub metronomo: bool,
     pub looping: bool,
+    /// Rango del loop en segundos.
+    pub loop_secs: (f64, f64),
 }
 
 /// Guarda en `dir` el tempo, la métrica, el metrónomo y el loop: lee la canción tal como está en
@@ -445,6 +447,7 @@ pub fn guardar_ajustes(dir: &Path, a: &Ajustes) -> anyhow::Result<()> {
     }
     p.metronome = a.metronomo;
     p.looping = a.looping;
+    p.loop_secs = a.loop_secs;
     p.save(dir)
 }
 
@@ -520,6 +523,7 @@ pub fn guardar(dir: &Path, a: &Ajustes, pistas: &[Pista], sr: u32) -> anyhow::Re
             ts.transponer = t.params.transponer.load(Relaxed);
             ts.velocidad = t.params.velocidad.get();
             ts.teclado = t.teclado.clone().unwrap_or_default();
+            ts.auto_apagada = t.auto_apagada;
             if t.tipo == TipoPista::Audio {
                 ts.input = t.entrada.a_proyecto().0;
                 if let crate::pista::EntradaAudio::Mono(_) = t.entrada {
@@ -588,7 +592,7 @@ mod pruebas_guardar {
             p.tracks.push(t);
         }
         p.save(&dir).unwrap();
-        guardar_ajustes(&dir, &Ajustes { bpm: 92.0, metrica: (6, 8), metronomo: true, looping: false }).unwrap();
+        guardar_ajustes(&dir, &Ajustes { bpm: 92.0, metrica: (6, 8), metronomo: true, looping: false, loop_secs: (0.0, 0.0) }).unwrap();
         let q = project::Project::load(&dir).unwrap();
         assert_eq!((q.bpm, q.signature, q.metronome), (92.0, (6, 8), true));
         assert_eq!(q.tracks.len(), 2);
@@ -603,7 +607,7 @@ mod pruebas_guardar {
         pistas.push(Pista::nueva("Bajo".into(), 0x4C8FA6, TipoPista::Instrumento, vec![]));
         let buf = AudioBuf::new(format!("{}/toma.wav", project::AUDIO_DIR), vec![[0.0; 2]; 96_000]);
         pistas.push(Pista::nueva("Toma".into(), 0x6A9C62, TipoPista::Audio, vec![Clip { start: 48_000, ..Clip::audio(buf, 0) }]));
-        guardar(&dir, &Ajustes { bpm: 92.0, metrica: (6, 8), metronomo: true, looping: false }, &pistas, 48_000).unwrap();
+        guardar(&dir, &Ajustes { bpm: 92.0, metrica: (6, 8), metronomo: true, looping: false, loop_secs: (0.0, 0.0) }, &pistas, 48_000).unwrap();
         let q = project::Project::load(&dir).unwrap();
         let nombres: Vec<&str> = q.tracks.iter().map(|t| t.name.as_str()).collect();
         assert_eq!(nombres, ["Voz principal", "Bajo", "Toma"]);

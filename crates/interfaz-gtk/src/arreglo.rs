@@ -63,6 +63,8 @@ pub struct Arreglo {
     mouse_y: Cell<f64>,
     arrastre: RefCell<Option<Arrastre>>,
     auto: RefCell<Option<AutoArrastre>>,
+    /// Arrastre en la regla: desde qué segundo (marca el rango del loop).
+    regla: Cell<Option<f64>>,
     e: Rc<App>,
 }
 
@@ -118,7 +120,7 @@ impl Arreglo {
         vus.set_margin_bottom(14);
         vus.set_can_target(false);
         raiz.add_overlay(&vus);
-        let a = Rc::new(Self { raiz, area, cursor, vus, hadj, zoom: Cell::new(40.0), offy: Cell::new(0.0), mouse_x: Cell::new(0.0), mouse_y: Cell::new(0.0), arrastre: RefCell::new(None), auto: RefCell::new(None), e });
+        let a = Rc::new(Self { raiz, area, cursor, vus, hadj, zoom: Cell::new(40.0), offy: Cell::new(0.0), mouse_x: Cell::new(0.0), mouse_y: Cell::new(0.0), arrastre: RefCell::new(None), auto: RefCell::new(None), regla: Cell::new(None), e });
         Self::conectar(&a);
         a
     }
@@ -131,11 +133,37 @@ impl Arreglo {
                 a.vus.queue_draw();
             }
         });
+        // Clic derecho sobre una región: su menú de ediciones.
+        let derecho = gtk::GestureClick::new();
+        derecho.set_button(3);
+        let w = Rc::downgrade(a);
+        derecho.connect_pressed(move |_, _, x, y| {
+            let Some(a) = w.upgrade() else { return };
+            if x > CABECERA && y > REGLA
+                && let Some((k, j, _)) = a.region_en(x, y)
+            {
+                a.e.elegida.set(Some(k));
+                a.e.region.set(Some((k, j)));
+                a.area.queue_draw();
+                crate::region_ui::menu(&a.e, k, j, &a.area, x, y);
+            }
+        });
+        a.area.add_controller(derecho);
         // Doble clic sobre el nombre de la pista: cambiarle el nombre.
         let doble = gtk::GestureClick::new();
         let w = Rc::downgrade(a);
         doble.connect_pressed(move |_, n, x, y| {
             let Some(a) = w.upgrade() else { return };
+            // Doble clic en la regla, dentro del loop: quitarlo.
+            if n == 2 && y < REGLA && x > CABECERA
+                && let Some(m) = &a.e.motor
+            {
+                let t = a.tiempo_en(x) * a.sr();
+                if (m.motor.loop_start.load(Relaxed) as f64..=m.motor.loop_end.load(Relaxed) as f64).contains(&t) {
+                    let _ = a.area.activate_action("app.quitar-loop", None);
+                }
+                return;
+            }
             // Doble clic en una región MIDI: elegirla y abrir el piano roll.
             if n == 2 && x > CABECERA
                 && let Some((k, j, _)) = a.region_en(x, y)
@@ -253,6 +281,13 @@ impl Arreglo {
         gesto.connect_drag_update(move |g, dx, dy| {
             if let Some(a) = w.upgrade() {
                 let (x0, y0) = g.start_point().unwrap_or((0.0, 0.0));
+                // En la regla: arrastrar marca el rango del loop (con imán a la rejilla).
+                if let Some(t0) = a.regla.get() {
+                    if dx.abs() > 4.0 {
+                        a.marcar_loop(t0, a.tiempo_en(x0 + dx));
+                    }
+                    return;
+                }
                 if !a.arrastrar_auto(x0 + dx, y0 + dy) {
                     a.arrastrar(dx, dy);
                 }
@@ -261,6 +296,7 @@ impl Arreglo {
         let w = Rc::downgrade(a);
         gesto.connect_drag_end(move |_, _, _| {
             let Some(a) = w.upgrade() else { return };
+            a.regla.set(None);
             let region = a.arrastre.borrow_mut().take().is_some();
             let auto = a.auto.borrow_mut().take().is_some();
             if region || auto {
@@ -430,6 +466,23 @@ impl Arreglo {
     }
 
     /// Con el imán, el tiempo más cercano de la rejilla.
+    /// Marca el loop entre dos tiempos (segundos, en cualquier orden) y lo enciende.
+    fn marcar_loop(&self, a: f64, b: f64) {
+        let (a, b) = (self.ajustar(a.min(b)), self.ajustar(a.max(b)));
+        if b - a < 0.05 {
+            return;
+        }
+        let sr = self.sr();
+        if let Some(m) = &self.e.motor {
+            m.motor.loop_start.store((a * sr) as u64, Relaxed);
+            m.motor.loop_end.store((b * sr) as u64, Relaxed);
+            m.motor.looping.store(true, Relaxed);
+        }
+        self.e.looping.set(true);
+        self.e.cambios.set(true);
+        self.area.queue_draw();
+    }
+
     fn ajustar(&self, t: f64) -> f64 {
         if self.e.iman.get() {
             let g = self.rejilla();
@@ -479,6 +532,7 @@ impl Arreglo {
         let n = self.e.pistas.borrow().len();
         if y < REGLA {
             if x > CABECERA {
+                self.regla.set(Some(tiempo));
                 self.llevar_cursor(tiempo);
             }
             return;
