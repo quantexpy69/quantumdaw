@@ -613,3 +613,13 @@ Fuente: vandeta-audio.com (home y manual, este último leído en parte). Referen
 - Se quitó el panel flotante viejo de efectos (`efectos_ui::abrir`); todo abre la vista de efectos.
 - Capturas: `capturas-gtk/34-efectos-graficas.png`, `35-editor-audio.png` (`QUANTUM_PRUEBA_AUDIO=1`, `QUANTUM_PANEL=audio`) y `36-inspector.png`.
 - **Siguiente:** editor de patrones por pasos.
+
+### Avance: editor de patrones
+- **Editor de patrones** (`patron.rs`, pestaña «Patrón» del panel de abajo, o Pista → «Editor de patrones»): la región MIDI elegida como rejilla de pasos.
+  - Todo se escribe como notas normales de la región: se guarda, suena y se exporta igual, y se sigue editando en el piano roll. No cambia el formato.
+  - **Carriles:** kit de batería GM (Bombo, Caja, Palmas, Aro, Hi-hats, Toms, Crash, Ride; los más usados arriba) o 16 notas seguidas desde la octava elegida.
+  - **Opciones:** pasos (1–128), figura del paso (1/4 a 1/64, tresillos de 1/8 y 1/16, 1/16 con puntillo), swing (atrasa los pasos pares) y gate (largo de cada nota). Al cambiar una opción, el patrón se reescribe con los valores nuevos. La región crece si el patrón no entra.
+  - **Rejilla:** clic prende o apaga un paso; arrastrar pinta o borra varios; clic derecho pone redobles (1 a 4 golpes dentro del paso); el paso que suena se ilumina. La intensidad del color muestra la velocidad.
+  - **Velocidad:** fila de abajo con las barras del carril elegido (arrastrar).
+  - «Repetir en toda la región» copia el patrón hasta el final; «Limpiar» lo borra. Todo se deshace.
+- Captura: `capturas-gtk/37-patron.png` (`QUANTUM_PRUEBA_PATRON=1`, `QUANTUM_PANEL=patron`).

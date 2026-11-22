@@ -13,6 +13,7 @@ mod efectos_ui;
 mod inspector;
 mod exportar;
 mod preferencias;
+mod patron;
 mod pianoroll;
 mod rack;
 mod teclado;
@@ -677,7 +678,7 @@ fn menus() -> gio::Menu {
         seccion(&[("Crear VCA con las pistas elegidas", "app.crear-vca"), ("Quitar el VCA de la pista", "app.quitar-vca"), ("Fijar arriba / soltar", "app.fijar")]),
         seccion(&[("Poner las pistas elegidas en una carpeta", "app.crear-carpeta"), ("Plegar o desplegar la carpeta", "app.plegar-carpeta"), ("Quitar la carpeta (deja las pistas)", "app.quitar-carpeta")]),
         seccion(&[("Igualar el alto de las pistas", "app.igualar-alto"), ("Agregar marcador", "app.marcador")]),
-        seccion(&[("Cuantizar", "app.cuantizar"), ("Cuantizar inicio y final", "app.cuantizar-todo"), ("Teclado virtual", "app.teclado-virtual")]),
+        seccion(&[("Cuantizar", "app.cuantizar"), ("Cuantizar inicio y final", "app.cuantizar-todo"), ("Teclado virtual", "app.teclado-virtual"), ("Editor de patrones", "app.abrir-patron")]),
     ]));
     let ver = menu(&[
         seccion(&[("Arreglo", "app.vista::0"), ("Mixer", "app.vista::1"), ("Master", "app.vista::2")]),
@@ -1151,6 +1152,8 @@ fn construir(app: &Application) {
     mix_abajo.raiz.set_vexpand(true);
     abajo_pila.add_titled(&mix_abajo.raiz, Some("mixer"), "Mixer");
     abajo_pila.add_titled(&roll.raiz, Some("editor"), "Piano roll");
+    let patron = patron::Patron::nuevo(&estado);
+    abajo_pila.add_titled(&patron.raiz, Some("patron"), "Patrón");
     let ed_audio = editor_audio::EditorAudio::nuevo(&estado);
     abajo_pila.add_titled(&ed_audio.raiz, Some("audio"), "Audio");
     let rack = rack::Rack::nuevo(&estado);
@@ -1860,6 +1863,18 @@ fn construir(app: &Application) {
             });
         }));
     }
+    // Editor de patrones (panel de abajo): la región MIDI elegida como rejilla de pasos.
+    {
+        let (app2, ap) = (app.clone(), abajo_pila.clone());
+        accion("abrir-patron", Box::new(move || {
+            ap.set_visible_child_name("patron");
+            if let Some(a) = app2.lookup_action("panel").and_downcast::<gio::SimpleAction>()
+                && a.state().and_then(|s| s.get::<bool>()) == Some(false)
+            {
+                a.activate(None);
+            }
+        }));
+    }
     // Editor de audio (panel de abajo): la región de audio elegida.
     {
         let (app2, ap) = (app.clone(), abajo_pila.clone());
@@ -2226,6 +2241,7 @@ fn construir(app: &Application) {
         let roll = roll.clone();
         let rack = rack.clone();
         let ed_audio = ed_audio.clone();
+        let patron = patron.clone();
         let mas = mas.clone();
         let mix_abajo = mix_abajo.clone();
         let abajo_pila = abajo_pila.clone();
@@ -2302,6 +2318,9 @@ fn construir(app: &Application) {
                         // notas elegidas y un rectángulo de selección (capturas).
                         if std::env::var_os("QUANTUM_PRUEBA_ARREGLO").is_some() {
                             arr.prueba();
+                        }
+                        if std::env::var_os("QUANTUM_PRUEBA_PATRON").is_some() {
+                            patron.prueba();
                         }
                         if std::env::var_os("QUANTUM_PRUEBA_ROLL").is_some() {
                             roll.prueba();
@@ -2466,6 +2485,9 @@ fn construir(app: &Application) {
             }
             if ed_audio.raiz.is_mapped() {
                 ed_audio.tick();
+            }
+            if patron.raiz.is_mapped() {
+                patron.tick();
             }
             if roll.raiz.is_visible() && roll.raiz.is_mapped() {
                 roll.tick();
