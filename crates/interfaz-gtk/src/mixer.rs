@@ -72,7 +72,13 @@ fn ruteo_de(pistas: &[nucleo::pista::Pista], k: usize) -> String {
 
 /// Zona del fader en una tira de alto `h`: desde y hasta.
 fn zona_fader(h: f64) -> (f64, f64) {
-    (INSERTS + 5.0 * RANURA + 14.0, h - 34.0)
+    if compacto(h) { (INSERTS + 14.0, h - 34.0) } else { (INSERTS + 5.0 * RANURA + 14.0, h - 34.0) }
+}
+
+/// Con poco alto (el mixer en el panel de abajo) no se muestran inserts ni ruteo: el fader ocupa
+/// ese lugar (los inserts se editan igual desde el botón FX de la pista o el inspector).
+fn compacto(h: f64) -> bool {
+    h < 430.0
 }
 
 impl Mixer {
@@ -199,9 +205,9 @@ impl Mixer {
         } else if (54.0..=76.0).contains(&y) && tira.is_some() {
             let tercio = (w - 20.0) / 3.0;
             if x < x0 + 10.0 + tercio { Zona::Monitor } else if x < x0 + 10.0 + 2.0 * tercio { Zona::Mute } else { Zona::Solo }
-        } else if y >= INSERTS && y < INSERTS + 4.0 * RANURA {
+        } else if !compacto(h) && y >= INSERTS && y < INSERTS + 4.0 * RANURA {
             Zona::Inserts
-        } else if y >= INSERTS + 4.0 * RANURA && y < INSERTS + 5.0 * RANURA + 2.0 && tira.is_some() {
+        } else if !compacto(h) && y >= INSERTS + 4.0 * RANURA && y < INSERTS + 5.0 * RANURA + 2.0 && tira.is_some() {
             Zona::Ruteo
         } else if y >= f0 - 8.0 && y <= f1 + 8.0 {
             Zona::Fader
@@ -312,7 +318,11 @@ impl Mixer {
         cr.set_source_rgba(1.0, 1.0, 1.0, if elegida { 0.06 } else { 0.0 });
         cr.rectangle(x0, 0.0, w, h);
         let _ = cr.fill();
-        cr.set_source_rgba(1.0, 1.0, 1.0, 0.08);
+        // Separador entre canales: una ranura fina (sombra y luz), visible pero sutil.
+        cr.set_source_rgba(0.0, 0.0, 0.0, 0.45);
+        cr.rectangle(x0 + w - 2.0, 0.0, 1.0, h);
+        let _ = cr.fill();
+        cr.set_source_rgba(1.0, 1.0, 1.0, 0.13);
         cr.rectangle(x0 + w - 1.0, 0.0, 1.0, h);
         let _ = cr.fill();
         cr.set_source_rgb(r, g, b);
@@ -356,7 +366,7 @@ impl Mixer {
             }
         }
         // Inserts: las ranuras de efectos (clic: agregar o editar en el panel).
-        if let Some(fx) = fx {
+        if let Some(fx) = fx.filter(|_| !compacto(h)) {
             for i in 0..4 {
                 let y = INSERTS + i as f64 * RANURA;
                 redondeado(cr, x0 + 8.0, y, w - 16.0, RANURA - 2.0, 3.0);
@@ -385,7 +395,7 @@ impl Mixer {
             }
         }
         // Ruteo: a dónde sale y cuántos envíos tiene (clic: salida, envíos y ajustes de la pista).
-        if let Some(t) = ruteo {
+        if let Some(t) = ruteo.filter(|_| !compacto(h)) {
             let y = INSERTS + 4.0 * RANURA + 2.0;
             redondeado(cr, x0 + 8.0, y, w - 16.0, RANURA - 2.0, 3.0);
             cr.set_source_rgba(0.36, 0.55, 0.95, 0.22);
@@ -404,16 +414,15 @@ impl Mixer {
             let _ = cr.fill();
             texto(cr, x0 + 4.0, y + 3.0, &format!("{}", db as i32), 7.5, false, false);
         }
-        redondeado(cr, fx, f0, 4.0, f1 - f0, 2.0);
-        cr.set_source_rgba(0.0, 0.0, 0.0, 0.45);
+        // Ranura del fader: hendidura oscura con un borde de luz abajo.
+        redondeado(cr, fx, f0 - 2.0, 4.0, f1 - f0 + 4.0, 2.0);
+        cr.set_source_rgba(0.0, 0.0, 0.0, 0.7);
+        let _ = cr.fill();
+        cr.set_source_rgba(1.0, 1.0, 1.0, 0.08);
+        cr.rectangle(fx + 4.0, f0 - 2.0, 1.0, f1 - f0 + 4.0);
         let _ = cr.fill();
         let pos = engine::fader_pos(p.gain.get()) as f64;
-        redondeado(cr, fx - 9.0, pos_y(pos) - 7.0, 22.0, 14.0, 4.0);
-        cr.set_source_rgb(0.86, 0.88, 0.92);
-        let _ = cr.fill();
-        cr.set_source_rgb(0.35, 0.37, 0.42);
-        cr.rectangle(fx - 6.0, pos_y(pos) - 0.5, 16.0, 1.0);
-        let _ = cr.fill();
+        tapa_fader(cr, fx + 2.0, pos_y(pos));
         // Medidor: segmentos verde, ámbar desde −12 dB, rojo desde −3 dB.
         let mx = fx + 22.0;
         let n = 40;
@@ -431,6 +440,57 @@ impl Mixer {
         cr.set_source_rgb(0.9, 0.92, 0.95);
         texto(cr, x0 + w / 2.0, h - 14.0, &format!("{} dB", db_txt(p.gain.get())), 10.0, true, true);
     }
+}
+
+/// Tapa de fader de consola: cuerpo metálico con degradé, estrías horizontales, sombra y la línea
+/// blanca del centro que marca el nivel.
+fn tapa_fader(cr: &cairo::Context, cx: f64, cy: f64) {
+    let (w, h) = (26.0, 38.0);
+    let (x, y) = (cx - w / 2.0, cy - h / 2.0);
+    // Sombra.
+    redondeado(cr, x + 1.0, y + 3.0, w, h, 3.0);
+    cr.set_source_rgba(0.0, 0.0, 0.0, 0.45);
+    let _ = cr.fill();
+    // Cuerpo: degradé vertical (luz arriba, más oscuro abajo), con un quiebre en el centro como
+    // las tapas de dos caras.
+    let g = cairo::LinearGradient::new(0.0, y, 0.0, y + h);
+    g.add_color_stop_rgb(0.0, 0.62, 0.64, 0.68);
+    g.add_color_stop_rgb(0.47, 0.36, 0.38, 0.42);
+    g.add_color_stop_rgb(0.53, 0.30, 0.32, 0.36);
+    g.add_color_stop_rgb(1.0, 0.20, 0.21, 0.24);
+    redondeado(cr, x, y, w, h, 3.0);
+    let _ = cr.set_source(&g);
+    let _ = cr.fill();
+    // Brillo lateral.
+    let l = cairo::LinearGradient::new(x, 0.0, x + w, 0.0);
+    l.add_color_stop_rgba(0.0, 1.0, 1.0, 1.0, 0.10);
+    l.add_color_stop_rgba(0.5, 1.0, 1.0, 1.0, 0.0);
+    l.add_color_stop_rgba(1.0, 0.0, 0.0, 0.0, 0.18);
+    redondeado(cr, x, y, w, h, 3.0);
+    let _ = cr.set_source(&l);
+    let _ = cr.fill();
+    // Estrías: líneas oscuras y claras alternadas, arriba y abajo del centro.
+    cr.set_line_width(1.0);
+    for k in 0..5 {
+        for signo in [-1.0, 1.0] {
+            let yy = (cy + signo * (6.0 + k as f64 * 3.0)).round();
+            cr.set_source_rgba(0.0, 0.0, 0.0, 0.45);
+            cr.move_to(x + 3.0, yy + 0.5);
+            cr.line_to(x + w - 3.0, yy + 0.5);
+            let _ = cr.stroke();
+            cr.set_source_rgba(1.0, 1.0, 1.0, 0.12);
+            cr.move_to(x + 3.0, yy + 1.5);
+            cr.line_to(x + w - 3.0, yy + 1.5);
+            let _ = cr.stroke();
+        }
+    }
+    // Borde y la línea del centro.
+    redondeado(cr, x + 0.5, y + 0.5, w - 1.0, h - 1.0, 3.0);
+    cr.set_source_rgba(0.0, 0.0, 0.0, 0.6);
+    let _ = cr.stroke();
+    cr.set_source_rgb(0.97, 0.97, 0.98);
+    cr.rectangle(x + 2.0, cy - 1.0, w - 4.0, 2.0);
+    let _ = cr.fill();
 }
 
 #[derive(Clone, Copy, PartialEq)]

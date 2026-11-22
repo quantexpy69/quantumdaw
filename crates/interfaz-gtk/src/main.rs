@@ -869,9 +869,23 @@ fn construir(app: &Application) {
     };
     let inspector = panel("INSPECTOR", 250, -1);
     let biblioteca = panel("BIBLIOTECA", 300, -1);
-    let inferior = panel("EDITOR", -1, 260);
+    // Panel de abajo: el mixer (canales bajo el arreglo) o el piano roll, en pestañas.
+    let inferior = panel("", -1, 300);
+    if let Some(t) = inferior.first_child() {
+        t.set_visible(false);
+    }
     let roll = pianoroll::Roll::nuevo(&estado);
-    inferior.append(&roll.raiz);
+    let abajo_pila = gtk::Stack::new();
+    abajo_pila.set_vexpand(true);
+    let pestanas = gtk::StackSwitcher::new();
+    pestanas.set_stack(Some(&abajo_pila));
+    pestanas.set_halign(Align::Start);
+    pestanas.add_css_class("pestanas");
+    pestanas.set_margin_start(8);
+    pestanas.set_margin_top(4);
+    pestanas.set_margin_bottom(4);
+    inferior.append(&pestanas);
+    inferior.append(&abajo_pila);
     inspector.set_visible(false);
     // Contenido del inspector (la pista elegida), con desplazamiento.
     let insp_caja = Caja::new(Orientation::Vertical, 4);
@@ -884,7 +898,7 @@ fn construir(app: &Application) {
     insp_desplazar.set_child(Some(&insp_caja));
     inspector.append(&insp_desplazar);
     inferior.set_visible(false);
-    let mixer_hook: Rc<RefCell<Option<Rc<mixer::Mixer>>>>;
+    let mixer_hook: Rc<RefCell<Vec<Rc<mixer::Mixer>>>>;
     // Página de inicio en pestañas (Canciones, Proyectos, Audio, MIDI).
     let titulo_vista = Label::new(Some("QUANTUM"));
     titulo_vista.add_css_class("grande");
@@ -900,11 +914,11 @@ fn construir(app: &Application) {
     let arr = arreglo::Arreglo::new(estado.clone());
     {
         let a = arr.clone();
-        let m2: Rc<RefCell<Option<Rc<mixer::Mixer>>>> = Rc::new(RefCell::new(None));
+        let m2: Rc<RefCell<Vec<Rc<mixer::Mixer>>>> = Rc::new(RefCell::new(vec![]));
         let m3 = m2.clone();
         *estado.al_cambiar.borrow_mut() = Some(Rc::new(move || {
             a.redibujar();
-            if let Some(m) = m3.borrow().as_ref() {
+            for m in m3.borrow().iter() {
                 m.actualizar_rango();
             }
         }));
@@ -938,13 +952,27 @@ fn construir(app: &Application) {
     marco_mix.add_css_class("panel");
     marco_mix.append(&mix.raiz);
     pila.add_named(&marco_mix, Some("mixer"));
-    *mixer_hook.borrow_mut() = Some(mix.clone());
+    // El mismo mixer en el panel de abajo (bajo el arreglo), compacto.
+    let mix_abajo = mixer::Mixer::new(estado.clone());
+    mix_abajo.raiz.set_vexpand(true);
+    abajo_pila.add_titled(&mix_abajo.raiz, Some("mixer"), "Mixer");
+    abajo_pila.add_titled(&roll.raiz, Some("editor"), "Piano roll");
+    {
+        let m = mix_abajo.clone();
+        inferior.connect_map(move |_| m.actualizar_rango());
+    }
+    mixer_hook.borrow_mut().extend([mix.clone(), mix_abajo.clone()]);
     let mas = master::Master::nuevo(&estado);
     pila.add_named(&mas.raiz, Some("master"));
-    let columna = Caja::new(Orientation::Vertical, 0);
+    // El centro y el panel de abajo con un divisor que se arrastra para cambiar su alto.
+    let columna = gtk::Paned::new(Orientation::Vertical);
     columna.set_hexpand(true);
-    columna.append(&pila);
-    columna.append(&inferior);
+    columna.set_wide_handle(false);
+    columna.set_start_child(Some(&pila));
+    columna.set_end_child(Some(&inferior));
+    columna.set_resize_end_child(false);
+    columna.set_shrink_end_child(false);
+    columna.set_shrink_start_child(false);
     let medio = Caja::new(Orientation::Horizontal, 0);
     medio.set_vexpand(true);
     medio.append(&inspector);
@@ -1393,8 +1421,9 @@ fn construir(app: &Application) {
     }
     {
         // Abrir el editor (panel inferior) desde un doble clic en una región MIDI.
-        let app2 = app.clone();
+        let (app2, ap) = (app.clone(), abajo_pila.clone());
         accion("abrir-editor", Box::new(move || {
+            ap.set_visible_child_name("editor");
             if let Some(a) = app2.lookup_action("panel").and_downcast::<gio::SimpleAction>()
                 && a.state().and_then(|s| s.get::<bool>()) == Some(false)
             {
@@ -1682,6 +1711,8 @@ fn construir(app: &Application) {
         let (inspector, insp_caja) = (inspector.clone(), insp_caja.clone());
         let roll = roll.clone();
         let mas = mas.clone();
+        let mix_abajo = mix_abajo.clone();
+        let abajo_pila = abajo_pila.clone();
         let insp_previo = Cell::new((Some(usize::MAX), usize::MAX, None::<(usize, usize)>));
         let (midi_luz, luz_midi) = (midi_luz.clone(), luz_midi.clone());
         let ultimo_midi = Cell::new(std::time::Instant::now());
@@ -1724,6 +1755,11 @@ fn construir(app: &Application) {
                         // QUANTUM_VISTA=1: abre en el mixer (pruebas y capturas).
                         if let Ok(v) = std::env::var("QUANTUM_VISTA") {
                             app.activate_action("vista", Some(&v.to_variant()));
+                        }
+                        // QUANTUM_PANEL=mixer|editor: abre el panel de abajo en esa pestaña (pruebas y capturas).
+                        if let Ok(v) = std::env::var("QUANTUM_PANEL") {
+                            abajo_pila.set_visible_child_name(&v);
+                            app.activate_action("panel", None);
                         }
                         // QUANTUM_PRUEBA_AUTO: automatización de ejemplo en la pista 1 y la 2 más alta.
                         if std::env::var_os("QUANTUM_PRUEBA_AUTO").is_some() {
@@ -1903,6 +1939,9 @@ fn construir(app: &Application) {
             }
             if (cambio_pistas || cambio_master) && pila.visible_child_name().as_deref() == Some("mixer") {
                 mix.area.queue_draw();
+            }
+            if (cambio_pistas || cambio_master) && mix_abajo.raiz.is_mapped() {
+                mix_abajo.area.queue_draw();
             }
             let ahora = (pos, sonando, e.bpm.get(), e.metrica.get());
             let antes = previo.replace(ahora);

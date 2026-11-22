@@ -462,3 +462,9 @@ Se marca ✅ cuando la versión GTK lo hace igual o mejor.
 - **Ediciones de región** (`nucleo::edicion`, menú de clic derecho e inspector): normalizar al pico (−1 dBFS) o a una sonoridad LUFS (por ganancia, no destructivo), medir LUFS y pico, cambiar el tono (semitonos con decimales) y la velocidad conservando el tono (audio procesado en otro hilo y escrito en «Audio Files»), invertir, duplicar, dividir en el cursor, silenciar y borrar. Las regiones MIDI transponen y estiran sus notas. Todo se deshace.
 - **Inspector completo:** sección de la región elegida (ganancia, fundidos en ms, medir, normalizar, tono, velocidad con el BPM resultante, edición rápida) y de la pista (color, automatización Leer/Apagada, además de lo anterior).
 - **Loop:** arrastrar en la regla marca el rango (con imán) y lo enciende; doble clic dentro del loop o Transporte → Quitar el loop lo elimina. El rango se guarda con la canción.
+
+### Avance: panel de abajo con mixer y piano roll
+- **Panel de abajo (D)** en pestañas «Mixer» y «Piano roll», con un divisor que se arrastra para cambiar su alto.
+- **Mixer bajo el arreglo:** el mismo mixer, compacto (con poco alto oculta inserts y ruteo y el fader ocupa ese lugar); se sincroniza con la vista Mixer y se redibuja solo cuando se ve.
+- Doble clic en una región MIDI abre el panel en la pestaña del piano roll.
+- `QUANTUM_PANEL=mixer|editor` abre el panel al arrancar (capturas `capturas-gtk/20-panel-*.png`).
