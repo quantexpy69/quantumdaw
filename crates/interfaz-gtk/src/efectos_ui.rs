@@ -22,7 +22,7 @@ fn leer(e: &App, k: Cadena) -> Option<(String, Vec<Arc<engine::Fx>>)> {
 }
 
 /// Cambia la cadena (y rehace el grafo si es de una pista; la del Master la lee el motor directo).
-fn cambiar(e: &App, k: Cadena, f: impl FnOnce(&mut Vec<Arc<engine::Fx>>)) {
+pub fn cambiar(e: &App, k: Cadena, f: impl FnOnce(&mut Vec<Arc<engine::Fx>>)) {
     match k {
         Cadena::Pista(k) => {
             if let Some(p) = e.pistas.borrow_mut().get_mut(k) {

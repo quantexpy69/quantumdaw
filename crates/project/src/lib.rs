@@ -92,6 +92,9 @@ pub struct Project {
     pub master_fx: Vec<FxState>,
     /// Documento de QUANTUM Partitura (si se creó uno).
     pub partitura: Option<partitura::Partitura>,
+    /// Carpetas de pistas (cada pista dice en cuál está con `TrackState::carpeta`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub carpetas: Vec<FolderState>,
     /// Controles MIDI asignados a las pistas (MIDI Learn): (número de control, destino).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub controles_midi: Vec<(u8, String)>,
@@ -164,6 +167,7 @@ impl Default for Project {
             master_fx: vec![],
             partitura: None,
             controles_midi: vec![],
+            carpetas: vec![],
         }
     }
 }
@@ -195,6 +199,9 @@ pub struct TrackState {
     pub color: [u8; 3],
     pub kind: TrackKind,
     pub group: Option<usize>,
+    /// Carpeta que la contiene (índice en `Project::carpetas`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub carpeta: Option<usize>,
     pub gain: f32,
     pub pan: f32,
     pub mute: bool,
@@ -314,6 +321,15 @@ pub struct FxState {
     /// Estado de un plugin VST3 (en base64): lo que el plugin guarda de sí mismo.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub estado: String,
+}
+
+/// Carpeta de pistas: agrupa pistas seguidas bajo una fila que se pliega.
+#[derive(Serialize, Deserialize, Clone, Default, Debug, PartialEq)]
+#[serde(default)]
+pub struct FolderState {
+    pub name: String,
+    pub color: [u8; 3],
+    pub plegada: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Default)]

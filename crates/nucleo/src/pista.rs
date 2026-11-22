@@ -109,6 +109,178 @@ pub struct Pista {
     /// (pistas de instrumento; `None`: todos).
     pub entrada: EntradaAudio,
     pub teclado: Option<String>,
+    /// Grupo al que pertenece (índice en los grupos de la canción).
+    pub grupo: Option<usize>,
+    /// Carpeta que la contiene (índice en las carpetas de la canción).
+    pub carpeta: Option<usize>,
+}
+
+/// Carpeta de pistas: una fila que agrupa pistas seguidas y se pliega para ocultarlas (siguen
+/// sonando). Mute y solo de la carpeta van a todas sus pistas.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Carpeta {
+    pub nombre: String,
+    pub color: u32,
+    pub plegada: bool,
+}
+
+/// Alto de la fila de una carpeta.
+pub const ALTO_CARPETA: f32 = 30.0;
+
+/// Disposición vertical del arreglo (desde 0): por pista, su y y su alto visible (0 si su carpeta
+/// está plegada); y la fila de cada carpeta (carpeta, y), justo antes de su primera pista.
+pub fn disposicion(pistas: &[Pista], carpetas: &[Carpeta]) -> (Vec<(f64, f64)>, Vec<(usize, f64)>) {
+    let (mut filas, mut cabeceras, mut y) = (Vec::with_capacity(pistas.len()), vec![], 0.0);
+    for (k, p) in pistas.iter().enumerate() {
+        if let Some(c) = p.carpeta.filter(|&c| c < carpetas.len())
+            && (k == 0 || pistas[k - 1].carpeta != Some(c))
+        {
+            cabeceras.push((c, y));
+            y += ALTO_CARPETA as f64;
+        }
+        let h = if p.carpeta.and_then(|c| carpetas.get(c)).is_some_and(|c| c.plegada) { 0.0 } else { p.alto as f64 };
+        filas.push((y, h));
+        y += h;
+    }
+    (filas, cabeceras)
+}
+
+/// Alto total del arreglo (pistas visibles y filas de carpeta).
+pub fn alto_total(pistas: &[Pista], carpetas: &[Carpeta]) -> f64 {
+    let (filas, cabeceras) = disposicion(pistas, carpetas);
+    filas.last().map_or(0.0, |&(y, h)| y + h).max(cabeceras.last().map_or(0.0, |&(_, y)| y + ALTO_CARPETA as f64))
+}
+
+/// Pone en una carpeta nueva las pistas de `desde` a `hasta` (seguidas; las saca de la que tuvieran)
+/// y devuelve su índice.
+pub fn crear_carpeta(pistas: &mut [Pista], carpetas: &mut Vec<Carpeta>, desde: usize, hasta: usize) -> Option<usize> {
+    let (a, b) = (desde.min(hasta), desde.max(hasta).min(pistas.len().checked_sub(1)?));
+    let mut n = carpetas.len() + 1;
+    while carpetas.iter().any(|c| c.nombre == format!("Carpeta {n}")) {
+        n += 1;
+    }
+    carpetas.push(Carpeta { nombre: format!("Carpeta {n}"), color: COLORES[(carpetas.len() * 5 + 4) % COLORES.len()], plegada: false });
+    let c = carpetas.len() - 1;
+    for p in pistas.iter_mut().take(b + 1).skip(a) {
+        p.carpeta = Some(c);
+    }
+    limpiar_carpetas(pistas, carpetas);
+    pistas[a].carpeta
+}
+
+/// Quita la carpeta `c` (sus pistas quedan sueltas).
+pub fn quitar_carpeta(pistas: &mut [Pista], carpetas: &mut Vec<Carpeta>, c: usize) {
+    for p in pistas.iter_mut().filter(|p| p.carpeta == Some(c)) {
+        p.carpeta = None;
+    }
+    limpiar_carpetas(pistas, carpetas);
+}
+
+/// Cada carpeta queda con un solo tramo de pistas seguidas (las de otros tramos salen), se borran
+/// las vacías y se vuelven a numerar.
+pub fn limpiar_carpetas(pistas: &mut [Pista], carpetas: &mut Vec<Carpeta>) {
+    let mut vista = vec![false; carpetas.len()];
+    let mut k = 0;
+    while k < pistas.len() {
+        match pistas[k].carpeta.filter(|&c| c < carpetas.len()) {
+            Some(c) => {
+                let fin = (k..pistas.len()).find(|&i| pistas[i].carpeta != Some(c)).unwrap_or(pistas.len());
+                if vista[c] {
+                    for p in &mut pistas[k..fin] {
+                        p.carpeta = None;
+                    }
+                }
+                vista[c] = true;
+                k = fin;
+            }
+            None => {
+                pistas[k].carpeta = None;
+                k += 1;
+            }
+        }
+    }
+    let mut nuevo = vec![None; carpetas.len()];
+    let mut quedan = vec![];
+    for (c, carpeta) in carpetas.iter().enumerate() {
+        if vista[c] {
+            nuevo[c] = Some(quedan.len());
+            quedan.push(carpeta.clone());
+        }
+    }
+    for p in pistas.iter_mut() {
+        p.carpeta = p.carpeta.and_then(|c| nuevo.get(c).copied().flatten());
+    }
+    *carpetas = quedan;
+}
+
+/// Las pistas de la carpeta `c`.
+pub fn de_la_carpeta(pistas: &[Pista], c: usize) -> Vec<usize> {
+    pistas.iter().enumerate().filter(|(_, p)| p.carpeta == Some(c)).map(|(i, _)| i).collect()
+}
+
+/// Grupo de pistas: mute, solo, grabar, monitoreo y volumen van juntos; con `edicion`, también
+/// las ediciones de las regiones que empiezan juntas (mover, recortar, cortar, borrar).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Grupo {
+    pub nombre: String,
+    pub color: u32,
+    pub edicion: bool,
+}
+
+/// Agrupa las pistas `elegidas` en un grupo nuevo (las saca del que tuvieran) y devuelve su índice.
+/// Con menos de dos pistas no hace nada.
+pub fn agrupar(pistas: &mut [Pista], grupos: &mut Vec<Grupo>, elegidas: &[usize]) -> Option<usize> {
+    let elegidas: Vec<usize> = elegidas.iter().copied().filter(|&k| k < pistas.len()).collect();
+    if elegidas.len() < 2 {
+        return None;
+    }
+    // Un nombre que no esté usado: «Grupo 1», «Grupo 2»…
+    let mut n = grupos.len() + 1;
+    while grupos.iter().any(|g| g.nombre == format!("Grupo {n}")) {
+        n += 1;
+    }
+    grupos.push(Grupo { nombre: format!("Grupo {n}"), color: COLORES[(grupos.len() * 3 + 2) % COLORES.len()], edicion: true });
+    let g = grupos.len() - 1;
+    for &k in &elegidas {
+        pistas[k].grupo = Some(g);
+    }
+    limpiar_grupos(pistas, grupos);
+    pistas[elegidas[0]].grupo
+}
+
+/// Saca las pistas `elegidas` de su grupo (los grupos que quedan con menos de dos pistas se borran).
+pub fn desagrupar(pistas: &mut [Pista], grupos: &mut Vec<Grupo>, elegidas: &[usize]) {
+    for &k in elegidas {
+        if let Some(p) = pistas.get_mut(k) {
+            p.grupo = None;
+        }
+    }
+    limpiar_grupos(pistas, grupos);
+}
+
+/// Borra los grupos con menos de dos pistas y vuelve a numerar los que quedan.
+pub fn limpiar_grupos(pistas: &mut [Pista], grupos: &mut Vec<Grupo>) {
+    let cuenta = |g: usize, pistas: &[Pista]| pistas.iter().filter(|p| p.grupo == Some(g)).count();
+    let mut nuevo = vec![None; grupos.len()];
+    let mut quedan = vec![];
+    for (g, grupo) in grupos.iter().enumerate() {
+        if cuenta(g, pistas) >= 2 {
+            nuevo[g] = Some(quedan.len());
+            quedan.push(grupo.clone());
+        }
+    }
+    for p in pistas.iter_mut() {
+        p.grupo = p.grupo.and_then(|g| nuevo.get(g).copied().flatten());
+    }
+    *grupos = quedan;
+}
+
+/// Las pistas que van con la `k`: todas las de su grupo (ella incluida) o solo ella.
+pub fn del_grupo(pistas: &[Pista], k: usize) -> Vec<usize> {
+    match pistas.get(k).and_then(|p| p.grupo) {
+        Some(g) => pistas.iter().enumerate().filter(|(_, p)| p.grupo == Some(g)).map(|(i, _)| i).collect(),
+        None => vec![k],
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -154,6 +326,8 @@ impl Pista {
             auto_param: 0,
             entrada: EntradaAudio::Estereo(0),
             teclado: None,
+            grupo: None,
+            carpeta: None,
         }
     }
 }
@@ -193,5 +367,65 @@ pub fn nodo(p: &Pista, canales_entrada: usize, puerto: Option<u8>) -> Node {
         recv: Node::recv_buffer(),
         salida: Node::recv_buffer(),
         salidas: None,
+    }
+}
+
+#[cfg(test)]
+mod pruebas_carpetas {
+    use super::*;
+
+    fn pistas(n: usize) -> Vec<Pista> {
+        (0..n).map(|i| Pista::nueva(format!("P{i}"), 0, TipoPista::Audio, vec![])).collect()
+    }
+
+    #[test]
+    fn carpetas_y_disposicion() {
+        let (mut p, mut c) = (pistas(5), vec![]);
+        assert_eq!(crear_carpeta(&mut p, &mut c, 3, 1), Some(0));
+        assert_eq!(de_la_carpeta(&p, 0), vec![1, 2, 3]);
+        let a = ALTO_PISTA as f64;
+        let f = ALTO_CARPETA as f64;
+        let (filas, cab) = disposicion(&p, &c);
+        assert_eq!(cab, vec![(0, a)]);
+        assert_eq!(filas[1], (a + f, a));
+        assert_eq!(filas[4], (4.0 * a + f, a));
+        // Plegada: sus pistas miden 0 y la siguiente sube.
+        c[0].plegada = true;
+        let (filas, _) = disposicion(&p, &c);
+        assert_eq!((filas[2].1, filas[4]), (0.0, (a + f, a)));
+        assert_eq!(alto_total(&p, &c), 2.0 * a + f);
+        // Una carpeta nueva en el medio parte la vieja: la vieja se queda con su primer tramo.
+        c[0].plegada = false;
+        crear_carpeta(&mut p, &mut c, 2, 2);
+        assert_eq!((p[1].carpeta, p[2].carpeta, p[3].carpeta), (Some(0), Some(1), None));
+        quitar_carpeta(&mut p, &mut c, 0);
+        assert_eq!((c.len(), p[1].carpeta, p[2].carpeta), (1, None, Some(0)));
+    }
+}
+
+#[cfg(test)]
+mod pruebas_grupos {
+    use super::*;
+
+    fn pistas(n: usize) -> Vec<Pista> {
+        (0..n).map(|i| Pista::nueva(format!("P{i}"), 0, TipoPista::Audio, vec![])).collect()
+    }
+
+    #[test]
+    fn agrupar_y_desagrupar() {
+        let (mut p, mut g) = (pistas(5), vec![]);
+        assert_eq!(agrupar(&mut p, &mut g, &[1]), None);
+        assert_eq!(agrupar(&mut p, &mut g, &[0, 1, 2]), Some(0));
+        assert_eq!(del_grupo(&p, 1), vec![0, 1, 2]);
+        assert_eq!(del_grupo(&p, 4), vec![4]);
+        // Un segundo grupo con una pista del primero: se la lleva.
+        assert_eq!(agrupar(&mut p, &mut g, &[2, 3]), Some(1));
+        assert_eq!(del_grupo(&p, 0), vec![0, 1]);
+        assert_eq!(g.len(), 2);
+        // Al sacar una pista del primero queda con una sola: se borra y el otro pasa a ser el 0.
+        desagrupar(&mut p, &mut g, &[0]);
+        assert_eq!(g.len(), 1);
+        assert_eq!((p[1].grupo, p[2].grupo, p[3].grupo), (None, Some(0), Some(0)));
+        assert_eq!(g[0].nombre, "Grupo 2");
     }
 }

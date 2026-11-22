@@ -60,6 +60,40 @@ pub fn buscar(dirs: Vec<PathBuf>) {
         .ok();
 }
 
+/// Vuelve a buscar todos los plugins (tras instalar o borrar alguno, o cambiar las carpetas).
+pub fn rebuscar(dirs: Vec<PathBuf>) {
+    if BUSCANDO.load(Relaxed) {
+        return;
+    }
+    vst3::recargar();
+    engine::vst2::recargar();
+    engine::lv2::recargar();
+    buscar(dirs);
+}
+
+/// Carpetas estándar de plugins de este sistema (las que existen), más las propias: se vigilan
+/// para reconocer al momento los plugins que se instalan.
+pub fn carpetas_vigiladas(propias: &[PathBuf]) -> Vec<PathBuf> {
+    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+    let mut v: Vec<PathBuf> = if cfg!(target_os = "linux") {
+        vec![
+            home.join(".vst3"), home.join(".vst"), home.join(".lxvst"), home.join(".lv2"),
+            "/usr/lib/vst3".into(), "/usr/local/lib/vst3".into(), "/usr/lib64/vst3".into(),
+            "/usr/lib/vst".into(), "/usr/local/lib/vst".into(), "/usr/lib/lxvst".into(), "/usr/local/lib/lxvst".into(),
+            "/usr/lib/lv2".into(), "/usr/local/lib/lv2".into(), "/usr/lib64/lv2".into(),
+        ]
+    } else if cfg!(target_os = "macos") {
+        vec![home.join("Library/Audio/Plug-Ins/VST3"), "/Library/Audio/Plug-Ins/VST3".into(), home.join("Library/Audio/Plug-Ins/VST"), "/Library/Audio/Plug-Ins/VST".into(), home.join("Library/Audio/Plug-Ins/LV2"), "/Library/Audio/Plug-Ins/LV2".into()]
+    } else {
+        let comunes = std::env::var_os("CommonProgramFiles").map(PathBuf::from).unwrap_or_else(|| "C:\\Program Files\\Common Files".into());
+        vec![comunes.join("VST3"), comunes.join("LV2")]
+    };
+    v.extend(propias.iter().cloned());
+    v.retain(|d| d.is_dir());
+    v.dedup();
+    v
+}
+
 /// Qué está buscando ahora («» si no busca).
 pub fn paso() -> &'static str {
     if BUSCANDO.load(Relaxed) { PASO.lock().map(|p| *p).unwrap_or("") } else { "" }

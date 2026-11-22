@@ -4,6 +4,7 @@ pub mod biblioteca;
 pub mod cancion;
 pub mod clasicos;
 pub mod demo;
+pub mod descargas;
 pub mod edicion;
 pub mod efectos;
 pub mod grabacion;

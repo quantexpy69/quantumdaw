@@ -87,7 +87,7 @@ pub fn llenar(e: &Rc<App>, k: Option<usize>, caja: &Caja) {
     let colores = gtk::FlowBox::new();
     colores.set_selection_mode(gtk::SelectionMode::None);
     colores.set_max_children_per_line(12);
-    colores.set_min_children_per_line(12);
+    colores.set_min_children_per_line(4);
     let actual = e.pistas.borrow()[k].color;
     for &c in nucleo::pista::COLORES.iter() {
         let b = Button::new();
@@ -596,7 +596,7 @@ fn instrumento(e: &Rc<App>, k: usize, caja: &Caja) {
 }
 
 /// Cambia el instrumento de la pista `k` (lo anota también en cómo se guarda).
-fn poner(e: &Rc<App>, k: usize, plugin: Option<std::sync::Arc<engine::Fx>>, sampler: Option<std::sync::Arc<engine::Sampler>>, texto: String) {
+pub fn poner(e: &Rc<App>, k: usize, plugin: Option<std::sync::Arc<engine::Fx>>, sampler: Option<std::sync::Arc<engine::Sampler>>, texto: String) {
     if let Some(p) = e.pistas.borrow_mut().get_mut(k) {
         p.plugin = plugin;
         p.sampler = sampler;

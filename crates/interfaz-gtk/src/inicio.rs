@@ -63,20 +63,24 @@ pub fn pagina(e: &Rc<App>, recientes: &Caja, titulo: &Label, detalle: &Label) ->
     pestanas.set_stack(Some(&pila));
     pestanas.add_css_class("pestanas");
     pestanas.set_halign(Align::Center);
-    let cabecera = Caja::new(Orientation::Horizontal, 0);
+    // Todo centrado en la ventana: el título, las pestañas y, debajo, el contenido en una columna
+    // de ancho fijo al medio.
+    let cabecera = Caja::new(Orientation::Vertical, 6);
     cabecera.add_css_class("inicio-cabecera");
-    let marca = Caja::new(Orientation::Vertical, 2);
-    titulo.set_halign(Align::Start);
-    detalle.set_halign(Align::Start);
-    marca.append(titulo);
-    marca.append(detalle);
-    let centro = gtk::CenterBox::new();
-    centro.set_hexpand(true);
-    centro.set_start_widget(Some(&marca));
-    centro.set_center_widget(Some(&pestanas));
-    cabecera.append(&centro);
+    titulo.set_halign(Align::Center);
+    detalle.set_halign(Align::Center);
+    cabecera.append(titulo);
+    cabecera.append(detalle);
+    cabecera.append(&pestanas);
     raiz.append(&cabecera);
-    raiz.append(&pila);
+    let medio = Caja::new(Orientation::Vertical, 0);
+    medio.set_halign(Align::Center);
+    medio.set_vexpand(true);
+    medio.set_size_request(980, -1);
+    medio.set_margin_top(10);
+    medio.set_margin_bottom(14);
+    medio.append(&pila);
+    raiz.append(&medio);
 
     // ── Canciones: recientes a la izquierda; una nueva con sus metadatos a la derecha ──
     let canciones = Caja::new(Orientation::Horizontal, 0);

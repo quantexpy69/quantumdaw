@@ -187,7 +187,7 @@ impl Mixer {
     }
 
     /// La tira y la zona bajo (x, y).
-    fn tira_en(&self, x: f64, y: f64) -> Option<(Option<usize>, Zona)> {
+    pub fn tira_en(&self, x: f64, y: f64) -> Option<(Option<usize>, Zona)> {
         let ancho = self.area.width() as f64;
         let h = self.area.height() as f64;
         let (tira, x0, w) = if x >= ancho - MASTER {
@@ -250,12 +250,19 @@ impl Mixer {
             }
             Zona::Monitor | Zona::Mute | Zona::Solo => {
                 if let Some(p) = &params {
-                    let a = match zona {
-                        Zona::Monitor => &p.monitor,
-                        Zona::Mute => &p.mute,
-                        _ => &p.solo,
-                    };
-                    a.store(!a.load(Relaxed), Relaxed);
+                    let de = |p| bandera(p, &zona);
+                    let nuevo = !de(p).load(Relaxed);
+                    // En un grupo, todas sus pistas.
+                    let todas = tira.map_or(vec![], |k| self.e.grupo_de(k));
+                    if todas.is_empty() {
+                        de(p).store(nuevo, Relaxed);
+                    }
+                    let pistas = self.e.pistas.borrow();
+                    for i in todas {
+                        if let Some(q) = pistas.get(i) {
+                            de(&q.params).store(nuevo, Relaxed);
+                        }
+                    }
                     self.e.cambios.set(true);
                 }
             }
@@ -280,6 +287,16 @@ impl Mixer {
         }
         if a.fader {
             let pos = (a.inicial as f64 - dy / (f1 - f0) * escala).clamp(0.0, 1.0) as f32;
+            // En un grupo, las demás pistas se mueven lo mismo (en la escala del fader).
+            if let Some(k) = a.tira {
+                let delta = pos - engine::fader_pos(gain.get());
+                let pistas = self.e.pistas.borrow();
+                for i in self.e.grupo_de(k).into_iter().filter(|&i| i != k) {
+                    if let Some(q) = pistas.get(i) {
+                        q.params.gain.set(engine::fader_gain((engine::fader_pos(q.params.gain.get()) + delta).clamp(0.0, 1.0)));
+                    }
+                }
+            }
             gain.set(engine::fader_gain(pos));
         } else {
             pan.set((a.inicial as f64 + dx / 70.0 * 2.0 * escala).clamp(-1.0, 1.0) as f32);
@@ -305,8 +322,24 @@ impl Mixer {
             let c = p.color;
             let rgb = (((c >> 16) & 255) as f64 / 255.0, ((c >> 8) & 255) as f64 / 255.0, (c & 255) as f64 / 255.0);
             self.tira(cr, x0, ANCHO, alto, &format!("{}  {}", k + 1, p.nombre), rgb, &p.params, niveles.get(k).copied().unwrap_or(0.0), elegida == Some(k), true, Some(&p.fx), Some(&ruteo_de(&pistas, k)));
+            // Grupo: una franja de su color bajo el color de la pista, continua entre sus tiras.
+            if let Some(g) = p.grupo.and_then(|g| self.e.grupos.borrow().get(g).map(|g| g.color)) {
+                cr.set_source_rgb(((g >> 16) & 255) as f64 / 255.0, ((g >> 8) & 255) as f64 / 255.0, (g & 255) as f64 / 255.0);
+                cr.rectangle(x0, 4.0, ANCHO, 4.0);
+                let _ = cr.fill();
+            }
         }
         let _ = cr.restore();
+        // El Master: fondo propio y una divisoria clara a su izquierda (no queda flotando).
+        cr.set_source_rgba(1.0, 1.0, 1.0, 0.035);
+        cr.rectangle(ancho - MASTER, 0.0, MASTER, alto);
+        let _ = cr.fill();
+        cr.set_source_rgba(0.0, 0.0, 0.0, 0.55);
+        cr.rectangle(ancho - MASTER - 2.0, 0.0, 2.0, alto);
+        let _ = cr.fill();
+        cr.set_source_rgba(1.0, 1.0, 1.0, 0.16);
+        cr.rectangle(ancho - MASTER, 0.0, 1.0, alto);
+        let _ = cr.fill();
         if let Some(m) = &self.e.motor {
             self.tira(cr, ancho - MASTER, MASTER, alto, "MASTER", (0.36, 0.55, 0.95), &m.motor.master, self.e.nivel_master.get(), false, false, Some(&m.motor.master_fx.load()), None);
         }
@@ -494,7 +527,7 @@ fn tapa_fader(cr: &cairo::Context, cx: f64, cy: f64) {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum Zona {
+pub enum Zona {
     Fader,
     Pan,
     Monitor,
@@ -506,3 +539,12 @@ enum Zona {
 }
 
 use std::sync::Arc;
+
+/// El botón I, M o S de una tira.
+fn bandera<'a>(p: &'a engine::Params, zona: &Zona) -> &'a std::sync::atomic::AtomicBool {
+    match zona {
+        Zona::Monitor => &p.monitor,
+        Zona::Mute => &p.mute,
+        _ => &p.solo,
+    }
+}

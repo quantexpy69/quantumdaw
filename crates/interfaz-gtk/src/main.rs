@@ -4,6 +4,8 @@
 //! Lo que necesita la canción cargada (abrir, guardar, editar pistas) aparece en los menús pero
 //! desactivado hasta la etapa 0, parte 2, del roadmap (docs/roadmap-gtk.md).
 mod arreglo;
+mod biblioteca;
+mod en_linea;
 mod inicio;
 mod mixer;
 mod efectos_ui;
@@ -11,6 +13,7 @@ mod inspector;
 mod exportar;
 mod preferencias;
 mod pianoroll;
+mod teclado;
 mod editores;
 mod master;
 mod region_ui;
@@ -115,11 +118,18 @@ button.chico { min-height: 0; padding: 1px 8px; font-size: 10px; border-radius: 
 .panel-efectos scale { min-height: 14px; padding: 0; }
 .dato-valor { font-size: 12px; font-weight: 800; font-feature-settings: "tnum"; }
 /* Inicio compacto: poco relleno, líneas finas y claras entre las partes. */
-.inicio-cabecera { padding: 6px 14px; border-bottom: 1px solid rgba(255,255,255,0.13); }
-.inicio .grande { font-size: 14px; }
+.inicio-cabecera { padding: 14px 14px 10px; border-bottom: 1px solid rgba(255,255,255,0.13); }
+.inicio .grande { font-size: 20px; font-weight: 800; letter-spacing: 2px; }
 .inicio .detalle { font-size: 10px; }
 .pestanas button { padding: 2px 12px; min-height: 24px; border-radius: 6px; background: transparent; border: none; box-shadow: none; color: #b9bfca; font-weight: 700; font-size: 11px; }
 .pestanas button:checked { background: rgba(59,111,224,0.9); color: white; }
+.pestanas-chicas button { padding: 2px 7px; font-size: 10.5px; min-width: 0; }
+.pestanas button:checked, .pestanas-chicas button:checked { background: rgba(59,111,224,0.9); color: white; }
+.biblio-accesos button { min-width: 20px; min-height: 20px; padding: 2px 3px; }
+.biblioteca-lista { background: transparent; font-size: 11px; }
+.biblioteca-lista > row { min-height: 0; padding: 1px 0; border-radius: 5px; margin: 0 4px; color: #d7dbe3; }
+.biblioteca-lista > row:hover { background: rgba(255,255,255,0.05); }
+.biblioteca-lista > row:selected { background: rgba(59,111,224,0.55); color: white; }
 .columna { padding: 10px 14px; }
 .columna-derecha { border-left: 1px solid rgba(255,255,255,0.13); background: rgba(255,255,255,0.02); }
 .inicio entry, .inicio spinbutton, .inicio dropdown > button { min-height: 26px; font-size: 11px; padding-top: 0; padding-bottom: 0; }
@@ -236,6 +246,10 @@ struct Foto {
     metrica: (u32, u32),
     pistas: Vec<nucleo::pista::Pista>,
     elegida: Option<usize>,
+    acordes: Vec<nucleo::acordes::Acorde>,
+    grupos: Vec<nucleo::pista::Grupo>,
+    marcadores: Vec<(f64, String)>,
+    carpetas: Vec<nucleo::pista::Carpeta>,
 }
 
 /// Audio importado: (nombre, ruta dentro de la canción, lo decodificado).
@@ -294,6 +308,14 @@ struct App {
     autoguardado: Cell<std::time::Instant>,
     /// Aviso para la barra de estado desde cualquier parte (el refresco lo muestra).
     aviso: RefCell<Option<String>>,
+    /// Pista de acordes de la canción (de dónde a dónde, en segundos, y el cifrado).
+    acordes: RefCell<Vec<nucleo::acordes::Acorde>>,
+    /// Grupos de pistas (cada pista dice a cuál pertenece).
+    grupos: RefCell<Vec<nucleo::pista::Grupo>>,
+    /// Marcadores de la línea de tiempo: (segundos, nombre), en orden.
+    marcadores: RefCell<Vec<(f64, String)>>,
+    /// Carpetas de pistas (cada pista dice en cuál está).
+    carpetas: RefCell<Vec<nucleo::pista::Carpeta>>,
 }
 
 impl App {
@@ -368,6 +390,10 @@ impl App {
         m.motor.master_fx.store(Arc::new(c.master_fx.clone()));
         self.poner_tempo(c.bpm);
         self.poner_metrica(c.metrica.0, c.metrica.1);
+        *self.acordes.borrow_mut() = c.acordes.clone();
+        *self.grupos.borrow_mut() = c.grupos.clone();
+        *self.marcadores.borrow_mut() = c.marcadores.clone();
+        *self.carpetas.borrow_mut() = c.carpetas.clone();
         let (a, b) = c.loop_secs;
         let sr = m.motor.sample_rate as f64;
         if b > a {
@@ -384,7 +410,7 @@ impl App {
     }
     /// Guarda el estado para deshacer (los cambios seguidos, en menos de 1 s, cuentan como uno).
     fn foto(&self) -> Foto {
-        Foto { bpm: self.bpm.get(), metrica: self.metrica.get(), pistas: self.pistas.borrow().clone(), elegida: self.elegida.get() }
+        Foto { bpm: self.bpm.get(), metrica: self.metrica.get(), pistas: self.pistas.borrow().clone(), elegida: self.elegida.get(), acordes: self.acordes.borrow().clone(), grupos: self.grupos.borrow().clone(), marcadores: self.marcadores.borrow().clone(), carpetas: self.carpetas.borrow().clone() }
     }
     /// Guarda una foto para deshacer. Con `juntar`, los cambios seguidos (en menos de 1 s, como los
     /// giros de la rueda sobre el tempo) cuentan como uno.
@@ -409,6 +435,10 @@ impl App {
         self.poner_tempo(f.bpm);
         self.poner_metrica(f.metrica.0, f.metrica.1);
         *self.pistas.borrow_mut() = f.pistas;
+        *self.acordes.borrow_mut() = f.acordes;
+        *self.grupos.borrow_mut() = f.grupos;
+        *self.marcadores.borrow_mut() = f.marcadores;
+        *self.carpetas.borrow_mut() = f.carpetas;
         self.elegida.set(f.elegida);
         self.region.set(None);
         self.reconstruir();
@@ -469,14 +499,73 @@ impl App {
     }
     fn guardar(&self) -> Result<String, String> {
         let Some(dir) = self.dir.borrow().clone() else { return Err("No hay una canción abierta".into()) };
+        nucleo::pista::limpiar_grupos(&mut self.pistas.borrow_mut(), &mut self.grupos.borrow_mut());
+        nucleo::pista::limpiar_carpetas(&mut self.pistas.borrow_mut(), &mut self.carpetas.borrow_mut());
         let loop_secs = self.motor.as_ref().map_or((0.0, 0.0), |m| (m.motor.loop_start.load(Relaxed) as f64 / m.motor.sample_rate as f64, m.motor.loop_end.load(Relaxed) as f64 / m.motor.sample_rate as f64));
         let a = nucleo::cancion::Ajustes { bpm: self.bpm.get(), metrica: self.metrica.get(), metronomo: self.metronomo.get(), looping: self.looping.get(), loop_secs };
         nucleo::cancion::guardar(&dir, &a, &self.pistas.borrow(), self.motor.as_ref().map_or(48_000, |m| m.motor.sample_rate)).map_err(|e| format!("No se pudo guardar: {e:#}"))?;
         if let Some(mo) = &self.motor {
             nucleo::cancion::guardar_master(&dir, &mo.motor.master_fx.load()).map_err(|e| format!("No se pudo guardar el Master: {e:#}"))?;
         }
+        nucleo::cancion::guardar_acordes(&dir, &self.acordes.borrow()).map_err(|e| format!("No se pudo guardar la pista de acordes: {e:#}"))?;
+        nucleo::cancion::guardar_grupos(&dir, &self.grupos.borrow()).map_err(|e| format!("No se pudieron guardar los grupos: {e:#}"))?;
+        nucleo::cancion::guardar_marcadores(&dir, &self.marcadores.borrow()).map_err(|e| format!("No se pudieron guardar los marcadores: {e:#}"))?;
+        nucleo::cancion::guardar_carpetas(&dir, &self.carpetas.borrow()).map_err(|e| format!("No se pudieron guardar las carpetas: {e:#}"))?;
         self.cambios.set(false);
         Ok(format!("Guardada en {}", dir.display()))
+    }
+    /// Agrega `n` pistas de un tipo de una vez (un solo paso de deshacer), con el mismo alto que las
+    /// demás. Devuelve el aviso.
+    fn agregar_pistas(&self, tipo: &str, n: usize) -> String {
+        use nucleo::pista::{COLORES, Pista, TipoPista};
+        let n = n.clamp(1, 128);
+        let (clase, base) = match tipo {
+            "instrumento" => (TipoPista::Instrumento, "Instrumento"),
+            "bus" => (TipoPista::Audio, "Bus"),
+            _ => (TipoPista::Audio, "Audio"),
+        };
+        // Límites: 128 pistas de instrumento (MIDI) y 256 en total.
+        let (ya_midi, total) = {
+            let p = self.pistas.borrow();
+            (p.iter().filter(|t| t.tipo == TipoPista::Instrumento).count(), p.len())
+        };
+        let n = if clase == TipoPista::Instrumento { n.min(128usize.saturating_sub(ya_midi)) } else { n }.min(256usize.saturating_sub(total));
+        if n == 0 {
+            return "Se llegó al máximo de pistas (128 de instrumento, 256 en total)".into();
+        }
+        self.paso(false);
+        let alto = self.pistas.borrow().first().map_or(nucleo::pista::ALTO_PISTA, |p| p.alto);
+        let mut pistas = self.pistas.borrow_mut();
+        for _ in 0..n {
+            let i = pistas.len();
+            let numero = pistas.iter().filter(|t| t.nombre.starts_with(base)).count() + 1;
+            let mut p = Pista::nueva(format!("{base} {numero}"), COLORES[i % COLORES.len()], clase, vec![]);
+            p.alto = alto;
+            if tipo == "bus" {
+                p.bus = true;
+                p.entrada = nucleo::pista::EntradaAudio::Ninguna;
+            }
+            pistas.push(p);
+        }
+        let ultima = pistas.len() - 1;
+        drop(pistas);
+        self.elegida.set(Some(ultima));
+        self.cambios.set(true);
+        self.reconstruir();
+        let f = self.al_cambiar.borrow().clone();
+        if let Some(f) = f {
+            f();
+        }
+        if n == 1 { format!("Pista «{base}» agregada") } else { format!("{n} pistas de {} agregadas", base.to_lowercase()) }
+    }
+    /// Las pistas que van con la `k` (su grupo, o solo ella).
+    fn grupo_de(&self, k: usize) -> Vec<usize> {
+        nucleo::pista::del_grupo(&self.pistas.borrow(), k)
+    }
+    /// Las pistas elegidas con Ctrl/Mayús+clic (o la elegida, si no hay ninguna marcada).
+    fn marcadas(&self) -> Vec<usize> {
+        let v: Vec<usize> = self.pistas.borrow().iter().enumerate().filter(|(_, p)| p.marcada).map(|(i, _)| i).collect();
+        if v.is_empty() { self.elegida.get().into_iter().collect() } else { v }
     }
     fn poner_tempo(&self, bpm: f32) {
         let bpm = bpm.clamp(20.0, 300.0).round();
@@ -525,6 +614,10 @@ fn menus() -> gio::Menu {
     barra.append_submenu(Some("Pista"), &menu(&[
         seccion(&[("Nueva pista de audio", "app.nueva-audio"), ("Nueva pista de instrumento", "app.nueva-instrumento"), ("Nueva pista de bus", "app.nueva-bus")]),
         seccion(&[("Cambiar nombre…", "app.renombrar"), ("Duplicar pista", "app.duplicar"), ("Eliminar pista", "app.eliminar")]),
+        seccion(&[("Agrupar las pistas elegidas", "app.agrupar"), ("Desagrupar", "app.desagrupar"), ("Cambiar el nombre del grupo…", "app.renombrar-grupo")]),
+        seccion(&[("Poner las pistas elegidas en una carpeta", "app.crear-carpeta"), ("Plegar o desplegar la carpeta", "app.plegar-carpeta"), ("Quitar la carpeta (deja las pistas)", "app.quitar-carpeta")]),
+        seccion(&[("Igualar el alto de las pistas", "app.igualar-alto"), ("Agregar marcador", "app.marcador")]),
+        seccion(&[("Cuantizar", "app.cuantizar"), ("Cuantizar inicio y final", "app.cuantizar-todo"), ("Teclado virtual", "app.teclado-virtual")]),
     ]));
     let ver = menu(&[
         seccion(&[("Arreglo", "app.vista::0"), ("Mixer", "app.vista::1"), ("Master", "app.vista::2")]),
@@ -574,6 +667,31 @@ fn mostrar_recientes(lista: &Caja, e: &Rc<App>) {
 }
 
 /// Las pistas de la canción (hasta que llegue el arreglo, en la etapa 2): clic para elegir, M y S.
+/// Reconocimiento automático de plugins: se vigilan las carpetas de plugins y, cuando se instala o
+/// se borra alguno, se vuelve a buscar (3 s después del último cambio).
+fn vigilar_plugins() {
+    thread_local! {
+        static VIGIAS: RefCell<Vec<gio::FileMonitor>> = const { RefCell::new(Vec::new()) };
+    }
+    let espera: Rc<Cell<Option<glib::SourceId>>> = Rc::new(Cell::new(None));
+    let carpetas = nucleo::plugins::carpetas_vigiladas(&nucleo::plugins::carpetas(&nucleo::proyecto::Ajustes::cargar()));
+    for d in carpetas {
+        let Ok(m) = gio::File::for_path(&d).monitor_directory(gio::FileMonitorFlags::WATCH_MOVES, gio::Cancellable::NONE) else { continue };
+        let espera = espera.clone();
+        m.connect_changed(move |_, _, _, _| {
+            if let Some(id) = espera.take() {
+                id.remove();
+            }
+            let e2 = espera.clone();
+            espera.set(Some(glib::timeout_add_local_once(std::time::Duration::from_secs(3), move || {
+                e2.set(None);
+                nucleo::plugins::rebuscar(nucleo::plugins::carpetas(&nucleo::proyecto::Ajustes::cargar()));
+            })));
+        });
+        VIGIAS.with(|v| v.borrow_mut().push(m));
+    }
+}
+
 fn mostrar_pistas(_lista: &Caja, e: &Rc<App>) {
     let f = e.al_cambiar.borrow().clone();
     if let Some(f) = f {
@@ -771,9 +889,10 @@ fn construir(app: &Application) {
         Ok((motor, flujos)) => (Some(Motor { motor, _flujos: Box::new(flujos) }), String::new()),
         Err(e) => (None, format!(" · sin audio: {e:#}")),
     };
-    let estado = Rc::new(App { motor, bpm: Cell::new(120.0), metrica: Cell::new((4, 4)), cargando: RefCell::new(None), dir: RefCell::new(None), cambios: Cell::new(false), metronomo: Cell::new(false), looping: Cell::new(false), atras: RefCell::new(vec![]), adelante: RefCell::new(vec![]), ultimo_paso: Cell::new(None), pistas: RefCell::new(vec![]), elegida: Cell::new(None), importando: RefCell::new(None), seguir: Cell::new(true), herramienta: Cell::new(0), iman: Cell::new(true), rejilla: Cell::new(4), region: Cell::new(None), portapapeles: RefCell::new(None), midi: RefCell::new(None), midi_nombres: RefCell::new(vec![]), cuenta: Cell::new(false), cuenta_compases: Cell::new(1), al_cambiar: RefCell::new(None), niveles: RefCell::new(vec![]), nivel_master: Cell::new(0.0), grabacion: RefCell::new(Default::default()), ventanas: RefCell::new(Default::default()), cadena_copiada: RefCell::new(vec![]), autoguardado: Cell::new(std::time::Instant::now()), aviso: RefCell::new(None) });
+    let estado = Rc::new(App { motor, bpm: Cell::new(120.0), metrica: Cell::new((4, 4)), cargando: RefCell::new(None), dir: RefCell::new(None), cambios: Cell::new(false), metronomo: Cell::new(false), looping: Cell::new(false), atras: RefCell::new(vec![]), adelante: RefCell::new(vec![]), ultimo_paso: Cell::new(None), pistas: RefCell::new(vec![]), elegida: Cell::new(None), importando: RefCell::new(None), seguir: Cell::new(true), herramienta: Cell::new(0), iman: Cell::new(true), rejilla: Cell::new(4), region: Cell::new(None), portapapeles: RefCell::new(None), midi: RefCell::new(None), midi_nombres: RefCell::new(vec![]), cuenta: Cell::new(false), cuenta_compases: Cell::new(1), al_cambiar: RefCell::new(None), niveles: RefCell::new(vec![]), nivel_master: Cell::new(0.0), grabacion: RefCell::new(Default::default()), ventanas: RefCell::new(Default::default()), cadena_copiada: RefCell::new(vec![]), autoguardado: Cell::new(std::time::Instant::now()), aviso: RefCell::new(None), acordes: RefCell::new(vec![]), grupos: RefCell::new(vec![]), marcadores: RefCell::new(vec![]), carpetas: RefCell::new(vec![]) });
     // Plugins VST3, VST2 y LV2: se buscan en otro hilo; el catálogo de efectos los suma al terminar.
     nucleo::plugins::buscar(nucleo::plugins::carpetas(&nucleo::proyecto::Ajustes::cargar()));
+    vigilar_plugins();
     if let Some(mo) = &estado.motor {
         let aj = nucleo::proyecto::Ajustes::cargar();
         mo.motor.dim_solo.store(aj.dim_solo.unwrap_or(false), Relaxed);
@@ -867,8 +986,11 @@ fn construir(app: &Application) {
         p.append(&t);
         p
     };
-    let inspector = panel("INSPECTOR", 250, -1);
-    let biblioteca = panel("BIBLIOTECA", 300, -1);
+    // Inspector y biblioteca: angostos al empezar; un divisor que se arrastra cambia su ancho.
+    let inspector = panel("INSPECTOR", 150, -1);
+    let biblioteca = panel("BIBLIOTECA", 170, -1);
+    let bib = biblioteca::Biblioteca::nueva(&estado);
+    biblioteca.append(&bib.raiz);
     // Panel de abajo: el mixer (canales bajo el arreglo) o el piano roll, en pestañas.
     let inferior = panel("", -1, 300);
     if let Some(t) = inferior.first_child() {
@@ -893,7 +1015,8 @@ fn construir(app: &Application) {
     insp_caja.set_margin_end(10);
     insp_caja.set_margin_bottom(10);
     let insp_desplazar = gtk::ScrolledWindow::new();
-    insp_desplazar.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
+    // Si se lo achica más que su contenido, aparece la barra de lado en vez de impedirlo.
+    insp_desplazar.set_policy(gtk::PolicyType::Automatic, gtk::PolicyType::Automatic);
     insp_desplazar.set_vexpand(true);
     insp_desplazar.set_child(Some(&insp_caja));
     inspector.append(&insp_desplazar);
@@ -938,6 +1061,17 @@ fn construir(app: &Application) {
         });
         arr.raiz.add_controller(soltar);
     }
+    // Soltar un efecto o instrumento de la biblioteca sobre una pista.
+    {
+        let soltar = gtk::DropTarget::new(glib::Type::STRING, gdk::DragAction::COPY);
+        let (a, e) = (arr.clone(), estado.clone());
+        soltar.connect_drop(move |_, valor, x, y| {
+            let Ok(dato) = valor.get::<String>() else { return false };
+            let (pista, _) = a.lugar_en(x, y);
+            biblioteca::soltar(&e, &dato, pista)
+        });
+        arr.raiz.add_controller(soltar);
+    }
     let marco = Caja::new(Orientation::Vertical, 0);
     marco.add_css_class("panel");
     marco.set_overflow(gtk::Overflow::Hidden);
@@ -957,11 +1091,28 @@ fn construir(app: &Application) {
     mix_abajo.raiz.set_vexpand(true);
     abajo_pila.add_titled(&mix_abajo.raiz, Some("mixer"), "Mixer");
     abajo_pila.add_titled(&roll.raiz, Some("editor"), "Piano roll");
+    let teclado = teclado::Teclado::nuevo(&estado);
+    abajo_pila.add_titled(&teclado.raiz, Some("teclado"), "Teclado");
     {
         let m = mix_abajo.clone();
         inferior.connect_map(move |_| m.actualizar_rango());
     }
     mixer_hook.borrow_mut().extend([mix.clone(), mix_abajo.clone()]);
+    // Soltar un efecto de la biblioteca sobre una tira del mixer (o el Master).
+    for m in [mix.clone(), mix_abajo.clone()] {
+        let soltar = gtk::DropTarget::new(glib::Type::STRING, gdk::DragAction::COPY);
+        let e = estado.clone();
+        let m2 = m.clone();
+        soltar.connect_drop(move |_, valor, x, y| {
+            let Ok(dato) = valor.get::<String>() else { return false };
+            match m2.tira_en(x, y) {
+                Some((Some(k), _)) => biblioteca::soltar(&e, &dato, Some(k)),
+                Some((None, _)) => biblioteca::soltar_master(&e, &dato),
+                None => false,
+            }
+        });
+        m.area.add_controller(soltar);
+    }
     let mas = master::Master::nuevo(&estado);
     pila.add_named(&mas.raiz, Some("master"));
     // El centro y el panel de abajo con un divisor que se arrastra para cambiar su alto.
@@ -973,21 +1124,59 @@ fn construir(app: &Application) {
     columna.set_resize_end_child(false);
     columna.set_shrink_end_child(false);
     columna.set_shrink_start_child(false);
-    let medio = Caja::new(Orientation::Horizontal, 0);
+    // Inspector | centro | biblioteca, con divisores que se arrastran. Al agrandar la ventana crece
+    // el centro; los paneles de los costados conservan el ancho elegido.
+    let con_biblioteca = gtk::Paned::new(Orientation::Horizontal);
+    con_biblioteca.set_wide_handle(false);
+    con_biblioteca.set_start_child(Some(&columna));
+    con_biblioteca.set_end_child(Some(&biblioteca));
+    con_biblioteca.set_resize_end_child(false);
+    con_biblioteca.set_shrink_end_child(false);
+    con_biblioteca.set_shrink_start_child(false);
+    // La biblioteca empieza con 250 px y conserva el ancho que se le dé al arrastrar el divisor,
+    // aunque cambie el tamaño de la ventana.
+    {
+        let ancho = Rc::new(Cell::new(250));
+        // El último máximo visto: si el máximo cambió, el divisor lo movió el tamaño de la ventana,
+        // no el usuario.
+        let max_visto = Rc::new(Cell::new(-1));
+        let (a, m) = (ancho.clone(), max_visto.clone());
+        con_biblioteca.connect_notify_local(Some("max-position"), move |pn, _| {
+            m.set(pn.max_position());
+            pn.set_position((pn.width() - a.get()).max(0));
+        });
+        con_biblioteca.connect_notify_local(Some("position"), move |pn, _| {
+            if pn.max_position() > 0 && pn.max_position() == max_visto.get() {
+                ancho.set((pn.width() - pn.position()).max(120));
+            }
+        });
+    }
+    let medio = gtk::Paned::new(Orientation::Horizontal);
     medio.set_vexpand(true);
-    medio.append(&inspector);
-    medio.append(&columna);
-    medio.append(&biblioteca);
+    medio.set_wide_handle(false);
+    medio.set_start_child(Some(&inspector));
+    medio.set_end_child(Some(&con_biblioteca));
+    medio.set_resize_start_child(false);
+    medio.set_shrink_start_child(false);
+    medio.set_shrink_end_child(false);
+    medio.set_position(220);
 
     // ── Barra de transporte (abajo): rendimiento, kHz y latencia, tiempo de grabación; tiempo,
     // compás y transporte; metrónomo, tempo, métrica y vúmetro ──
-    let abajo = gtk::CenterBox::new();
+    // Todo junto y centrado (en pantallas grandes no se separa a los extremos).
+    let abajo = Caja::new(Orientation::Horizontal, 0);
     abajo.add_css_class("transporte-barra");
+    // Algún control de adentro pide expandirse en alto: la barra conserva su alto.
+    abajo.set_vexpand(false);
+    let abajo_grupos = Caja::new(Orientation::Horizontal, 14);
+    abajo_grupos.set_halign(Align::Center);
+    abajo_grupos.set_hexpand(true);
+    abajo.append(&abajo_grupos);
     let (abajo_izq, abajo_centro, abajo_der) = (Caja::new(Orientation::Horizontal, 0), Caja::new(Orientation::Horizontal, 0), Caja::new(Orientation::Horizontal, 0));
-    abajo.set_start_widget(Some(&abajo_izq));
     abajo_centro.add_css_class("transporte-centro");
-    abajo.set_center_widget(Some(&abajo_centro));
-    abajo.set_end_widget(Some(&abajo_der));
+    abajo_grupos.append(&abajo_izq);
+    abajo_grupos.append(&abajo_centro);
+    abajo_grupos.append(&abajo_der);
     let dato = |titulo: &str| {
         let c = capsula();
         c.add_css_class("dato");
@@ -1144,6 +1333,7 @@ fn construir(app: &Application) {
     raiz.append(&abajo);
     raiz.append(&estado_txt);
     let ventana = ApplicationWindow::builder().application(app).title("QUANTUM").default_width(1440).default_height(880).child(&raiz).build();
+    teclado::conectar(&teclado, app, &ventana);
     ventana.add_css_class("quantum");
 
     // ── Acciones ──
@@ -1253,17 +1443,23 @@ fn construir(app: &Application) {
         }));
     }
     {
-        let (a, avisar) = (arr.clone(), avisar.clone());
+        let (a, avisar, roll) = (arr.clone(), avisar.clone(), roll.clone());
         accion("borrar", Box::new(move || {
-            if a.borrar_region() {
+            if roll.activo() {
+                avisar(roll.borrar());
+            } else if a.borrar_rango() {
+                avisar("Rango borrado (Ctrl+Z para volver)");
+            } else if a.borrar_region() {
                 avisar("Región borrada");
             }
         }));
     }
     for (nombre, cortar) in [("copiar", false), ("cortar", true)] {
-        let (a, avisar) = (arr.clone(), avisar.clone());
+        let (a, avisar, roll) = (arr.clone(), avisar.clone(), roll.clone());
         accion(nombre, Box::new(move || {
-            if a.copiar_region(cortar) {
+            if roll.activo() {
+                avisar(roll.copiar(cortar));
+            } else if a.copiar_region(cortar) {
                 avisar(if cortar { "Región cortada: Ctrl+V la pega en el cursor" } else { "Región copiada: Ctrl+V la pega en el cursor" });
             } else {
                 avisar("Elige una región primero");
@@ -1271,27 +1467,146 @@ fn construir(app: &Application) {
         }));
     }
     {
-        let (a, avisar) = (arr.clone(), avisar.clone());
-        accion("pegar", Box::new(move || avisar(match a.pegar_region() {
-            Ok(()) => "Región pegada",
-            Err(t) => t,
-        })));
+        let (a, avisar, roll) = (arr.clone(), avisar.clone(), roll.clone());
+        accion("pegar", Box::new(move || {
+            if roll.activo() {
+                return avisar(roll.pegar());
+            }
+            avisar(match a.pegar_region() {
+                Ok(()) => "Región pegada",
+                Err(t) => t,
+            })
+        }));
+    }
+    // Agregar varias pistas: «tipo:cantidad» (desde el clic derecho en el arreglo).
+    {
+        let (e, avisar) = (estado.clone(), avisar.clone());
+        let a = gio::SimpleAction::new("agregar-pistas", Some(glib::VariantTy::STRING));
+        a.connect_activate(move |_, v| {
+            let Some(v) = v.and_then(|v| v.get::<String>()) else { return };
+            let (tipo, n) = v.split_once(':').unwrap_or((v.as_str(), "1"));
+            avisar(&e.agregar_pistas(tipo, n.parse().unwrap_or(1)));
+        });
+        app.add_action(&a);
+    }
+    // Todas las pistas con el alto de la elegida.
+    {
+        let (e, a, avisar) = (estado.clone(), arr.clone(), avisar.clone());
+        accion("igualar-alto", Box::new(move || {
+            let alto = e.elegida.get().and_then(|k| e.pistas.borrow().get(k).map(|p| p.alto)).unwrap_or(nucleo::pista::ALTO_PISTA);
+            for p in e.pistas.borrow_mut().iter_mut() {
+                p.alto = alto;
+            }
+            e.cambios.set(true);
+            a.redibujar();
+            avisar(&format!("Todas las pistas con {alto:.0} px de alto (Alt+rueda lo cambia)"));
+        }));
+    }
+    // Marcador en el cursor (M); doble clic sobre él para ponerle nombre.
+    {
+        let (e, a, avisar) = (estado.clone(), arr.clone(), avisar.clone());
+        accion("marcador", Box::new(move || {
+            let Some(m) = &e.motor else { return };
+            let t = m.motor.pos.load(Relaxed) as f64 / m.motor.sample_rate as f64;
+            if e.marcadores.borrow().iter().any(|(x, _)| (x - t).abs() < 0.05) {
+                return avisar("Ya hay un marcador ahí");
+            }
+            e.paso(false);
+            let n = e.marcadores.borrow().len() + 1;
+            let mut v = e.marcadores.borrow_mut();
+            v.push((t, format!("Marca {n}")));
+            v.sort_by(|x, y| x.0.total_cmp(&y.0));
+            drop(v);
+            e.cambios.set(true);
+            a.redibujar();
+            avisar("Marcador agregado: doble clic sobre él para ponerle nombre");
+        }));
+    }
+    // Carpetas: con las pistas elegidas (de la primera a la última), plegar y quitar.
+    {
+        let (e, a, avisar) = (estado.clone(), arr.clone(), avisar.clone());
+        accion("crear-carpeta", Box::new(move || {
+            let elegidas = e.marcadas();
+            let (Some(&desde), Some(&hasta)) = (elegidas.iter().min(), elegidas.iter().max()) else {
+                return avisar("Elige pistas con Ctrl+clic o Mayús+clic en sus cabeceras");
+            };
+            e.paso(false);
+            let c = nucleo::pista::crear_carpeta(&mut e.pistas.borrow_mut(), &mut e.carpetas.borrow_mut(), desde, hasta);
+            e.cambios.set(true);
+            a.redibujar();
+            let nombre = c.and_then(|c| e.carpetas.borrow().get(c).map(|c| c.nombre.clone())).unwrap_or_default();
+            avisar(&format!("«{nombre}» con {} pistas: clic en la flecha para plegarla", hasta - desde + 1));
+        }));
+    }
+    for (nombre, quitar) in [("plegar-carpeta", false), ("quitar-carpeta", true)] {
+        let (e, a, avisar) = (estado.clone(), arr.clone(), avisar.clone());
+        accion(nombre, Box::new(move || {
+            let Some(c) = e.elegida.get().and_then(|k| e.pistas.borrow().get(k).and_then(|p| p.carpeta)) else {
+                return avisar("La pista elegida no está en una carpeta");
+            };
+            e.paso(false);
+            if quitar {
+                nucleo::pista::quitar_carpeta(&mut e.pistas.borrow_mut(), &mut e.carpetas.borrow_mut(), c);
+            } else if let Some(x) = e.carpetas.borrow_mut().get_mut(c) {
+                x.plegada = !x.plegada;
+            }
+            e.cambios.set(true);
+            a.redibujar();
+        }));
+    }
+    // Grupos: agrupar las pistas elegidas (Ctrl/Mayús+clic en las cabeceras), desagrupar y renombrar.
+    {
+        let (e, a, avisar) = (estado.clone(), arr.clone(), avisar.clone());
+        accion("agrupar", Box::new(move || {
+            let elegidas = e.marcadas();
+            if elegidas.len() < 2 {
+                return avisar("Elige dos o más pistas con Ctrl+clic (o Mayús+clic) en sus cabeceras");
+            }
+            e.paso(false);
+            let g = nucleo::pista::agrupar(&mut e.pistas.borrow_mut(), &mut e.grupos.borrow_mut(), &elegidas);
+            e.cambios.set(true);
+            a.redibujar();
+            let nombre = g.and_then(|g| e.grupos.borrow().get(g).map(|g| g.nombre.clone())).unwrap_or_default();
+            avisar(&format!("{} pistas en «{nombre}»: mute, solo, volumen y edición van juntos", elegidas.len()));
+        }));
+    }
+    {
+        let (e, a, avisar) = (estado.clone(), arr.clone(), avisar.clone());
+        accion("desagrupar", Box::new(move || {
+            let elegidas = e.marcadas();
+            if !elegidas.iter().any(|&k| e.pistas.borrow().get(k).is_some_and(|p| p.grupo.is_some())) {
+                return avisar("Las pistas elegidas no están en un grupo");
+            }
+            e.paso(false);
+            nucleo::pista::desagrupar(&mut e.pistas.borrow_mut(), &mut e.grupos.borrow_mut(), &elegidas);
+            e.cambios.set(true);
+            a.redibujar();
+            avisar("Pistas fuera del grupo");
+        }));
+    }
+    {
+        let (e, a, v, avisar) = (estado.clone(), arr.clone(), ventana.clone(), avisar.clone());
+        accion("renombrar-grupo", Box::new(move || {
+            let Some(g) = e.elegida.get().and_then(|k| e.pistas.borrow().get(k).and_then(|p| p.grupo)) else {
+                return avisar("La pista elegida no está en un grupo");
+            };
+            let actual = e.grupos.borrow().get(g).map(|g| g.nombre.clone()).unwrap_or_default();
+            let (e2, a2) = (e.clone(), a.clone());
+            pedir_nombre(&v, "Cambiar el nombre del grupo", &actual, move |t| {
+                e2.paso(false);
+                if let Some(gr) = e2.grupos.borrow_mut().get_mut(g) {
+                    gr.nombre = t;
+                }
+                e2.cambios.set(true);
+                a2.redibujar();
+            });
+        }));
     }
     // Pistas: nueva de audio o instrumento, renombrar, duplicar y eliminar la elegida.
-    for (nombre, tipo) in [("nueva-audio", nucleo::pista::TipoPista::Audio), ("nueva-instrumento", nucleo::pista::TipoPista::Instrumento)] {
-        let (e, l, avisar) = (estado.clone(), lista.clone(), avisar.clone());
-        accion(nombre, Box::new(move || {
-            e.paso(false);
-            let n = e.pistas.borrow().len();
-            let base = if tipo == nucleo::pista::TipoPista::Audio { "Audio" } else { "Instrumento" };
-            let p = nucleo::pista::Pista::nueva(format!("{base} {}", n + 1), nucleo::pista::COLORES[n % nucleo::pista::COLORES.len()], tipo, vec![]);
-            e.pistas.borrow_mut().push(p);
-            e.elegida.set(Some(n));
-            e.cambios.set(true);
-            e.reconstruir();
-            mostrar_pistas(&l, &e);
-            avisar(&format!("Pista «{base} {}» agregada", n + 1));
-        }));
+    // Nueva pista de audio o de instrumento, con el mismo alto que las demás.
+    for (nombre, tipo) in [("nueva-audio", "audio"), ("nueva-instrumento", "instrumento")] {
+        let (e, avisar) = (estado.clone(), avisar.clone());
+        accion(nombre, Box::new(move || avisar(&e.agregar_pistas(tipo, 1))));
     }
     {
         let (e, l, avisar) = (estado.clone(), lista.clone(), avisar.clone());
@@ -1322,8 +1637,11 @@ fn construir(app: &Application) {
         }));
     }
     {
-        let (e, l, avisar) = (estado.clone(), lista.clone(), avisar.clone());
+        let (e, l, avisar, roll) = (estado.clone(), lista.clone(), avisar.clone(), roll.clone());
         accion("duplicar", Box::new(move || {
+            if roll.activo() {
+                return avisar(roll.duplicar());
+            }
             let Some(k) = e.elegida.get().filter(|&k| k < e.pistas.borrow().len()) else { return };
             let copia = {
                 let pistas = e.pistas.borrow();
@@ -1355,6 +1673,8 @@ fn construir(app: &Application) {
             e.paso(false);
             let p = e.pistas.borrow_mut().remove(k);
             nucleo::cancion::quitar_referencias(&mut e.pistas.borrow_mut(), k);
+            nucleo::pista::limpiar_grupos(&mut e.pistas.borrow_mut(), &mut e.grupos.borrow_mut());
+            nucleo::pista::limpiar_carpetas(&mut e.pistas.borrow_mut(), &mut e.carpetas.borrow_mut());
             let n = e.pistas.borrow().len();
             e.elegida.set(if n == 0 { None } else { Some(k.min(n - 1)) });
             e.cambios.set(true);
@@ -1417,6 +1737,32 @@ fn construir(app: &Application) {
                     Err(t) => t,
                 });
             });
+        }));
+    }
+    // Teclado virtual (Alt+K): abre el panel en su pestaña con el teclado de la computadora encendido.
+    {
+        let (app2, ap, t) = (app.clone(), abajo_pila.clone(), teclado.clone());
+        accion("teclado-virtual", Box::new(move || {
+            ap.set_visible_child_name("teclado");
+            if let Some(a) = app2.lookup_action("panel").and_downcast::<gio::SimpleAction>()
+                && a.state().and_then(|s| s.get::<bool>()) == Some(false)
+            {
+                a.activate(None);
+            }
+            t.computadora.set_active(!t.computadora.is_active());
+        }));
+    }
+    // Cuantizar (Q; Mayús+Q también los finales): las notas en el piano roll, o la región elegida.
+    for (nombre, finales) in [("cuantizar", false), ("cuantizar-todo", true)] {
+        let (roll, a, avisar) = (roll.clone(), arr.clone(), avisar.clone());
+        accion(nombre, Box::new(move || {
+            if roll.activo() {
+                avisar(roll.cuantizar(finales));
+            } else if a.cuantizar_region() {
+                avisar("Región ajustada a la rejilla");
+            } else {
+                avisar("Elige una región o notas para cuantizar");
+            }
         }));
     }
     {
@@ -1602,7 +1948,21 @@ fn construir(app: &Application) {
         }));
     }
     for (nombre, p, inicial) in [("inspector", inspector.clone(), false), ("panel", inferior.clone(), false), ("biblioteca", biblioteca.clone(), true)] {
-        interruptor_accion(nombre, inicial, Box::new(move |v| p.set_visible(v)));
+        let pl = pila.clone();
+        // En la página de inicio los paneles de los costados no se muestran (queda centrada).
+        interruptor_accion(nombre, inicial, Box::new(move |v| p.set_visible(v && pl.visible_child_name().as_deref() != Some("inicio"))));
+    }
+    {
+        let (app, insp, bib, inf) = (app.clone(), inspector.clone(), biblioteca.clone(), inferior.clone());
+        let estado_de = move |n: &str| app.lookup_action(n).and_then(|a| a.state()).and_then(|v| v.get::<bool>()).unwrap_or(false);
+        let aplicar = move |pl: &gtk::Stack| {
+            let fuera = pl.visible_child_name().as_deref() != Some("inicio");
+            insp.set_visible(fuera && estado_de("inspector"));
+            bib.set_visible(fuera && estado_de("biblioteca"));
+            inf.set_visible(fuera && estado_de("panel"));
+        };
+        aplicar(&pila);
+        pila.connect_visible_child_name_notify(move |pl| aplicar(pl));
     }
     for (nombre, factor) in [("acercar", 1.4f64), ("alejar", 1.0 / 1.4)] {
         let (a, avisar) = (arr.clone(), avisar.clone());
@@ -1671,7 +2031,7 @@ fn construir(app: &Application) {
         app.set_accels_for_action(a, teclas);
     }
     app.set_accels_for_action("app.rehacer", &["<Control><Shift>z", "<Control>y"]);
-    for (a, t) in [("app.renombrar", "F2"), ("app.grabar", "<Control>r"), ("app.exportar", "<Control>e"), ("app.preferencias", "<Control>comma"), ("app.copiar", "<Control>c"), ("app.cortar", "<Control>x"), ("app.pegar", "<Control>v"), ("app.borrar", "Delete"), ("app.atras", "comma"), ("app.adelante", "period"), ("app.importar", "<Control><Shift>i"), ("app.nueva", "<Control>n"), ("app.guardar-como", "<Control><Shift>s"), ("app.nueva-audio", "<Control>t"), ("app.nueva-instrumento", "<Control><Shift>t"), ("app.duplicar", "<Control>d"), ("app.eliminar", "<Control>Delete")] {
+    for (a, t) in [("app.renombrar", "F2"), ("app.grabar", "<Control>r"), ("app.exportar", "<Control>e"), ("app.preferencias", "<Control>comma"), ("app.copiar", "<Control>c"), ("app.cortar", "<Control>x"), ("app.pegar", "<Control>v"), ("app.borrar", "Delete"), ("app.atras", "comma"), ("app.adelante", "period"), ("app.importar", "<Control><Shift>i"), ("app.nueva", "<Control>n"), ("app.guardar-como", "<Control><Shift>s"), ("app.nueva-audio", "<Control>t"), ("app.nueva-instrumento", "<Control><Shift>t"), ("app.duplicar", "<Control>d"), ("app.eliminar", "<Control>Delete"), ("app.agrupar", "<Control>g"), ("app.desagrupar", "<Control><Shift>g"), ("app.marcador", "m"), ("app.teclado-virtual", "<Alt>k"), ("app.cuantizar", "q"), ("app.cuantizar-todo", "<Shift>q"), ("app.crear-carpeta", "<Control><Shift>f")] {
         app.set_accels_for_action(a, &[t]);
     }
 
@@ -1757,6 +2117,10 @@ fn construir(app: &Application) {
                             app.activate_action("vista", Some(&v.to_variant()));
                         }
                         // QUANTUM_PANEL=mixer|editor: abre el panel de abajo en esa pestaña (pruebas y capturas).
+                        // QUANTUM_INSPECTOR=1: abre el inspector (capturas).
+                        if std::env::var_os("QUANTUM_INSPECTOR").is_some() {
+                            app.activate_action("inspector", None);
+                        }
                         if let Ok(v) = std::env::var("QUANTUM_PANEL") {
                             abajo_pila.set_visible_child_name(&v);
                             app.activate_action("panel", None);
@@ -1774,6 +2138,14 @@ fn construir(app: &Application) {
                             }
                         }
                         e.region.set(None);
+                        // QUANTUM_PRUEBA_ROLL: pista de instrumento con acordes en el piano roll, con
+                        // notas elegidas y un rectángulo de selección (capturas).
+                        if std::env::var_os("QUANTUM_PRUEBA_ARREGLO").is_some() {
+                            arr.prueba();
+                        }
+                        if std::env::var_os("QUANTUM_PRUEBA_ROLL").is_some() {
+                            roll.prueba();
+                        }
                         mostrar_pistas(&lista, &e);
                         estado_txt.set_text(&if c.avisos.is_empty() { format!("«{}» abierta", c.titulo) } else { format!("«{}» abierta · {}", c.titulo, c.avisos.join(" · ")) });
                     }
@@ -1971,12 +2343,18 @@ fn construir(app: &Application) {
     }
 
     ventana.present();
-    capturar_si_se_pide(app, &ventana);
+    // QUANTUM_EN_LINEA=1: abre «Plugins en línea» (y la captura es de esa ventana).
+    if std::env::var_os("QUANTUM_EN_LINEA").is_some() {
+        let w = en_linea::abrir(Some(ventana.upcast_ref()));
+        capturar_si_se_pide(app, &w);
+    } else {
+        capturar_si_se_pide(app, ventana.upcast_ref());
+    }
 }
 
 /// Modo captura: con `QUANTUM_CAPTURA=archivo.png` dibuja la ventana a un PNG y termina (para revisar
 /// el diseño sin mirar la pantalla; sin pantalla, con `GDK_BACKEND=broadway`).
-fn capturar_si_se_pide(app: &Application, ventana: &ApplicationWindow) {
+fn capturar_si_se_pide(app: &Application, ventana: &gtk::Window) {
     let Ok(ruta) = std::env::var("QUANTUM_CAPTURA") else { return };
     let (app, ventana) = (app.clone(), ventana.clone());
     let espera = std::env::var("QUANTUM_CAPTURA_ESPERA").ok().and_then(|v| v.parse().ok()).unwrap_or(2000);

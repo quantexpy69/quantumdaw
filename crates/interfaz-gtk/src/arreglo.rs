@@ -21,6 +21,8 @@ enum Modo {
     /// Fundidos: desde las esquinas de arriba (la barra del título).
     FundidoEntrada,
     FundidoSalida,
+    /// Estirar o encoger en el tiempo sin cambiar el tono, desde la esquina de abajo a la derecha.
+    Estirar,
 }
 
 /// Arrastre en curso: la región (pista e índice), qué se hace y cómo estaba al empezar.
@@ -30,6 +32,11 @@ struct Arrastre {
     modo: Modo,
     original: engine::Clip,
     y0: f64,
+    /// La pista donde empezó (si la región pasa a otra, las del grupo vuelven a su lugar).
+    pista0: usize,
+    /// Regiones de las otras pistas del grupo que se editan junto con esta: (pista, índice, cómo
+    /// estaban).
+    vinculadas: Vec<(usize, usize, engine::Clip)>,
 }
 
 /// Distancia (px) al borde de una región para recortarla en vez de moverla.
@@ -39,7 +46,14 @@ const BORDE: f64 = 7.0;
 pub const CABECERA: f64 = 220.0;
 /// Donde empiezan los botones R · FX · I · A · M · S de la cabecera (deja lugar al vúmetro).
 const BOTONES: f64 = CABECERA - 184.0;
-pub const REGLA: f64 = 26.0;
+/// Alto de la regla de compases y de cada carril chico de arriba (acordes y tempo).
+const ALTO_COMPASES: f64 = 26.0;
+const CARRIL: f64 = 16.0;
+const Y_MARCAS: f64 = ALTO_COMPASES;
+const Y_ACORDES: f64 = ALTO_COMPASES + CARRIL;
+const Y_TEMPO: f64 = ALTO_COMPASES + 2.0 * CARRIL;
+/// Donde empiezan las pistas: la regla y, debajo, los carriles de acordes y de tempo.
+pub const REGLA: f64 = ALTO_COMPASES + 3.0 * CARRIL;
 
 /// Automatización que se está editando: pista, punto que se arrastra (si hay) y último tiempo del
 /// lápiz.
@@ -65,6 +79,19 @@ pub struct Arreglo {
     auto: RefCell<Option<AutoArrastre>>,
     /// Arrastre en la regla: desde qué segundo (marca el rango del loop).
     regla: Cell<Option<f64>>,
+    /// Rango elegido (segundos de inicio y fin, primera y última pista) y dónde empezó a marcarse.
+    rango: Cell<Option<(f64, f64, usize, usize)>>,
+    rango_ini: Cell<Option<(f64, usize)>>,
+    /// Acorde que se arrastra: índice, si es desde el borde derecho (alargar) y cómo estaba.
+    acorde_arr: RefCell<Option<(usize, bool, nucleo::acordes::Acorde)>>,
+    /// Largo nuevo (frames) mientras se estira una región desde su esquina.
+    estirado: Cell<Option<u64>>,
+    /// La región bajo el mouse (muestra sus tiradores de fundido y de estirar).
+    hover: Cell<Option<(usize, usize)>>,
+    /// Teclas (Ctrl, Mayús) al presionar: para elegir varias pistas en las cabeceras.
+    mods: Cell<gdk::ModifierType>,
+    /// Marcador que se arrastra: índice y dónde estaba (segundos).
+    marca_arr: Cell<Option<(usize, f64)>>,
     e: Rc<App>,
 }
 
@@ -113,14 +140,14 @@ impl Arreglo {
         cursor.set_margin_bottom(14);
         raiz.add_overlay(&cursor);
         let vus = gtk::DrawingArea::new();
-        vus.set_size_request(12, -1);
+        vus.set_size_request(CABECERA as i32, -1);
         vus.set_halign(gtk::Align::Start);
         vus.set_valign(gtk::Align::Fill);
-        vus.set_margin_start(CABECERA as i32 - 14);
+        vus.set_margin_start(0);
         vus.set_margin_bottom(14);
         vus.set_can_target(false);
         raiz.add_overlay(&vus);
-        let a = Rc::new(Self { raiz, area, cursor, vus, hadj, zoom: Cell::new(40.0), offy: Cell::new(0.0), mouse_x: Cell::new(0.0), mouse_y: Cell::new(0.0), arrastre: RefCell::new(None), auto: RefCell::new(None), regla: Cell::new(None), e });
+        let a = Rc::new(Self { raiz, area, cursor, vus, hadj, zoom: Cell::new(40.0), offy: Cell::new(0.0), mouse_x: Cell::new(0.0), mouse_y: Cell::new(0.0), arrastre: RefCell::new(None), auto: RefCell::new(None), regla: Cell::new(None), rango: Cell::new(None), rango_ini: Cell::new(None), acorde_arr: RefCell::new(None), estirado: Cell::new(None), hover: Cell::new(None), mods: Cell::new(gdk::ModifierType::empty()), marca_arr: Cell::new(None), e });
         Self::conectar(&a);
         a
     }
@@ -139,6 +166,31 @@ impl Arreglo {
         let w = Rc::downgrade(a);
         derecho.connect_pressed(move |_, _, x, y| {
             let Some(a) = w.upgrade() else { return };
+            // Clic derecho sobre una carpeta: su menú.
+            if let Some((c, _)) = a.carpeta_en(y) {
+                Self::menu_carpeta(&a, c, x, y);
+                return;
+            }
+            // Clic derecho sobre un marcador: borrarlo.
+            if x > CABECERA && (Y_MARCAS..Y_ACORDES).contains(&y)
+                && let Some(i) = a.marca_en(x)
+            {
+                a.e.paso(false);
+                a.e.marcadores.borrow_mut().remove(i);
+                a.e.cambios.set(true);
+                a.area.queue_draw();
+                return;
+            }
+            // Clic derecho sobre un acorde: borrarlo.
+            if x > CABECERA && (Y_ACORDES..Y_TEMPO).contains(&y)
+                && let Some((i, _)) = a.acorde_en(x)
+            {
+                a.e.paso(false);
+                a.e.acordes.borrow_mut().remove(i);
+                a.e.cambios.set(true);
+                a.area.queue_draw();
+                return;
+            }
             if x > CABECERA && y > REGLA
                 && let Some((k, j, _)) = a.region_en(x, y)
             {
@@ -146,6 +198,11 @@ impl Arreglo {
                 a.e.region.set(Some((k, j)));
                 a.area.queue_draw();
                 crate::region_ui::menu(&a.e, k, j, &a.area, x, y);
+                return;
+            }
+            // En un lugar vacío o en las cabeceras: agregar pistas.
+            if y > REGLA {
+                a.menu_pistas(x, y);
             }
         });
         a.area.add_controller(derecho);
@@ -155,7 +212,47 @@ impl Arreglo {
         doble.connect_pressed(move |_, n, x, y| {
             let Some(a) = w.upgrade() else { return };
             // Doble clic en la regla, dentro del loop: quitarlo.
-            if n == 2 && y < REGLA && x > CABECERA
+            // Doble clic en el nombre de una carpeta: cambiarlo.
+            if n == 2 && x > 28.0 && x < CABECERA
+                && let Some((c, _)) = a.carpeta_en(y)
+            {
+                a.renombrar_carpeta(c, x, y);
+                return;
+            }
+            // Doble clic en el carril de marcadores: ponerle nombre o agregar uno ahí.
+            if n == 2 && x > CABECERA && (Y_MARCAS..Y_ACORDES).contains(&y) {
+                match a.marca_en(x) {
+                    Some(i) => a.renombrar_marca(i, x),
+                    None => {
+                        let t = a.ajustar(a.tiempo_en(x));
+                        a.e.paso(false);
+                        let n = a.e.marcadores.borrow().len() + 1;
+                        a.e.marcadores.borrow_mut().push((t, format!("Marca {n}")));
+                        a.e.marcadores.borrow_mut().sort_by(|p, q| p.0.total_cmp(&q.0));
+                        a.e.cambios.set(true);
+                        a.area.queue_draw();
+                        if let Some(i) = a.e.marcadores.borrow().iter().position(|m| m.0 == t) {
+                            a.renombrar_marca(i, x);
+                        }
+                    }
+                }
+                return;
+            }
+            // Doble clic en el carril de acordes: editar el acorde o agregar uno (el que sugiere el
+            // asistente) en ese compás.
+            if n == 2 && x > CABECERA && (Y_ACORDES..Y_TEMPO).contains(&y) {
+                match a.acorde_en(x) {
+                    Some((i, _)) => a.editar_acorde(i, x),
+                    None => a.nuevo_acorde(x),
+                }
+                return;
+            }
+            // Doble clic en el carril de tempo: escribir el tempo.
+            if n == 2 && x > CABECERA && (Y_TEMPO..REGLA).contains(&y) {
+                a.editar_tempo(x);
+                return;
+            }
+            if n == 2 && y < ALTO_COMPASES && x > CABECERA
                 && let Some(m) = &a.e.motor
             {
                 let t = a.tiempo_en(x) * a.sr();
@@ -239,6 +336,36 @@ impl Arreglo {
         rueda.connect_scroll(move |c, dx, dy| {
             let Some(a) = w.upgrade() else { return glib::Propagation::Proceed };
             let m = c.current_event_state();
+            // Rueda sobre el carril de tempo: ±1 BPM (Mayús: ±10).
+            if a.mouse_x.get() > CABECERA && (Y_TEMPO..REGLA).contains(&a.mouse_y.get()) {
+                let paso = if m.contains(gdk::ModifierType::SHIFT_MASK) { 10.0 } else { 1.0 };
+                a.e.paso(true);
+                a.e.poner_tempo(a.e.bpm.get() + if dy < 0.0 { paso } else { -paso });
+                a.area.queue_draw();
+                return glib::Propagation::Stop;
+            }
+            // Alt+rueda: alto de la pista bajo el mouse; si está entre las elegidas, de todas las
+            // elegidas. Sin pistas elegidas cambian todas juntas (quedan iguales).
+            if m.contains(gdk::ModifierType::ALT_MASK) {
+                let d = if dy < 0.0 { 8.0 } else { -8.0 };
+                if let Some((k, _, _)) = a.pista_en(a.mouse_y.get()) {
+                    let mut pistas = a.e.pistas.borrow_mut();
+                    let alguna = pistas.iter().any(|p| p.marcada);
+                    let nuevo = (pistas[k].alto + d).clamp(nucleo::pista::ALTO_MIN, nucleo::pista::ALTO_MAX);
+                    let solo_marcadas = alguna && pistas[k].marcada;
+                    for (i, p) in pistas.iter_mut().enumerate() {
+                        // Elegidas (si la del mouse es una de ellas), todas (si no hay elegidas) o solo esa.
+                        let cambia = if solo_marcadas { p.marcada } else if !alguna { true } else { i == k };
+                        if cambia {
+                            p.alto = nuevo;
+                        }
+                    }
+                    drop(pistas);
+                    a.e.cambios.set(true);
+                    a.area.queue_draw();
+                }
+                return glib::Propagation::Stop;
+            }
             if m.contains(gdk::ModifierType::CONTROL_MASK) && a.mouse_x.get() < CABECERA {
                 // Ctrl+rueda sobre las cabeceras: alto de esa pista (con Mayús, de todas).
                 let d = if dy < 0.0 { 12.0 } else { -12.0 };
@@ -257,7 +384,7 @@ impl Arreglo {
                 let d = if dx.abs() > dy.abs() { dx } else { dy };
                 a.hadj.set_value(a.hadj.value() + d * 60.0);
             } else {
-                let total: f64 = a.e.pistas.borrow().iter().map(|p| p.alto as f64).sum();
+                let total = nucleo::pista::alto_total(&a.e.pistas.borrow(), &a.e.carpetas.borrow());
                 let max = (total - (a.area.height() as f64 - REGLA) + 40.0).max(0.0);
                 a.offy.set((a.offy.get() + dy * 40.0).clamp(0.0, max));
                 a.area.queue_draw();
@@ -271,9 +398,10 @@ impl Arreglo {
         // cursor.
         let gesto = gtk::GestureDrag::new();
         let w = Rc::downgrade(a);
-        gesto.connect_drag_begin(move |_, x, y| {
+        gesto.connect_drag_begin(move |g, x, y| {
             if let Some(a) = w.upgrade() {
                 a.area.grab_focus();
+                a.mods.set(g.current_event_state());
                 a.presionar(x, y);
             }
         });
@@ -288,6 +416,21 @@ impl Arreglo {
                     }
                     return;
                 }
+                if a.arrastrar_acorde(dx) || a.arrastrar_marca(dx) {
+                    return;
+                }
+                // En un lugar vacío: marcar un rango (tiempo y pistas), que se ve en azul.
+                if let Some((t0, k0)) = a.rango_ini.get() {
+                    if dx.abs() > 4.0 || a.rango.get().is_some() {
+                        let n = a.e.pistas.borrow().len();
+                        let k1 = a.pista_en((y0 + dy).max(REGLA)).map_or(n.saturating_sub(1), |(k, _, _)| k);
+                        let t1 = a.tiempo_en(x0 + dx);
+                        let (ta, tb) = (a.ajustar(t0.min(t1)), a.ajustar(t0.max(t1)));
+                        a.rango.set((tb > ta).then_some((ta, tb, k0.min(k1), k0.max(k1))));
+                        a.area.queue_draw();
+                    }
+                    return;
+                }
                 if !a.arrastrar_auto(x0 + dx, y0 + dy) {
                     a.arrastrar(dx, dy);
                 }
@@ -297,6 +440,32 @@ impl Arreglo {
         gesto.connect_drag_end(move |_, _, _| {
             let Some(a) = w.upgrade() else { return };
             a.regla.set(None);
+            a.rango_ini.set(None);
+            if a.marca_arr.take().is_some() {
+                a.e.marcadores.borrow_mut().sort_by(|p, q| p.0.total_cmp(&q.0));
+                a.e.cambios.set(true);
+            }
+            if a.acorde_arr.borrow_mut().take().is_some() {
+                a.e.acordes.borrow_mut().sort_by(|x, y| x.inicio.total_cmp(&y.inicio));
+                a.e.cambios.set(true);
+                a.area.queue_draw();
+            }
+            // Estirar desde la esquina: se procesa al soltar (sin cambiar el tono).
+            let estirada = a.arrastre.borrow().as_ref().filter(|r| r.modo == Modo::Estirar).map(|r| (r.pista, r.region, r.original.len, r.vinculadas.iter().map(|v| (v.0, v.1)).collect::<Vec<_>>()));
+            if let Some((k, j, largo, vinculadas)) = estirada {
+                a.arrastre.borrow_mut().take();
+                if let Some(nuevo) = a.estirado.take()
+                    && nuevo != largo
+                {
+                    let velocidad = largo as f64 / nuevo.max(1) as f64 * 100.0;
+                    // Esta y las del grupo que empiezan con ella.
+                    for (i, jj) in std::iter::once((k, j)).chain(vinculadas) {
+                        crate::region_ui::procesar(&a.e, i, jj, nucleo::edicion::Proceso::Velocidad(velocidad as f32));
+                    }
+                }
+                a.area.queue_draw();
+                return;
+            }
             let region = a.arrastre.borrow_mut().take().is_some();
             let auto = a.auto.borrow_mut().take().is_some();
             if region || auto {
@@ -310,7 +479,22 @@ impl Arreglo {
         let w = Rc::downgrade(a);
         mov2.connect_motion(move |_, x, y| {
             let Some(a) = w.upgrade() else { return };
-            let nombre = match (a.e.herramienta.get(), a.region_en(x, y)) {
+            let bajo = a.region_en(x, y);
+            let hover = bajo.map(|(k, j, _)| (k, j));
+            if hover != a.hover.get() {
+                a.hover.set(hover);
+                a.area.queue_draw();
+            }
+            if x > CABECERA && (Y_ACORDES..Y_TEMPO).contains(&y) {
+                a.area.set_cursor_from_name(Some(match a.acorde_en(x) {
+                    Some((_, true)) => "col-resize",
+                    Some(_) => "grab",
+                    None => "default",
+                }));
+                return;
+            }
+            let nombre = match (a.e.herramienta.get(), bajo) {
+                (0, Some((_, _, Modo::Estirar))) => "se-resize",
                 (0, Some((_, _, Modo::FundidoEntrada | Modo::FundidoSalida))) => "e-resize",
                 (0, Some((_, _, m))) if m != Modo::Mover => "col-resize",
                 (0, Some(_)) => "grab",
@@ -321,6 +505,31 @@ impl Arreglo {
             a.area.set_cursor_from_name(Some(nombre));
         });
         a.area.add_controller(mov2);
+        // Esc: suelta el rango y la región elegidos.
+        let teclas = gtk::EventControllerKey::new();
+        let w = Rc::downgrade(a);
+        teclas.connect_key_pressed(move |_, tecla, _, _| {
+            let Some(a) = w.upgrade() else { return glib::Propagation::Proceed };
+            if tecla == gdk::Key::Escape && (a.rango.get().is_some() || a.e.region.get().is_some()) {
+                a.rango.set(None);
+                a.e.region.set(None);
+                a.area.queue_draw();
+                return glib::Propagation::Stop;
+            }
+            glib::Propagation::Proceed
+        });
+        a.area.add_controller(teclas);
+        // Ayudas cortas al pasar el mouse por los botones, la regla, los carriles y los tiradores.
+        a.area.set_has_tooltip(true);
+        let w = Rc::downgrade(a);
+        a.area.connect_query_tooltip(move |_, x, y, _, tip| {
+            let Some(a) = w.upgrade() else { return false };
+            let Some(t) = a.ayuda_en(x as f64, y as f64) else { return false };
+            tip.set_text(Some(&t));
+            // Una zona chica, así la ayuda cambia al moverse a otro botón.
+            tip.set_tip_area(&gdk::Rectangle::new(x - 4, y - 4, 8, 8));
+            true
+        });
     }
 
     /// La pista bajo la y: índice, y de arriba y alto (cada pista tiene su alto).
@@ -328,15 +537,23 @@ impl Arreglo {
         if y < REGLA {
             return None;
         }
-        let mut y0 = REGLA - self.offy.get();
-        for (k, p) in self.e.pistas.borrow().iter().enumerate() {
-            let h = p.alto as f64;
-            if y >= y0 && y < y0 + h {
-                return Some((k, y0, h));
-            }
-            y0 += h;
+        let base = REGLA - self.offy.get();
+        self.disposicion().0.into_iter().enumerate().find_map(|(k, (y0, h))| (h > 0.0 && y >= base + y0 && y < base + y0 + h).then_some((k, base + y0, h)))
+    }
+
+    /// Por pista (y desde la regla, alto visible) y las filas de carpeta (carpeta, y).
+    fn disposicion(&self) -> (Vec<(f64, f64)>, Vec<(usize, f64)>) {
+        nucleo::pista::disposicion(&self.e.pistas.borrow(), &self.e.carpetas.borrow())
+    }
+
+    /// La fila de carpeta bajo la y: carpeta e y de arriba (en la pantalla).
+    fn carpeta_en(&self, y: f64) -> Option<(usize, f64)> {
+        if y < REGLA {
+            return None;
         }
-        None
+        let base = REGLA - self.offy.get();
+        let alto = nucleo::pista::ALTO_CARPETA as f64;
+        self.disposicion().1.into_iter().find_map(|(c, y0)| (y >= base + y0 && y < base + y0 + alto).then_some((c, base + y0)))
     }
 
     /// Valor de automatización (volumen 0..1 o panorama −1..1) a la altura y del carril, y al revés.
@@ -410,14 +627,8 @@ impl Arreglo {
         let Some(a) = au.as_mut() else { return false };
         let Some((k, y0, h)) = self.pista_en(y.clamp(REGLA, 1e9)).filter(|(k, _, _)| *k == a.pista).or_else(|| {
             // Fuera del carril: se sigue usando el de la pista que se edita.
-            let mut y0 = REGLA - self.offy.get();
-            for (i, p) in self.e.pistas.borrow().iter().enumerate() {
-                if i == a.pista {
-                    return Some((i, y0, p.alto as f64));
-                }
-                y0 += p.alto as f64;
-            }
-            None
+            let (y0, h) = *self.disposicion().0.get(a.pista)?;
+            (h > 0.0).then_some((a.pista, REGLA - self.offy.get() + y0, h))
         }) else {
             return true;
         };
@@ -497,12 +708,12 @@ impl Arreglo {
         if x < CABECERA || y < REGLA {
             return None;
         }
-        let (k, y0, _) = self.pista_en(y)?;
+        let (k, y0, h) = self.pista_en(y)?;
         let pistas = self.e.pistas.borrow();
         let p = pistas.get(k)?;
         let (sr, zoom, offx) = (self.sr(), self.zoom.get(), self.hadj.value());
         let x_de = |f: u64| CABECERA + f as f64 / sr * zoom - offx;
-        let ry = y0 + 4.0;
+        let (ry, rh) = (y0 + 4.0, h - 9.0);
         // La de más arriba (la última dibujada) gana.
         p.clips.iter().enumerate().rev().find_map(|(j, c)| {
             let (x0, x1) = (x_de(c.start), x_de(c.start + c.len));
@@ -515,6 +726,8 @@ impl Arreglo {
                     Modo::FundidoEntrada
                 } else if arriba && (x - fo).abs() <= 8.0 && x - x0 >= (x1 - x0) / 2.0 {
                     Modo::FundidoSalida
+                } else if x1 - x <= 12.0 && y >= ry + rh - 12.0 && x1 - x0 > 30.0 {
+                    Modo::Estirar
                 } else if x - x0 <= borde {
                     Modo::Inicio
                 } else if x1 - x <= borde {
@@ -531,14 +744,24 @@ impl Arreglo {
         let tiempo = self.tiempo_en(x);
         let n = self.e.pistas.borrow().len();
         if y < REGLA {
-            if x > CABECERA {
+            if x > CABECERA && y < ALTO_COMPASES {
                 self.regla.set(Some(tiempo));
                 self.llevar_cursor(tiempo);
+            } else if x > CABECERA && y < Y_ACORDES {
+                self.presionar_marca(x);
+            } else if x > CABECERA && y < Y_TEMPO {
+                self.presionar_acorde(x);
             }
             return;
         }
+        self.rango.set(None);
         let _ = n;
+        if let Some((c, y0)) = self.carpeta_en(y) {
+            self.presionar_carpeta(c, x, y - y0);
+            return;
+        }
         let Some((k, y0, h)) = self.pista_en(y) else { return };
+        let previa = self.e.elegida.get();
         self.e.elegida.set(Some(k));
         if x < CABECERA {
             let by = y0 + h - 30.0;
@@ -547,13 +770,32 @@ impl Arreglo {
                 x >= bx && x <= bx + 24.0 && y >= by && y <= by + 20.0
             });
             let boton = boton.map(|i| i as i32 - 1);
+            // Fuera de los botones: elegir pistas (Ctrl+clic suma o quita; Mayús+clic, un tramo).
+            if boton.is_none() {
+                let m = self.mods.get();
+                let mut pistas = self.e.pistas.borrow_mut();
+                if m.contains(gdk::ModifierType::CONTROL_MASK) {
+                    if !pistas.iter().any(|p| p.marcada)
+                        && let Some(p) = previa.and_then(|i| pistas.get_mut(i))
+                    {
+                        p.marcada = true;
+                    }
+                    pistas[k].marcada = !pistas[k].marcada;
+                } else if m.contains(gdk::ModifierType::SHIFT_MASK) {
+                    let a = previa.unwrap_or(k);
+                    for (i, p) in pistas.iter_mut().enumerate() {
+                        p.marcada = (a.min(k)..=a.max(k)).contains(&i);
+                    }
+                } else {
+                    for (i, p) in pistas.iter_mut().enumerate() {
+                        p.marcada = i == k;
+                    }
+                }
+            }
             match boton {
-                // R: armar la pista para grabar.
+                // R: armar la pista para grabar (todo el grupo).
                 Some(-1) => {
-                    let pistas = self.e.pistas.borrow();
-                    let a = &pistas[k].params.arm;
-                    a.store(!a.load(Relaxed), Relaxed);
-                    drop(pistas);
+                    self.alternar(k, 0);
                     self.area.queue_draw();
                     return;
                 }
@@ -563,12 +805,9 @@ impl Arreglo {
                     crate::efectos_ui::abrir(&self.e, crate::efectos_ui::Cadena::Pista(k), &self.area, x, y);
                     return;
                 }
-                // I: escuchar la entrada (monitoreo).
+                // I: escuchar la entrada (monitoreo; todo el grupo).
                 Some(1) => {
-                    let pistas = self.e.pistas.borrow();
-                    let m = &pistas[k].params.monitor;
-                    m.store(!m.load(Relaxed), Relaxed);
-                    drop(pistas);
+                    self.alternar(k, 1);
                     self.e.cambios.set(true);
                     self.area.queue_draw();
                     return;
@@ -583,19 +822,15 @@ impl Arreglo {
                 }
                 _ => {}
             }
-            let dentro = |i: i32| boton == Some(i);
-            let (mx, sx) = (3, 4);
-            let pistas = self.e.pistas.borrow();
-            if dentro(mx) {
-                let m = &pistas[k].params.mute;
-                m.store(!m.load(Relaxed), Relaxed);
-                self.e.cambios.set(true);
-            } else if dentro(sx) {
-                let s = &pistas[k].params.solo;
-                s.store(!s.load(Relaxed), Relaxed);
+            // M y S: todo el grupo.
+            match boton {
+                Some(3) => self.alternar(k, 2),
+                Some(4) => self.alternar(k, 3),
+                _ => {}
+            }
+            if matches!(boton, Some(3 | 4)) {
                 self.e.cambios.set(true);
             }
-            drop(pistas);
             self.area.queue_draw();
             return;
         }
@@ -603,6 +838,10 @@ impl Arreglo {
             return;
         }
         let Some((k, j, modo)) = self.region_en(x, y) else {
+            // Lugar vacío: con el puntero, arrastrar marca un rango.
+            if self.e.herramienta.get() == 0 {
+                self.rango_ini.set(Some((tiempo, k)));
+            }
             self.e.region.set(None);
             self.llevar_cursor(tiempo);
             self.area.queue_draw();
@@ -612,34 +851,47 @@ impl Arreglo {
         let sr = self.sr();
         match self.e.herramienta.get() {
             // Cuchilla: divide la región en el tiempo del clic (ajustado a la rejilla).
+            // En un grupo con edición vinculada, también corta las otras pistas del grupo ahí mismo.
             1 => {
                 let corte = (self.ajustar(tiempo) * sr) as u64;
                 let c = self.e.pistas.borrow()[k].clips[j].clone();
                 if corte > c.start + (0.01 * sr) as u64 && corte + ((0.01 * sr) as u64) < c.start + c.len {
                     self.e.paso(false);
-                    let d = corte - c.start;
-                    let izquierda = engine::Clip { len: d, fade_out: 0, ..c.clone() };
-                    let derecha = engine::Clip { start: corte, offset: c.offset + d, len: c.len - d, fade_in: 0, ..c };
+                    let todas = if self.edicion_vinculada(k) { self.e.grupo_de(k) } else { vec![k] };
                     let mut pistas = self.e.pistas.borrow_mut();
-                    pistas[k].clips[j] = izquierda;
-                    pistas[k].clips.insert(j + 1, derecha);
+                    for i in todas {
+                        cortar(&mut pistas[i], corte, sr);
+                    }
                     drop(pistas);
                     self.e.reconstruir();
                 }
             }
-            // Goma: la borra.
+            // Goma: la borra (y las que empiezan con ella en el grupo).
             2 => {
                 self.e.paso(false);
-                self.e.pistas.borrow_mut()[k].clips.remove(j);
+                let c = self.e.pistas.borrow()[k].clips[j].clone();
+                let mut todas = self.vinculadas(k, &c);
+                todas.push((k, j));
+                todas.sort_by_key(|x| std::cmp::Reverse(x.1));
+                let mut pistas = self.e.pistas.borrow_mut();
+                for (i, jj) in todas {
+                    pistas[i].clips.remove(jj);
+                }
+                drop(pistas);
                 self.e.region.set(None);
                 self.e.reconstruir();
             }
-            // Silenciar: la apaga o la vuelve a prender.
+            // Silenciar: la apaga o la vuelve a prender (y las que empiezan con ella en el grupo).
             3 => {
                 self.e.paso(false);
+                let c = self.e.pistas.borrow()[k].clips[j].clone();
+                let nueva = if c.gain > 0.0 { 0.0 } else { 1.0 };
+                let mut todas = self.vinculadas(k, &c);
+                todas.push((k, j));
                 let mut pistas = self.e.pistas.borrow_mut();
-                let c = &mut pistas[k].clips[j];
-                c.gain = if c.gain > 0.0 { 0.0 } else { 1.0 };
+                for (i, jj) in todas {
+                    pistas[i].clips[jj].gain = nueva;
+                }
                 drop(pistas);
                 self.e.reconstruir();
             }
@@ -647,7 +899,8 @@ impl Arreglo {
             _ => {
                 self.e.paso(false);
                 let original = self.e.pistas.borrow()[k].clips[j].clone();
-                *self.arrastre.borrow_mut() = Some(Arrastre { pista: k, region: j, modo, original, y0: y });
+                let vinculadas = self.vinculadas(k, &original).into_iter().map(|(i, jj)| (i, jj, self.e.pistas.borrow()[i].clips[jj].clone())).collect();
+                *self.arrastre.borrow_mut() = Some(Arrastre { pista: k, region: j, modo, original, y0: y, pista0: k, vinculadas });
             }
         }
         self.area.queue_draw();
@@ -663,6 +916,12 @@ impl Arreglo {
         let destino = self.pista_en(a.y0 + dy).map_or(-1.0, |(k, _, _)| k as f64);
         let mut pistas = self.e.pistas.borrow_mut();
         match a.modo {
+            Modo::Estirar => {
+                // Solo se muestra el largo nuevo; el audio se procesa al soltar.
+                let fin = (self.ajustar((o.start + o.len) as f64 / sr + dx / zoom) * sr).round() as i64;
+                let largo = (fin - o.start as i64).clamp((o.len / 10).max(min) as i64, (o.len * 10) as i64) as u64;
+                self.estirado.set(Some(largo));
+            }
             Modo::Mover => {
                 let inicio = self.ajustar((o.start as f64 / sr + dx / zoom).max(0.0));
                 if destino >= 0.0 && (destino as usize) < pistas.len() && destino as usize != a.pista && pistas[destino as usize].tipo == pistas[a.pista].tipo {
@@ -707,9 +966,113 @@ impl Arreglo {
                 }
             }
         }
+        // Las regiones del grupo que empiezan con esta se editan igual.
+        if !a.vinculadas.is_empty()
+            && let Some(c) = pistas.get(a.pista).and_then(|p| p.clips.get(a.region)).cloned()
+        {
+            let otra_pista = a.pista != a.pista0;
+            for (i, jj, v) in &a.vinculadas {
+                let Some(d) = pistas.get_mut(*i).and_then(|p| p.clips.get_mut(*jj)) else { continue };
+                if otra_pista {
+                    *d = v.clone();
+                    continue;
+                }
+                match a.modo {
+                    Modo::Mover => d.start = (v.start as i64 + c.start as i64 - o.start as i64).max(0) as u64,
+                    Modo::Inicio => {
+                        let delta = (c.start as i64 - o.start as i64).clamp(-(v.offset as i64), v.len as i64 - min as i64);
+                        d.start = (v.start as i64 + delta).max(0) as u64;
+                        d.offset = (v.offset as i64 + delta) as u64;
+                        d.len = (v.len as i64 - delta) as u64;
+                    }
+                    Modo::Fin => {
+                        let tope = v.buf().map_or(u64::MAX / 4, |b| (b.frames.len() as u64).saturating_sub(v.offset));
+                        d.len = ((v.len as i64 + c.len as i64 - o.len as i64).max(min as i64) as u64).min(tope);
+                    }
+                    Modo::FundidoEntrada => d.fade_in = c.fade_in.min(d.len.saturating_sub(d.fade_out)),
+                    Modo::FundidoSalida => d.fade_out = c.fade_out.min(d.len.saturating_sub(d.fade_in)),
+                    Modo::Estirar => {}
+                }
+            }
+        }
         drop(pistas);
         self.e.cambios.set(true);
         self.area.queue_draw();
+    }
+
+    /// Lleva el inicio de la región elegida (y las de su grupo) a la rejilla más cercana.
+    pub fn cuantizar_region(&self) -> bool {
+        let Some((k, j)) = self.e.region.get() else { return false };
+        let Some(c) = self.e.pistas.borrow().get(k).and_then(|p| p.clips.get(j)).cloned() else { return false };
+        let sr = self.sr();
+        let g = self.rejilla();
+        let nuevo = ((c.start as f64 / sr / g).round() * g * sr) as u64;
+        self.e.paso(false);
+        let mut todas = self.vinculadas(k, &c);
+        todas.push((k, j));
+        let mut pistas = self.e.pistas.borrow_mut();
+        for (i, jj) in todas {
+            let x = &mut pistas[i].clips[jj];
+            x.start = (x.start as i64 + nuevo as i64 - c.start as i64).max(0) as u64;
+        }
+        drop(pistas);
+        self.e.reconstruir();
+        self.area.queue_draw();
+        true
+    }
+
+    /// ¿La pista `k` está en un grupo con edición vinculada?
+    fn edicion_vinculada(&self, k: usize) -> bool {
+        let g = self.e.pistas.borrow().get(k).and_then(|p| p.grupo);
+        g.is_some_and(|g| self.e.grupos.borrow().get(g).is_some_and(|g| g.edicion))
+    }
+
+    /// Regiones de las otras pistas del grupo que empiezan y duran como `c` (±10 ms): se editan con
+    /// ella. Vacío si la pista no está en un grupo con edición vinculada.
+    fn vinculadas(&self, k: usize, c: &engine::Clip) -> Vec<(usize, usize)> {
+        if !self.edicion_vinculada(k) {
+            return vec![];
+        }
+        let tol = (0.01 * self.sr()) as i64;
+        let pistas = self.e.pistas.borrow();
+        self.e
+            .grupo_de(k)
+            .into_iter()
+            .filter(|&i| i != k)
+            .flat_map(|i| {
+                pistas[i]
+                    .clips
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, x)| (x.start as i64 - c.start as i64).abs() <= tol && (x.len as i64 - c.len as i64).abs() <= tol)
+                    .map(move |(jj, _)| (i, jj))
+                    .collect::<Vec<_>>()
+            })
+            .collect()
+    }
+
+    /// Cambia armar (0), monitoreo (1), mute (2) o solo (3) de la pista `k` y de su grupo.
+    fn alternar(&self, k: usize, cual: u8) {
+        let grupo = self.e.grupo_de(k);
+        let pistas = self.e.pistas.borrow();
+        let de = |p: &engine::Params| -> bool {
+            match cual {
+                0 => p.arm.load(Relaxed),
+                1 => p.monitor.load(Relaxed),
+                2 => p.mute.load(Relaxed),
+                _ => p.solo.load(Relaxed),
+            }
+        };
+        let nuevo = !de(&pistas[k].params);
+        for i in grupo {
+            let p = &pistas[i].params;
+            match cual {
+                0 => p.arm.store(nuevo, Relaxed),
+                1 => p.monitor.store(nuevo, Relaxed),
+                2 => p.mute.store(nuevo, Relaxed),
+                _ => p.solo.store(nuevo, Relaxed),
+            }
+        }
     }
 
     /// La pista y el tiempo (s) bajo un punto del arreglo (para soltar archivos).
@@ -815,31 +1178,61 @@ impl Arreglo {
     }
 
     /// Un vúmetro fino por pista al borde derecho de la cabecera (verde, amarillo, rojo arriba).
+    /// Vúmetro de cada pista en su cabecera: horizontal y segmentado (verde, amarillo desde −12 dB,
+    /// rojo desde −3 dB); en las pistas bajas, vertical a la derecha.
     fn dibujar_vus(&self, cr: &cairo::Context, alto: f64) {
         let pistas = self.e.pistas.borrow();
         let niveles = self.e.niveles.borrow();
-        cr.rectangle(0.0, REGLA, 12.0, alto - REGLA);
+        cr.rectangle(0.0, REGLA, CABECERA, alto - REGLA);
         cr.clip();
-        let mut y = REGLA - self.offy.get();
-        for (k, p) in pistas.iter().enumerate() {
-            let h = p.alto as f64;
-            let (vy0, vy1) = (y + 6.0, y + h - 7.0);
-            y += h;
-            if vy1 < REGLA || vy0 > alto {
+        let fraccion = |n: f32| {
+            let db = 20.0 * n.max(1e-6).log10();
+            (((db + 60.0) / 66.0).clamp(0.0, 1.0) as f64, db)
+        };
+        let color = |f: f64| {
+            // f = posición en la escala (0 = −60 dB, 1 = +6 dB).
+            let db = f * 66.0 - 60.0;
+            if db > -3.0 { (0.95, 0.32, 0.27) } else if db > -12.0 { (0.95, 0.78, 0.3) } else { (0.32, 0.82, 0.47) }
+        };
+        let filas = nucleo::pista::disposicion(&pistas, &self.e.carpetas.borrow()).0;
+        let base = REGLA - self.offy.get();
+        for (k, _) in pistas.iter().enumerate() {
+            let (y0, h) = (base + filas[k].0, filas[k].1);
+            if h <= 0.0 || y0 + h < REGLA || y0 > alto {
                 continue;
             }
-            redondeado(cr, 2.0, vy0, 5.0, vy1 - vy0, 2.0);
-            cr.set_source_rgba(0.0, 0.0, 0.0, 0.3);
-            let _ = cr.fill();
-            let nivel = niveles.get(k).copied().unwrap_or(0.0);
-            if nivel > 0.0 {
-                let db = 20.0 * nivel.max(1e-6).log10();
-                let f = ((db + 60.0) / 66.0).clamp(0.0, 1.0) as f64;
-                let alto_v = (vy1 - vy0) * f;
-                let (r, g, b) = if db > -1.0 { (0.92, 0.3, 0.26) } else if db > -9.0 { (0.92, 0.76, 0.3) } else { (0.3, 0.8, 0.45) };
-                cr.set_source_rgb(r, g, b);
-                cr.rectangle(2.0, vy1 - alto_v, 5.0, alto_v);
+            let (f, _) = fraccion(niveles.get(k).copied().unwrap_or(0.0));
+            if h >= 64.0 {
+                let (x0, x1, vy, vh) = (34.0, CABECERA - 18.0, y0 + h - 39.0, 5.0);
+                redondeado(cr, x0, vy, x1 - x0, vh, 2.0);
+                cr.set_source_rgba(0.0, 0.0, 0.0, 0.4);
                 let _ = cr.fill();
+                // Segmentos de 2 px con 1 px de separación.
+                let lleno = x0 + (x1 - x0) * f;
+                let mut x = x0;
+                while x < lleno {
+                    let (r, g, b) = color((x - x0) / (x1 - x0));
+                    cr.set_source_rgb(r, g, b);
+                    cr.rectangle(x, vy, 2.0, vh);
+                    let _ = cr.fill();
+                    x += 3.0;
+                }
+                // Marca de 0 dB.
+                cr.set_source_rgba(1.0, 1.0, 1.0, 0.35);
+                cr.rectangle(x0 + (x1 - x0) * 60.0 / 66.0, vy - 1.0, 1.0, vh + 2.0);
+                let _ = cr.fill();
+            } else {
+                let (vx, vy0, vy1) = (CABECERA - 12.0, y0 + 6.0, y0 + h - 7.0);
+                redondeado(cr, vx, vy0, 5.0, vy1 - vy0, 2.0);
+                cr.set_source_rgba(0.0, 0.0, 0.0, 0.4);
+                let _ = cr.fill();
+                if f > 0.0 {
+                    let (r, g, b) = color(f);
+                    let alto_v = (vy1 - vy0) * f;
+                    cr.set_source_rgb(r, g, b);
+                    cr.rectangle(vx, vy1 - alto_v, 5.0, alto_v);
+                    let _ = cr.fill();
+                }
             }
         }
     }
@@ -858,9 +1251,622 @@ impl Arreglo {
         }
     }
 
+    /// Para capturas (`QUANTUM_PRUEBA_ARREGLO`): cuatro acordes, un rango sobre las pistas 2 y 3 y
+    /// los tiradores de la primera región a la vista.
+    pub fn prueba(&self) {
+        let c = self.compas();
+        *self.e.acordes.borrow_mut() = ["Am", "F", "C", "G"].iter().enumerate().map(|(i, n)| nucleo::acordes::Acorde { inicio: i as f64 * 2.0 * c, fin: (i as f64 + 1.0) * 2.0 * c, nombre: n.to_string() }).collect();
+        self.rango.set(Some((2.0 * c, 5.0 * c, 1, 2)));
+        self.hover.set(Some((0, 0)));
+        nucleo::pista::agrupar(&mut self.e.pistas.borrow_mut(), &mut self.e.grupos.borrow_mut(), &[0, 1]);
+        *self.e.marcadores.borrow_mut() = vec![(0.0, "Intro".into()), (4.0 * c, "Estrofa".into()), (6.0 * c, "Coro".into())];
+        let creada = nucleo::pista::crear_carpeta(&mut self.e.pistas.borrow_mut(), &mut self.e.carpetas.borrow_mut(), 2, 3);
+        if let Some(i) = creada {
+            let mut carpetas = self.e.carpetas.borrow_mut();
+            if let Some(cp) = carpetas.get_mut(i) {
+                cp.nombre = "Armonía".into();
+                cp.plegada = std::env::var_os("QUANTUM_PRUEBA_PLEGADA").is_some();
+            }
+        }
+        // Que suene, para ver los vúmetros.
+        if let Some(m) = &self.e.motor {
+            m.motor.playing.store(true, Relaxed);
+        }
+        if let Some(p) = self.e.pistas.borrow_mut().get_mut(3) {
+            p.marcada = true;
+        }
+        self.area.queue_draw();
+    }
+
+    /// El marcador bajo la x (en su banderita).
+    fn marca_en(&self, x: f64) -> Option<usize> {
+        let (offx, zoom) = (self.hadj.value(), self.zoom.get());
+        self.e.marcadores.borrow().iter().enumerate().rev().find_map(|(i, (t, n))| {
+            let xm = CABECERA + t * zoom - offx;
+            (x >= xm - 3.0 && x <= xm + ancho_marca(n)).then_some(i)
+        })
+    }
+
+    /// Clic en un marcador: lleva el cursor ahí y lo toma para moverlo.
+    fn presionar_marca(&self, x: f64) {
+        let Some(i) = self.marca_en(x) else { return };
+        let t = self.e.marcadores.borrow()[i].0;
+        self.llevar_cursor(t);
+        self.e.paso(false);
+        self.marca_arr.set(Some((i, t)));
+    }
+
+    fn arrastrar_marca(&self, dx: f64) -> bool {
+        let Some((i, t0)) = self.marca_arr.get() else { return false };
+        if let Some(m) = self.e.marcadores.borrow_mut().get_mut(i) {
+            m.0 = self.ajustar(t0 + dx / self.zoom.get()).max(0.0);
+        }
+        self.area.queue_draw();
+        true
+    }
+
+    /// Ponerle nombre a un marcador.
+    fn renombrar_marca(&self, i: usize, x: f64) {
+        let Some(actual) = self.e.marcadores.borrow().get(i).map(|m| m.1.clone()) else { return };
+        let pop = gtk::Popover::new();
+        pop.set_parent(&self.area);
+        pop.set_pointing_to(Some(&gdk::Rectangle::new(x as i32, Y_ACORDES as i32, 1, 1)));
+        let entrada = gtk::Entry::new();
+        entrada.set_text(&actual);
+        entrada.set_placeholder_text(Some("Intro, Estrofa, Coro…"));
+        pop.set_child(Some(&entrada));
+        let (e, area, p2) = (self.e.clone(), self.area.clone(), pop.clone());
+        entrada.connect_activate(move |en| {
+            let t = en.text().trim().to_string();
+            if !t.is_empty() {
+                e.paso(false);
+                if let Some(m) = e.marcadores.borrow_mut().get_mut(i) {
+                    m.1 = t;
+                }
+                e.cambios.set(true);
+                area.queue_draw();
+            }
+            p2.popdown();
+        });
+        pop.connect_closed(|p| p.unparent());
+        pop.popup();
+        entrada.grab_focus();
+        entrada.select_region(0, -1);
+    }
+
+    /// Clic derecho en un lugar vacío: agregar una pista de cada tipo, o varias de una vez.
+    fn menu_pistas(&self, x: f64, y: f64) {
+        let pop = gtk::Popover::new();
+        pop.set_parent(&self.area);
+        pop.set_pointing_to(Some(&gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
+        pop.set_has_arrow(false);
+        pop.add_css_class("panel-efectos");
+        let caja = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        let boton = |texto: &str, accion: &str, valor: Option<&str>| {
+            let b = gtk::Button::with_label(texto);
+            b.add_css_class("fila-cancion");
+            if let Some(l) = b.child().and_downcast::<gtk::Label>() {
+                l.set_xalign(0.0);
+            }
+            let (pop, accion, valor) = (pop.clone(), accion.to_string(), valor.map(str::to_string));
+            b.connect_clicked(move |b| {
+                pop.popdown();
+                let _ = b.activate_action(&accion, valor.as_ref().map(|v| v.to_variant()).as_ref());
+            });
+            b
+        };
+        caja.append(&boton("Agregar pista de audio", "app.agregar-pistas", Some("audio:1")));
+        caja.append(&boton("Agregar pista de instrumento (MIDI)", "app.agregar-pistas", Some("instrumento:1")));
+        caja.append(&boton("Agregar pista de bus", "app.agregar-pistas", Some("bus:1")));
+        caja.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+        // Varias de una vez: tipo y cantidad.
+        let t = gtk::Label::new(Some("VARIAS PISTAS"));
+        t.add_css_class("leyenda");
+        t.set_xalign(0.0);
+        t.set_margin_top(4);
+        caja.append(&t);
+        let fila = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        let tipo = gtk::DropDown::from_strings(&["Audio", "Instrumento (MIDI)", "Bus"]);
+        let cantidad = gtk::SpinButton::with_range(1.0, 128.0, 1.0);
+        cantidad.set_value(8.0);
+        cantidad.set_tooltip_text(Some("Cuántas pistas (hasta 128)"));
+        let agregar = gtk::Button::with_label("Agregar");
+        agregar.add_css_class("suggested-action");
+        {
+            let (pop, tipo, cantidad) = (pop.clone(), tipo.clone(), cantidad.clone());
+            agregar.connect_clicked(move |b| {
+                let clase = ["audio", "instrumento", "bus"][tipo.selected().min(2) as usize];
+                let valor = format!("{clase}:{}", cantidad.value() as usize);
+                pop.popdown();
+                let _ = b.activate_action("app.agregar-pistas", Some(&valor.to_variant()));
+            });
+        }
+        fila.append(&tipo);
+        fila.append(&cantidad);
+        fila.append(&agregar);
+        caja.append(&fila);
+        caja.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+        caja.append(&boton("Agrupar las pistas elegidas (Ctrl+G)", "app.agrupar", None));
+        caja.append(&boton("Igualar el alto de las pistas", "app.igualar-alto", None));
+        caja.append(&boton("Agregar marcador en el cursor (M)", "app.marcador", None));
+        pop.set_child(Some(&caja));
+        pop.connect_closed(|p| p.unparent());
+        pop.popup();
+    }
+
+    /// Segundos de un compás.
+    fn compas(&self) -> f64 {
+        let (n, d) = self.e.metrica.get();
+        60.0 / self.e.bpm.get() as f64 * 4.0 / d.max(1) as f64 * n as f64
+    }
+
+    /// El acorde bajo la x (carril de acordes) y si está sobre su borde derecho.
+    fn acorde_en(&self, x: f64) -> Option<(usize, bool)> {
+        let t = self.tiempo_en(x);
+        let zoom = self.zoom.get();
+        self.e.acordes.borrow().iter().enumerate().find_map(|(i, c)| (t >= c.inicio && t <= c.fin).then_some((i, (c.fin - t) * zoom <= 6.0)))
+    }
+
+    /// Hace sonar un acorde por el instrumento de la pista elegida (como el teclado del piano roll).
+    fn tocar_acorde(&self, nombre: &str) {
+        let (Some(notas), Some(m)) = (nucleo::acordes::notas(nombre), self.e.motor.as_ref().map(|m| m.motor.clone())) else { return };
+        if let Ok(mut tx) = m.midi_tx.lock() {
+            for &k in &notas {
+                let _ = tx.push([0x90, k, 90]);
+            }
+        }
+        glib::timeout_add_local_once(std::time::Duration::from_millis(500), move || {
+            if let Ok(mut tx) = m.midi_tx.lock() {
+                for &k in &notas {
+                    let _ = tx.push([0x80, k, 0]);
+                }
+            }
+        });
+    }
+
+    /// Clic en el carril de acordes: toma el acorde para moverlo o alargarlo, y suena.
+    fn presionar_acorde(&self, x: f64) {
+        let Some((i, borde)) = self.acorde_en(x) else { return };
+        self.e.paso(false);
+        let c = self.e.acordes.borrow()[i].clone();
+        self.tocar_acorde(&c.nombre);
+        *self.acorde_arr.borrow_mut() = Some((i, borde, c));
+    }
+
+    fn arrastrar_acorde(&self, dx: f64) -> bool {
+        let ar = self.acorde_arr.borrow();
+        let Some((i, borde, o)) = ar.as_ref() else { return false };
+        let d = dx / self.zoom.get();
+        let mut v = self.e.acordes.borrow_mut();
+        if let Some(c) = v.get_mut(*i) {
+            if *borde {
+                c.fin = self.ajustar(o.fin + d).max(o.inicio + 0.05);
+            } else {
+                let largo = o.fin - o.inicio;
+                c.inicio = self.ajustar(o.inicio + d).max(0.0);
+                c.fin = c.inicio + largo;
+            }
+        }
+        drop(v);
+        self.area.queue_draw();
+        true
+    }
+
+    /// Acorde nuevo en el compás bajo la x (hasta el acorde siguiente, como mucho un compás), con
+    /// el cifrado que sugiere el asistente; enseguida se abre para cambiarlo.
+    fn nuevo_acorde(&self, x: f64) {
+        let compas = self.compas();
+        let inicio = (self.tiempo_en(x) / compas).floor() * compas;
+        let (siguiente, anteriores): (f64, Vec<String>) = {
+            let v = self.e.acordes.borrow();
+            (v.iter().map(|c| c.inicio).filter(|&t| t > inicio).fold(f64::INFINITY, f64::min), v.iter().filter(|c| c.inicio < inicio).map(|c| c.nombre.clone()).collect())
+        };
+        let nombre = nucleo::asistente::sugerir(&anteriores, 0).0.first().map_or("C".to_string(), |s| s.0.clone());
+        self.e.paso(false);
+        let i = {
+            let mut v = self.e.acordes.borrow_mut();
+            v.push(nucleo::acordes::Acorde { inicio, fin: (inicio + compas).min(siguiente), nombre: nombre.clone() });
+            v.sort_by(|a, b| a.inicio.total_cmp(&b.inicio));
+            v.iter().position(|c| c.inicio == inicio).unwrap_or(0)
+        };
+        self.e.cambios.set(true);
+        self.tocar_acorde(&nombre);
+        self.area.queue_draw();
+        self.editar_acorde(i, x);
+    }
+
+    /// Cambiar el cifrado de un acorde: se escribe o se elige una de las sugerencias del asistente.
+    fn editar_acorde(&self, i: usize, x: f64) {
+        let Some(c) = self.e.acordes.borrow().get(i).cloned() else { return };
+        let anteriores: Vec<String> = self.e.acordes.borrow().iter().take(i).map(|c| c.nombre.clone()).collect();
+        let (sugerencias, tono, menor) = nucleo::asistente::sugerir(&anteriores, 1);
+        let pop = gtk::Popover::new();
+        pop.set_parent(&self.area);
+        pop.set_pointing_to(Some(&gdk::Rectangle::new(x as i32, (Y_ACORDES + CARRIL) as i32, 1, 1)));
+        pop.add_css_class("panel-efectos");
+        let caja = gtk::Box::new(gtk::Orientation::Vertical, 6);
+        let entrada = gtk::Entry::new();
+        entrada.set_text(&c.nombre);
+        entrada.set_placeholder_text(Some("Am, F#m7, Sol7, C/E…"));
+        caja.append(&entrada);
+        let info = gtk::Label::new(Some(&format!("Tonalidad estimada: {} · sugerencias:", nucleo::asistente::nombre_tonalidad(tono, menor))));
+        info.add_css_class("info");
+        info.set_xalign(0.0);
+        caja.append(&info);
+        let fila = gtk::FlowBox::new();
+        fila.set_selection_mode(gtk::SelectionMode::None);
+        fila.set_max_children_per_line(4);
+        caja.append(&fila);
+        pop.set_child(Some(&caja));
+        let e = self.e.clone();
+        let area = self.area.clone();
+        let poner = Rc::new(move |nombre: &str| -> bool {
+            if nucleo::acordes::notas(nombre).is_none() {
+                return false;
+            }
+            e.paso(false);
+            if let Some(c) = e.acordes.borrow_mut().get_mut(i) {
+                c.nombre = nombre.to_string();
+            }
+            e.cambios.set(true);
+            area.queue_draw();
+            true
+        });
+        for (nombre, prob, grado) in sugerencias.into_iter().take(8) {
+            let b = gtk::Button::with_label(&nombre);
+            b.set_tooltip_text(Some(&format!("{grado} · {:.0} %", prob * 100.0)));
+            let (poner, pop) = (poner.clone(), pop.clone());
+            let n2 = nombre.clone();
+            b.connect_clicked(move |_| {
+                if poner(&n2) {
+                    pop.popdown();
+                }
+            });
+            fila.insert(&b, -1);
+        }
+        let pop2 = pop.clone();
+        entrada.connect_activate(move |en| {
+            let t = en.text().trim().to_string();
+            if poner(&t) {
+                pop2.popdown();
+            } else {
+                en.add_css_class("error");
+            }
+        });
+        pop.connect_closed(|p| p.unparent());
+        pop.popup();
+        entrada.grab_focus();
+    }
+
+    /// Escribir el tempo (carril de tempo).
+    fn editar_tempo(&self, x: f64) {
+        let pop = gtk::Popover::new();
+        pop.set_parent(&self.area);
+        pop.set_pointing_to(Some(&gdk::Rectangle::new(x as i32, REGLA as i32, 1, 1)));
+        let caja = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        let l = gtk::Label::new(Some("Tempo (BPM)"));
+        let giro = gtk::SpinButton::with_range(20.0, 300.0, 1.0);
+        giro.set_value(self.e.bpm.get() as f64);
+        caja.append(&l);
+        caja.append(&giro);
+        pop.set_child(Some(&caja));
+        let (e, area) = (self.e.clone(), self.area.clone());
+        // Cambia al momento (los cambios seguidos se deshacen juntos).
+        giro.connect_value_changed(move |g| {
+            e.paso(true);
+            e.poner_tempo(g.value() as f32);
+            area.queue_draw();
+        });
+        pop.connect_closed(|p| p.unparent());
+        pop.popup();
+        giro.grab_focus();
+    }
+
+    /// Borra lo que hay dentro del rango elegido en sus pistas (las regiones que lo cruzan se
+    /// cortan en los bordes). Devuelve si había rango.
+    pub fn borrar_rango(&self) -> bool {
+        let Some((a, b, k0, k1)) = self.rango.get() else { return false };
+        let sr = self.sr();
+        let (fa, fb) = ((a * sr) as u64, (b * sr) as u64);
+        self.e.paso(false);
+        let mut pistas = self.e.pistas.borrow_mut();
+        for p in pistas.iter_mut().take(k1 + 1).skip(k0) {
+            let mut nuevas = Vec::with_capacity(p.clips.len());
+            for c in p.clips.drain(..) {
+                let fin = c.start + c.len;
+                if fin <= fa || c.start >= fb {
+                    nuevas.push(c);
+                    continue;
+                }
+                if c.start < fa {
+                    nuevas.push(engine::Clip { len: fa - c.start, fade_out: 0, ..c.clone() });
+                }
+                if fin > fb {
+                    nuevas.push(engine::Clip { start: fb, offset: c.offset + (fb - c.start), len: fin - fb, fade_in: 0, ..c });
+                }
+            }
+            p.clips = nuevas;
+        }
+        drop(pistas);
+        self.e.region.set(None);
+        self.rango.set(None);
+        self.e.reconstruir();
+        let f = self.e.al_cambiar.borrow().clone();
+        if let Some(f) = f {
+            f();
+        }
+        true
+    }
+
+    /// Clic en la fila de una carpeta (`dy` desde su borde de arriba).
+    fn presionar_carpeta(&self, c: usize, x: f64, dy: f64) {
+        let miembros = nucleo::pista::de_la_carpeta(&self.e.pistas.borrow(), c);
+        if x < 30.0 {
+            // La flecha: plegar o desplegar.
+            if let Some(cp) = self.e.carpetas.borrow_mut().get_mut(c) {
+                cp.plegada = !cp.plegada;
+            }
+            self.e.cambios.set(true);
+        } else if x < CABECERA && (5.0..25.0).contains(&dy) && (BOTONES + 4.0 * 28.0..BOTONES + 4.0 * 28.0 + 24.0).contains(&x) {
+            self.alternar_carpeta(&miembros, true);
+        } else if x < CABECERA && (5.0..25.0).contains(&dy) && (BOTONES + 5.0 * 28.0..BOTONES + 5.0 * 28.0 + 24.0).contains(&x) {
+            self.alternar_carpeta(&miembros, false);
+        } else {
+            // Elegir todas sus pistas.
+            for (i, p) in self.e.pistas.borrow_mut().iter_mut().enumerate() {
+                p.marcada = miembros.contains(&i);
+            }
+            self.e.elegida.set(miembros.first().copied());
+        }
+        self.area.queue_draw();
+    }
+
+    /// Mute (o solo) de todas las pistas de una carpeta: si todas lo tienen, se apaga; si no, se prende.
+    fn alternar_carpeta(&self, miembros: &[usize], mute: bool) {
+        let pistas = self.e.pistas.borrow();
+        let de = |k: usize| if mute { &pistas[k].params.mute } else { &pistas[k].params.solo };
+        let nuevo = !miembros.iter().all(|&k| de(k).load(Relaxed));
+        for &k in miembros {
+            de(k).store(nuevo, Relaxed);
+        }
+        self.e.cambios.set(true);
+    }
+
+    fn renombrar_carpeta(&self, c: usize, x: f64, y: f64) {
+        let Some(actual) = self.e.carpetas.borrow().get(c).map(|c| c.nombre.clone()) else { return };
+        let pop = gtk::Popover::new();
+        pop.set_parent(&self.area);
+        pop.set_pointing_to(Some(&gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
+        let entrada = gtk::Entry::new();
+        entrada.set_text(&actual);
+        entrada.set_placeholder_text(Some("Batería, Voces, Guitarras…"));
+        pop.set_child(Some(&entrada));
+        let (e, area, p2) = (self.e.clone(), self.area.clone(), pop.clone());
+        entrada.connect_activate(move |en| {
+            let t = en.text().trim().to_string();
+            if !t.is_empty() {
+                e.paso(false);
+                if let Some(cp) = e.carpetas.borrow_mut().get_mut(c) {
+                    cp.nombre = t;
+                }
+                e.cambios.set(true);
+                area.queue_draw();
+            }
+            p2.popdown();
+        });
+        pop.connect_closed(|p| p.unparent());
+        pop.popup();
+        entrada.grab_focus();
+        entrada.select_region(0, -1);
+    }
+
+    /// Clic derecho en una carpeta: plegar, cambiar el nombre o quitarla.
+    fn menu_carpeta(a: &Rc<Self>, c: usize, x: f64, y: f64) {
+        let pop = gtk::Popover::new();
+        pop.set_parent(&a.area);
+        pop.set_pointing_to(Some(&gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
+        pop.set_has_arrow(false);
+        pop.add_css_class("panel-efectos");
+        let caja = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        let plegada = a.e.carpetas.borrow().get(c).is_some_and(|c| c.plegada);
+        let opciones: [(&str, u8); 3] = [(if plegada { "Desplegar" } else { "Plegar" }, 0), ("Cambiar el nombre…", 1), ("Quitar la carpeta (deja las pistas)", 2)];
+        for (texto_b, que) in opciones {
+            let b = gtk::Button::with_label(texto_b);
+            b.add_css_class("fila-cancion");
+            if let Some(l) = b.child().and_downcast::<gtk::Label>() {
+                l.set_xalign(0.0);
+            }
+            let (e, area, pop2, w) = (a.e.clone(), a.area.clone(), pop.clone(), Rc::downgrade(a));
+            b.connect_clicked(move |_| {
+                pop2.popdown();
+                match que {
+                    0 => {
+                        if let Some(cp) = e.carpetas.borrow_mut().get_mut(c) {
+                            cp.plegada = !cp.plegada;
+                        }
+                    }
+                    1 => {
+                        if let Some(a) = w.upgrade() {
+                            a.renombrar_carpeta(c, x, y);
+                        }
+                        return;
+                    }
+                    _ => {
+                        e.paso(false);
+                        nucleo::pista::quitar_carpeta(&mut e.pistas.borrow_mut(), &mut e.carpetas.borrow_mut(), c);
+                    }
+                }
+                e.cambios.set(true);
+                area.queue_draw();
+            });
+            caja.append(&b);
+        }
+        pop.set_child(Some(&caja));
+        pop.connect_closed(|p| p.unparent());
+        pop.popup();
+    }
+
+    /// Ayuda corta para lo que hay bajo el mouse.
+    fn ayuda_en(&self, x: f64, y: f64) -> Option<String> {
+        if let Some((c, _)) = self.carpeta_en(y) {
+            let n = self.e.carpetas.borrow().get(c).map(|c| c.nombre.clone()).unwrap_or_default();
+            return Some(format!("Carpeta «{n}»: la flecha la pliega · clic: elige sus pistas · M/S: todas · doble clic: nombre · clic derecho: más"));
+        }
+        if x < CABECERA {
+            if y < ALTO_COMPASES {
+                return None;
+            }
+            if y < Y_ACORDES {
+                return Some("Marcadores: M agrega uno en el cursor · doble clic para ponerle nombre".into());
+            }
+            if y < Y_TEMPO {
+                return Some("Pista de acordes: doble clic agrega o cambia un acorde".into());
+            }
+            if y < REGLA {
+                return Some("Pista de tempo: rueda o doble clic para cambiarlo".into());
+            }
+            let (_, y0, h) = self.pista_en(y)?;
+            let by = y0 + h - 30.0;
+            if y >= by && y <= by + 20.0 {
+                let i = (0..6).find(|&i| {
+                    let bx = BOTONES + i as f64 * 28.0;
+                    x >= bx && x <= bx + 24.0
+                })?;
+                return Some(["Armar para grabar", "Efectos de la pista", "Escuchar la entrada (monitoreo)", "Mostrar la automatización", "Silenciar (M)", "Solo (S)"][i].into());
+            }
+            let grupo = self.e.pistas.borrow().get(self.pista_en(y)?.0).and_then(|p| p.grupo);
+            if let Some(g) = grupo.and_then(|g| self.e.grupos.borrow().get(g).map(|g| g.nombre.clone())) {
+                return Some(format!("Grupo «{g}»: mute, solo, grabar, volumen y edición van juntos · Pista → Desagrupar (Ctrl+Mayús+G)"));
+            }
+            return (y < y0 + 48.0).then(|| "Clic: elegir · Ctrl+clic o Mayús+clic: elegir varias (Ctrl+G las agrupa) · Doble clic: nombre · Ctrl+rueda: alto".into());
+        }
+        if y < ALTO_COMPASES {
+            return Some("Clic: llevar el cursor · Arrastrar: marcar el loop · Doble clic en el loop: quitarlo".into());
+        }
+        if y < Y_ACORDES {
+            return Some(match self.marca_en(x) {
+                Some(_) => "Clic: ir ahí · Arrastrar: mover · Doble clic: nombre · Clic derecho: borrar".into(),
+                None => "Doble clic: agregar un marcador aquí (o M en el cursor)".into(),
+            });
+        }
+        if y < Y_TEMPO {
+            return Some(match self.acorde_en(x) {
+                Some(_) => "Arrastra para mover (desde el borde: alargar) · Doble clic: cambiar · Clic derecho: borrar".into(),
+                None => "Doble clic: agregar un acorde (sugerido por el asistente)".into(),
+            });
+        }
+        if y < REGLA {
+            return Some(format!("Tempo {:.0} BPM · Rueda: ±1 (Mayús ±10) · Doble clic: escribirlo", self.e.bpm.get()));
+        }
+        if self.e.herramienta.get() != 0 {
+            return None;
+        }
+        match self.region_en(x, y)? {
+            (_, _, Modo::FundidoEntrada) => Some("Fundido de entrada: arrastra".into()),
+            (_, _, Modo::FundidoSalida) => Some("Fundido de salida: arrastra".into()),
+            (_, _, Modo::Estirar) => Some("Estirar o encoger sin cambiar el tono".into()),
+            (_, _, Modo::Inicio) => Some("Recortar el inicio".into()),
+            (_, _, Modo::Fin) => Some("Recortar el final".into()),
+            _ => None,
+        }
+    }
+
+    /// Los carriles de acordes y de tempo, bajo la regla.
+    fn dibujar_carriles(&self, cr: &cairo::Context, ancho: f64) {
+        let (offx, zoom) = (self.hadj.value(), self.zoom.get());
+        let x_de = |t: f64| CABECERA + t * zoom - offx;
+        // Fondo y nombres en la columna de las cabeceras.
+        for (y, fondo, nombre) in [(Y_MARCAS, 0.148, "MARCADORES"), (Y_ACORDES, 0.142, "ACORDES"), (Y_TEMPO, 0.135, "TEMPO")] {
+            cr.set_source_rgb(fondo, fondo + 0.008, fondo + 0.03);
+            cr.rectangle(0.0, y, ancho, CARRIL);
+            let _ = cr.fill();
+            cr.set_source_rgba(1.0, 1.0, 1.0, 0.06);
+            cr.rectangle(0.0, y + CARRIL - 1.0, ancho, 1.0);
+            let _ = cr.fill();
+            cr.set_source_rgba(0.55, 0.58, 0.64, 1.0);
+            texto(cr, 14.0, y + 11.5, nombre, 8.5, true);
+        }
+        let _ = cr.save();
+        cr.rectangle(CABECERA, Y_MARCAS, ancho - CABECERA, 3.0 * CARRIL);
+        cr.clip();
+        // Compases (líneas finas).
+        let compas = self.compas();
+        let primero = (offx / zoom / compas).floor().max(0.0) as u64;
+        let ultimo = ((offx + ancho) / zoom / compas).ceil() as u64;
+        if compas * zoom >= 8.0 {
+            cr.set_source_rgba(1.0, 1.0, 1.0, 0.05);
+            for k in primero..=ultimo {
+                cr.rectangle(x_de(k as f64 * compas), Y_MARCAS, 1.0, 3.0 * CARRIL);
+            }
+            let _ = cr.fill();
+        }
+        // Marcadores: una línea y una banderita con el nombre.
+        for (t, nombre) in self.e.marcadores.borrow().iter() {
+            let xm = x_de(*t);
+            if xm < CABECERA - 160.0 || xm > ancho {
+                continue;
+            }
+            let w = ancho_marca(nombre);
+            redondeado(cr, xm, Y_MARCAS + 2.0, w, CARRIL - 4.0, 3.0);
+            cr.set_source_rgba(0.85, 0.58, 0.2, 0.95);
+            let _ = cr.fill();
+            cr.rectangle(xm, Y_MARCAS, 1.5, CARRIL);
+            let _ = cr.fill();
+            cr.set_source_rgb(0.12, 0.09, 0.05);
+            texto(cr, xm + 5.0, Y_MARCAS + 11.5, nombre, 9.0, true);
+        }
+        // Acordes: cápsulas con el cifrado.
+        for c in self.e.acordes.borrow().iter() {
+            let (x0, x1) = (x_de(c.inicio), x_de(c.fin));
+            if x1 < CABECERA || x0 > ancho {
+                continue;
+            }
+            redondeado(cr, x0 + 1.0, Y_ACORDES + 2.0, (x1 - x0 - 2.0).max(4.0), CARRIL - 4.0, 4.0);
+            cr.set_source_rgba(0.27, 0.52, 0.47, 0.85);
+            let _ = cr.fill();
+            cr.set_source_rgb(0.93, 0.98, 0.96);
+            let _ = cr.save();
+            cr.rectangle(x0, Y_ACORDES, (x1 - x0).max(0.0), CARRIL);
+            cr.clip();
+            texto(cr, x0.max(CABECERA) + 5.0, Y_ACORDES + 11.5, &c.nombre, 9.5, true);
+            let _ = cr.restore();
+        }
+        // Tempo: el valor al comienzo y, si hay mapa de tempo, sus tramos.
+        let sr = self.sr();
+        let mapa = self.e.motor.as_ref().map(|m| m.motor.tempo.load_full()).unwrap_or_default();
+        cr.set_source_rgba(0.95, 0.62, 0.3, 0.9);
+        cr.set_line_width(1.5);
+        let y_bpm = |b: f32| Y_TEMPO + CARRIL - 3.0 - ((b as f64 - 40.0) / 200.0).clamp(0.0, 1.0) * (CARRIL - 6.0);
+        if mapa.len() > 1 {
+            for (i, &(f, b)) in mapa.iter().enumerate() {
+                let x0 = x_de(f as f64 / sr).max(CABECERA);
+                let x1 = mapa.get(i + 1).map_or(ancho, |s| x_de(s.0 as f64 / sr));
+                cr.move_to(x0, y_bpm(b));
+                cr.line_to(x1, y_bpm(b));
+                texto(cr, x0 + 4.0, Y_TEMPO + 11.5, &format!("{b:.0}"), 9.0, true);
+            }
+        } else {
+            cr.move_to(CABECERA, y_bpm(self.e.bpm.get()));
+            cr.line_to(ancho, y_bpm(self.e.bpm.get()));
+        }
+        let _ = cr.stroke();
+        let (n, d) = self.e.metrica.get();
+        // El valor en una cápsula, para que la línea no lo tape.
+        redondeado(cr, CABECERA + 3.0, Y_TEMPO + 2.0, 92.0, CARRIL - 4.0, 4.0);
+        cr.set_source_rgb(0.2, 0.17, 0.15);
+        let _ = cr.fill();
+        cr.set_source_rgba(0.98, 0.8, 0.6, 1.0);
+        texto(cr, CABECERA + 8.0, Y_TEMPO + 11.5, &format!("{:.0} BPM · {n}/{d}", self.e.bpm.get()), 9.0, true);
+        let _ = cr.restore();
+    }
+
     fn dibujar(&self, cr: &cairo::Context, ancho: f64, alto: f64) {
         let (offx, offy, zoom, sr) = (self.hadj.value(), self.offy.get(), self.zoom.get(), self.sr());
         let pistas = self.e.pistas.borrow();
+        let grupos = self.e.grupos.borrow();
+        let carpetas = self.e.carpetas.borrow();
+        let (filas, cabeceras) = nucleo::pista::disposicion(&pistas, &carpetas);
+        let alto_carpeta = nucleo::pista::ALTO_CARPETA as f64;
         let elegida = self.e.elegida.get();
         // Gris oscuro (no negro): carriles, cabeceras y regla en tres tonos cercanos.
         cr.set_source_rgb(0.125, 0.133, 0.153);
@@ -870,15 +1876,13 @@ impl Arreglo {
         cr.rectangle(CABECERA, REGLA, ancho - CABECERA, alto - REGLA);
         cr.clip();
         let x_de = |segundos: f64| CABECERA + segundos * zoom - offx;
-        let mut y_sig = REGLA - offy;
         for (k, p) in pistas.iter().enumerate() {
-            let (y, h) = (y_sig, p.alto as f64);
-            y_sig += h;
-            if y + h < REGLA || y > alto {
+            let (y, h) = (REGLA - offy + filas[k].0, filas[k].1);
+            if h <= 0.0 || y + h < REGLA || y > alto {
                 continue;
             }
-            if elegida == Some(k) {
-                cr.set_source_rgba(0.23, 0.43, 0.88, 0.10);
+            if elegida == Some(k) || p.marcada {
+                cr.set_source_rgba(0.23, 0.43, 0.88, if elegida == Some(k) { 0.10 } else { 0.07 });
                 cr.rectangle(CABECERA, y, ancho - CABECERA, h);
                 let _ = cr.fill();
             }
@@ -977,14 +1981,44 @@ impl Arreglo {
                     cr.line_to(x1 - fo, arriba);
                     let _ = cr.stroke();
                 }
-                if elegida_r {
+                // Tiradores (en la elegida o bajo el mouse): fundidos en las esquinas de arriba y
+                // estirar en la esquina de abajo a la derecha.
+                if elegida_r || self.hover.get() == Some((k, j_region)) {
                     for hx in [x0 + fi, x1 - fo] {
-                        cr.arc(hx, arriba, 3.5, 0.0, 2.0 * PI);
+                        cr.arc(hx.clamp(x0 + 4.0, x1 - 4.0), arriba, 3.5, 0.0, 2.0 * PI);
                         cr.set_source_rgb(1.0, 1.0, 1.0);
                         let _ = cr.fill();
                     }
+                    if x1 - x0 > 30.0 {
+                        cr.set_source_rgba(1.0, 1.0, 1.0, 0.85);
+                        cr.set_line_width(1.2);
+                        for d in [4.0, 8.0] {
+                            cr.move_to(x1 - 2.0 - d, abajo - 2.0);
+                            cr.line_to(x1 - 2.0, abajo - 2.0 - d);
+                        }
+                        let _ = cr.stroke();
+                    }
                 }
                 let _ = cr.restore();
+                // Estirando: el largo nuevo punteado y cuánto cambia la velocidad.
+                if let Some(nuevo) = self.estirado.get()
+                    && self.arrastre.borrow().as_ref().is_some_and(|r| r.modo == Modo::Estirar && r.pista == k && r.region == j_region)
+                {
+                    let xn = x_de((c.start + nuevo) as f64 / sr);
+                    cr.set_source_rgba(1.0, 1.0, 1.0, 0.9);
+                    cr.set_line_width(1.5);
+                    cr.set_dash(&[5.0, 3.0], 0.0);
+                    redondeado(cr, x0, ry, (xn - x0).max(4.0), rh, 5.0);
+                    let _ = cr.stroke();
+                    cr.set_dash(&[], 0.0);
+                    let pct = c.len as f64 / nuevo.max(1) as f64 * 100.0;
+                    let t = format!("{pct:.0} % · sin cambiar el tono");
+                    redondeado(cr, xn - 150.0, ry + rh - 22.0, 144.0, 16.0, 4.0);
+                    cr.set_source_rgba(0.1, 0.1, 0.12, 0.85);
+                    let _ = cr.fill();
+                    cr.set_source_rgb(1.0, 1.0, 1.0);
+                    texto(cr, xn - 144.0, ry + rh - 10.5, &t, 9.5, true);
+                }
             }
             // Toma en curso: región roja con la onda que va entrando, en las pistas de audio armadas.
             if let Some(m) = self.e.motor.as_ref().map(|m| &m.motor)
@@ -1063,10 +2097,63 @@ impl Arreglo {
                 texto(cr, CABECERA + 10.0, y + 13.5, if param == 1 { "Panorama · cambiar" } else { "Volumen · cambiar" }, 9.5, true);
             }
         }
+        // Filas de carpeta (carriles): tinte de su color y un resumen de las regiones de sus pistas.
+        for &(c, yc) in &cabeceras {
+            let y = REGLA - offy + yc;
+            if y + alto_carpeta < REGLA || y > alto {
+                continue;
+            }
+            let (cr_, cg, cb) = rgb(carpetas[c].color);
+            cr.set_source_rgba(cr_, cg, cb, 0.10);
+            cr.rectangle(CABECERA, y, ancho - CABECERA, alto_carpeta);
+            let _ = cr.fill();
+            for p in pistas.iter().filter(|p| p.carpeta == Some(c)) {
+                let (r, g, b) = rgb(p.color);
+                cr.set_source_rgba(r, g, b, 0.75);
+                for cl in &p.clips {
+                    let (x0, x1) = (x_de(cl.start as f64 / sr), x_de((cl.start + cl.len) as f64 / sr));
+                    if x1 < CABECERA || x0 > ancho {
+                        continue;
+                    }
+                    redondeado(cr, x0.max(CABECERA - 4.0), y + 9.0, (x1 - x0.max(CABECERA - 4.0)).max(2.0), alto_carpeta - 18.0, 3.0);
+                    let _ = cr.fill();
+                }
+            }
+            cr.set_source_rgba(1.0, 1.0, 1.0, 0.06);
+            cr.rectangle(CABECERA, y + alto_carpeta - 1.0, ancho - CABECERA, 1.0);
+            let _ = cr.fill();
+        }
+        // Los marcadores, como líneas finas sobre las pistas.
+        cr.set_source_rgba(0.85, 0.58, 0.2, 0.35);
+        for (t, _) in self.e.marcadores.borrow().iter() {
+            cr.rectangle(x_de(*t), REGLA, 1.0, alto - REGLA);
+        }
+        let _ = cr.fill();
+        // El loop, apenas teñido sobre las pistas; el rango elegido, en azul sobre sus pistas.
+        if let Some(m) = &self.e.motor
+            && m.motor.looping.load(Relaxed)
+        {
+            let (a, b) = (x_de(m.motor.loop_start.load(Relaxed) as f64 / sr), x_de(m.motor.loop_end.load(Relaxed) as f64 / sr));
+            cr.set_source_rgba(0.23, 0.43, 0.88, 0.05);
+            cr.rectangle(a, REGLA, b - a, alto - REGLA);
+            let _ = cr.fill();
+        }
+        if let Some((a, b, k0, k1)) = self.rango.get() {
+            let arriba: f64 = REGLA - offy + filas.get(k0).map_or(0.0, |f| f.0);
+            let alto_r: f64 = filas.get(k1).map_or(0.0, |f| f.0 + f.1) - filas.get(k0).map_or(0.0, |f| f.0);
+            let (xa, xb) = (x_de(a), x_de(b));
+            cr.set_source_rgba(0.3, 0.55, 1.0, 0.22);
+            cr.rectangle(xa, arriba, xb - xa, alto_r);
+            let _ = cr.fill();
+            cr.set_source_rgba(0.45, 0.68, 1.0, 0.9);
+            cr.set_line_width(1.0);
+            cr.rectangle(xa + 0.5, arriba + 0.5, xb - xa - 1.0, alto_r - 1.0);
+            let _ = cr.stroke();
+        }
         let _ = cr.restore();
         // ── Regla: compases (con números) y tiempos ──
         cr.set_source_rgb(0.157, 0.165, 0.188);
-        cr.rectangle(CABECERA, 0.0, ancho - CABECERA, REGLA);
+        cr.rectangle(CABECERA, 0.0, ancho - CABECERA, ALTO_COMPASES);
         let _ = cr.fill();
         if let Some(m) = &self.e.motor
             && m.motor.looping.load(Relaxed)
@@ -1093,25 +2180,35 @@ impl Arreglo {
                 cr.rectangle(x, REGLA, 1.0, alto - REGLA);
                 let _ = cr.fill();
                 cr.set_source_rgba(1.0, 1.0, 1.0, 0.45);
-                cr.rectangle(x, 12.0, 1.0, REGLA - 12.0);
+                cr.rectangle(x, 12.0, 1.0, ALTO_COMPASES - 12.0);
                 let _ = cr.fill();
                 cr.set_source_rgba(0.85, 0.88, 0.92, 0.9);
                 texto(cr, x + 4.0, 20.0, &(k + 1).to_string(), 10.0, true);
             } else if compas * zoom >= 10.0 {
                 cr.set_source_rgba(1.0, 1.0, 1.0, 0.18);
-                cr.rectangle(x, 18.0, 1.0, REGLA - 18.0);
+                cr.rectangle(x, 18.0, 1.0, ALTO_COMPASES - 18.0);
                 let _ = cr.fill();
             }
             // Tiempos dentro del compás, si hay lugar.
             if tiempo * zoom >= 14.0 {
                 cr.set_source_rgba(1.0, 1.0, 1.0, 0.12);
                 for t in 1..n {
-                    cr.rectangle(x + t as f64 * tiempo * zoom, 21.0, 1.0, REGLA - 21.0);
+                    cr.rectangle(x + t as f64 * tiempo * zoom, 21.0, 1.0, ALTO_COMPASES - 21.0);
                 }
                 let _ = cr.fill();
             }
         }
         let _ = cr.restore();
+        self.dibujar_carriles(cr, ancho);
+        // El rango elegido también en la regla.
+        if let Some((a, b, _, _)) = self.rango.get() {
+            let (xa, xb) = (x_de(a).max(CABECERA), x_de(b).min(ancho));
+            if xb > xa {
+                cr.set_source_rgba(0.3, 0.55, 1.0, 0.45);
+                cr.rectangle(xa, ALTO_COMPASES - 5.0, xb - xa, 4.0);
+                let _ = cr.fill();
+            }
+        }
         cr.set_source_rgba(1.0, 1.0, 1.0, 0.08);
         cr.rectangle(0.0, REGLA - 1.0, ancho, 1.0);
         let _ = cr.fill();
@@ -1122,11 +2219,9 @@ impl Arreglo {
         cr.set_source_rgb(0.149, 0.157, 0.18);
         cr.rectangle(0.0, REGLA, CABECERA, alto - REGLA);
         let _ = cr.fill();
-        let mut y_sig = REGLA - offy;
         for (k, p) in pistas.iter().enumerate() {
-            let (y, h) = (y_sig, p.alto as f64);
-            y_sig += h;
-            if y + h < REGLA || y > alto {
+            let (y, h) = (REGLA - offy + filas[k].0, filas[k].1);
+            if h <= 0.0 || y + h < REGLA || y > alto {
                 continue;
             }
             let _ = cr.save();
@@ -1134,8 +2229,8 @@ impl Arreglo {
             cr.clip();
             let (r, g, b) = rgb(p.color);
             // Fila continua (como el carril): la elegida, teñida; una línea fina abajo.
-            if elegida == Some(k) {
-                cr.set_source_rgba(0.23, 0.43, 0.88, 0.16);
+            if elegida == Some(k) || p.marcada {
+                cr.set_source_rgba(0.23, 0.43, 0.88, if elegida == Some(k) { 0.16 } else { 0.11 });
                 cr.rectangle(0.0, y, CABECERA, h);
                 let _ = cr.fill();
             }
@@ -1146,6 +2241,30 @@ impl Arreglo {
             cr.set_source_rgb(r, g, b);
             cr.rectangle(0.0, y, 4.0, h - 1.0);
             let _ = cr.fill();
+            // En una carpeta: una línea fina de su color junto a la franja de la pista.
+            if let Some(cp) = p.carpeta.and_then(|c| carpetas.get(c)) {
+                let (fr, fg, fb) = rgb(cp.color);
+                cr.set_source_rgb(fr, fg, fb);
+                cr.rectangle(4.0, y, 2.0, h);
+                let _ = cr.fill();
+            }
+            // Grupo: un corchete del color del grupo que une sus pistas seguidas.
+            let grupo = p.grupo.and_then(|g| grupos.get(g));
+            if let Some(gr) = grupo {
+                let (gr_r, gr_g, gr_b) = rgb(gr.color);
+                let arriba = k > 0 && pistas[k - 1].grupo == p.grupo;
+                let abajo = pistas.get(k + 1).is_some_and(|q| q.grupo == p.grupo);
+                let (ya, yb) = (if arriba { y } else { y + 6.0 }, if abajo { y + h } else { y + h - 7.0 });
+                cr.set_source_rgb(gr_r, gr_g, gr_b);
+                cr.rectangle(7.0, ya, 3.5, yb - ya);
+                if !arriba {
+                    cr.rectangle(7.0, ya, 7.0, 2.5);
+                }
+                if !abajo {
+                    cr.rectangle(7.0, yb - 2.5, 7.0, 2.5);
+                }
+                let _ = cr.fill();
+            }
             cr.set_source_rgba(0.6, 0.64, 0.7, 1.0);
             texto(cr, 14.0, y + 26.0, &(k + 1).to_string(), 11.0, true);
             cr.set_source_rgba(0.92, 0.94, 0.97, 1.0);
@@ -1162,6 +2281,24 @@ impl Arreglo {
             if h >= 64.0 {
                 cr.set_source_rgba(0.55, 0.58, 0.64, 1.0);
                 texto(cr, 34.0, y + 41.0, tipo, 9.5, false);
+                // El nombre del grupo, en una cápsula de su color.
+                if let Some(gr) = grupo {
+                    let ancho_tipo = cr.text_extents(tipo).map_or(50.0, |t| t.x_advance());
+                    cr.select_font_face("Noto Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
+                    cr.set_font_size(8.5);
+                    let ancho_g = cr.text_extents(&gr.nombre).map_or(40.0, |t| t.x_advance()).min(CABECERA - 34.0 - ancho_tipo - 30.0);
+                    let px = 34.0 + ancho_tipo + 8.0;
+                    let (gr_r, gr_g, gr_b) = rgb(gr.color);
+                    redondeado(cr, px, y + 32.0, ancho_g + 10.0, 12.0, 4.0);
+                    cr.set_source_rgba(gr_r, gr_g, gr_b, 0.85);
+                    let _ = cr.fill();
+                    let _ = cr.save();
+                    cr.rectangle(px, y + 32.0, ancho_g + 8.0, 12.0);
+                    cr.clip();
+                    cr.set_source_rgb(1.0, 1.0, 1.0);
+                    texto(cr, px + 5.0, y + 41.0, &gr.nombre, 8.5, true);
+                    let _ = cr.restore();
+                }
             }
             let botones = [
                 ("●", p.params.arm.load(Relaxed), (0.85, 0.28, 0.24)),
@@ -1195,9 +2332,78 @@ impl Arreglo {
             }
             let _ = cr.restore();
         }
+        // Filas de carpeta (cabeceras): flecha para plegar, nombre, cuántas pistas, M y S de todas.
+        for &(c, yc) in &cabeceras {
+            let y = REGLA - offy + yc;
+            if y + alto_carpeta < REGLA || y > alto {
+                continue;
+            }
+            let carpeta = &carpetas[c];
+            let (fr, fg, fb) = rgb(carpeta.color);
+            cr.set_source_rgba(fr, fg, fb, 0.22);
+            cr.rectangle(0.0, y, CABECERA, alto_carpeta);
+            let _ = cr.fill();
+            cr.set_source_rgb(fr, fg, fb);
+            cr.rectangle(0.0, y, 6.0, alto_carpeta);
+            let _ = cr.fill();
+            // Flecha: abajo si está abierta, a la derecha si está plegada.
+            cr.set_source_rgb(0.92, 0.94, 0.97);
+            let (ax, ay) = (16.0, y + alto_carpeta / 2.0);
+            if carpeta.plegada {
+                cr.move_to(ax - 3.0, ay - 5.0);
+                cr.line_to(ax + 4.0, ay);
+                cr.line_to(ax - 3.0, ay + 5.0);
+            } else {
+                cr.move_to(ax - 5.0, ay - 3.0);
+                cr.line_to(ax + 5.0, ay - 3.0);
+                cr.line_to(ax, ay + 4.0);
+            }
+            cr.close_path();
+            let _ = cr.fill();
+            let miembros = nucleo::pista::de_la_carpeta(&pistas, c);
+            let mut nombre = carpeta.nombre.clone();
+            if nombre.chars().count() > 16 {
+                nombre = nombre.chars().take(15).collect::<String>() + "…";
+            }
+            texto(cr, 30.0, y + 19.0, &nombre, 11.5, true);
+            cr.set_source_rgba(0.75, 0.78, 0.84, 1.0);
+            let ancho_n = cr.text_extents(&nombre).map_or(60.0, |t| t.x_advance());
+            texto(cr, 30.0 + ancho_n + 8.0, y + 19.0, &format!("{} pistas", miembros.len()), 9.0, false);
+            let todas = |f: &dyn Fn(&engine::Params) -> bool| !miembros.is_empty() && miembros.iter().all(|&k| f(&pistas[k].params));
+            for (i, (t, activo, (ar, ag, ab))) in [("M", todas(&|p| p.mute.load(Relaxed)), (0.85, 0.64, 0.23)), ("S", todas(&|p| p.solo.load(Relaxed)), (0.23, 0.43, 0.88))].into_iter().enumerate() {
+                let bx = BOTONES + (4 + i) as f64 * 28.0;
+                redondeado(cr, bx, y + 5.0, 24.0, 20.0, 6.0);
+                if activo {
+                    cr.set_source_rgb(ar, ag, ab);
+                } else {
+                    cr.set_source_rgba(1.0, 1.0, 1.0, 0.08);
+                }
+                let _ = cr.fill();
+                cr.set_source_rgba(1.0, 1.0, 1.0, if activo { 1.0 } else { 0.75 });
+                texto(cr, bx + 9.0, y + 19.0, t, 10.0, true);
+            }
+            cr.set_source_rgba(1.0, 1.0, 1.0, 0.06);
+            cr.rectangle(0.0, y + alto_carpeta - 1.0, CABECERA, 1.0);
+            let _ = cr.fill();
+        }
         let _ = cr.restore();
         cr.set_source_rgba(1.0, 1.0, 1.0, 0.08);
         cr.rectangle(CABECERA - 1.0, 0.0, 1.0, alto);
         let _ = cr.fill();
     }
+}
+
+/// Corta en `corte` (frames) la región de la pista que lo cruza (si hay una y no queda en nada).
+fn cortar(p: &mut nucleo::pista::Pista, corte: u64, sr: f64) {
+    let min = (0.01 * sr) as u64;
+    let Some(j) = p.clips.iter().position(|c| corte > c.start + min && corte + min < c.start + c.len) else { return };
+    let c = p.clips[j].clone();
+    let d = corte - c.start;
+    p.clips[j] = engine::Clip { len: d, fade_out: 0, ..c.clone() };
+    p.clips.insert(j + 1, engine::Clip { start: corte, offset: c.offset + d, len: c.len - d, fade_in: 0, ..c });
+}
+
+/// Ancho de la banderita de un marcador (según su nombre).
+fn ancho_marca(nombre: &str) -> f64 {
+    (nombre.chars().count() as f64 * 6.0 + 12.0).clamp(24.0, 160.0)
 }

@@ -468,3 +468,111 @@ Se marca ✅ cuando la versión GTK lo hace igual o mejor.
 - **Mixer bajo el arreglo:** el mismo mixer, compacto (con poco alto oculta inserts y ruteo y el fader ocupa ese lugar); se sincroniza con la vista Mixer y se redibuja solo cuando se ve.
 - Doble clic en una región MIDI abre el panel en la pestaña del piano roll.
 - `QUANTUM_PANEL=mixer|editor` abre el panel al arrancar (capturas `capturas-gtk/20-panel-*.png`).
+
+### Avance: selección múltiple en el piano roll
+- **Elegir notas:** clic en una nota la elige; Ctrl+clic suma o quita; Ctrl+arrastrar en un lugar vacío elige con un rectángulo; Ctrl+A todas; Esc ninguna. Las elegidas se ven más claras y con borde blanco.
+- **Editar en grupo:** arrastrar una nota elegida mueve todas (tiempo y tono, sin salirse del inicio ni del teclado) o, desde el borde, las alarga juntas; la rueda sobre una elegida cambia la velocidad de todas; doble clic o clic derecho sobre una elegida las borra.
+- **Teclado (con el foco en el roll):** flechas arriba/abajo transponen (Mayús: octava), izquierda/derecha mueven una semicorchea (Mayús: un compás); Supr o Retroceso borran; Ctrl+C/X/V copian, cortan y pegan en el cursor (o justo después si el cursor está fuera de la región); Ctrl+D duplica a continuación. Con el foco en el arreglo, esas teclas siguen siendo de las regiones.
+- `QUANTUM_PRUEBA_ROLL=1` agrega una pista de acordes con notas elegidas para las capturas (`capturas-gtk/21-roll-seleccion.png`).
+
+### Avance: paneles ajustables, biblioteca, carriles de acordes y tempo, rango y time-stretch
+- **Inspector y biblioteca con divisor:** se arrastran para hacerlos más angostos o más anchos (inspector 220 px y biblioteca 250 px al empezar). La biblioteca conserva su ancho al cambiar el tamaño de la ventana. Los colores del inspector pasan a otra línea si no entran.
+- **Barra de transporte compacta:** rendimiento, transporte, metrónomo, tempo y vúmetro juntos y centrados (en pantallas grandes ya no se separan a los extremos).
+- **Biblioteca** (`biblioteca.rs`), en tres pestañas:
+  - **Archivos:** carpetas y audio, con accesos a la canción, Música, la carpeta personal y Proyectos. Clic: preescucha. Doble clic: importa en la pista elegida, en el cursor. También se arrastra al arreglo.
+  - **Instrumentos:** el sintetizador y los plugins de instrumento. Doble clic crea una pista con ese instrumento.
+  - **Efectos:** los de QUANTUM por categoría y los plugins. Doble clic lo agrega a la pista elegida (o al Master).
+  - El buscador filtra la pestaña que se ve.
+- **Carriles chicos bajo la regla:**
+  - **Acordes:** doble clic agrega el acorde que sugiere el asistente, con la tonalidad estimada y sugerencias para cambiarlo. Arrastrar lo mueve (desde el borde, lo alarga). Clic derecho lo borra y el clic lo hace sonar. Se guarda con la canción (`nucleo::cancion::guardar_acordes`, con prueba) y se deshace.
+  - **Tempo:** muestra BPM y métrica (y los tramos si la canción tiene mapa de tempo). La rueda cambia el tempo; con doble clic se escribe.
+- **Rango:** arrastrar en un lugar vacío marca un rango de tiempo sobre las pistas que abarca, en azul translúcido (también en la regla). Supr borra lo que hay dentro (corta las regiones en los bordes) y Esc lo suelta. El loop se tiñe apenas sobre las pistas.
+- **Time-stretch:** se arrastra la esquina de abajo a la derecha de una región para estirarla o encogerla sin cambiar el tono. Mientras se arrastra se ve el largo nuevo y el porcentaje; se procesa al soltar y se deshace.
+- **Tiradores visibles al pasar el mouse:** fundidos en las esquinas de arriba y estirar en la de abajo a la derecha.
+- **Ayudas cortas (tooltips)** en los botones de las cabeceras, la regla, los carriles y los tiradores de las regiones.
+- Capturas: `QUANTUM_INSPECTOR=1` y `QUANTUM_PRUEBA_ARREGLO=1` (`capturas-gtk/22-` a `25-`).
+
+## Funciones grandes pedidas (22-11-2026)
+
+Referencia: lista de funciones de un DAW comercial, **sin usar nada de esa marca**. Todo con nombres, sonidos y diseño propios.
+
+| Función | Qué queremos en QUANTUM | Base que ya existe |
+|---|---|---|
+| Amplificadores de guitarra y bajo | Amplis vintage y modernos, gabinetes, pedales y presets propios | Efectos internos del motor |
+| Biblioteca de samples con tempo y tono | Loops y samples que se ajustan al tempo y la tonalidad de la canción al soltarlos | Biblioteca (preescucha), `engine::stretch` y `pitch_shift` |
+| Vistas generales | Vista general de canales y del arreglo completo para navegar la sesión | Mixer y arreglo |
+| Afinación de voz propia | Corrección transparente o con efecto, formantes, presets, modo de baja latencia y que siga la pista de acordes y tonalidad | Pista de acordes (nueva), Voz Limpia (pendiente) |
+| Separación en stems y audio a MIDI | Voz, batería, bajo, guitarra, piano y otros; convertir interpretaciones de audio a MIDI | Separador IA (CPU y GPU, pendiente en GTK) |
+| Más efectos e instrumentos | Más de 45 efectos y 9 instrumentos propios | Catálogo de efectos y sintetizador |
+| Herramientas de IA para la voz y acompañamientos | Aislar, transformar voces y generar acompañamientos según tempo y estilo | Separador IA |
+| Arrastrar y soltar en todo | Archivos, efectos, instrumentos y regiones | Archivos y regiones ya; faltan efectos e instrumentos sobre las pistas |
+| Páginas de Masterización y Show | Master de varias canciones y una página de concierto con setlist de canciones y pistas de acompañamiento | Vista Master |
+| Asistente de acordes | Sugerencias del acorde siguiente y armonías | `nucleo::asistente` (ya conectado a la pista de acordes) |
+| Proyectos entre dispositivos | Sincronizar sesiones entre equipos | — |
+| MIDI profesional | Hasta **128 pistas MIDI** y al menos **64 canales de audio simultáneos**, fluido | Motor; falta medir y optimizar (etapa 7) |
+| Mapa de tempo editable | Cambios de tempo y de métrica en el carril de tempo | `engine::tempo` ya soporta tramos |
+
+### Avance: grupos de pistas e inicio centrado
+- **Elegir varias pistas:** Ctrl+clic (suma o quita) o Mayús+clic (un tramo) en las cabeceras; se tiñen de azul.
+- **Agrupar (Ctrl+G) y desagrupar (Ctrl+Mayús+G),** también desde Pista, con «Cambiar el nombre del grupo…». Los grupos que quedan con una sola pista se borran.
+- **Grupo vinculado:** mute, solo, grabar y monitoreo (en las cabeceras y en el mixer) y el fader (todas se mueven lo mismo en la escala del fader) van juntos. Con edición vinculada también van juntas las regiones que empiezan juntas (±10 ms) al moverlas, recortarlas, hacer fundidos, estirarlas, borrarlas o silenciarlas; la cuchilla corta todo el grupo en el mismo punto.
+- **A la vista:** corchete del color del grupo en las cabeceras, cápsula con su nombre y franja en las tiras del mixer.
+- Se guarda con la canción (`groups` y `group` del formato) y se deshace. Lógica en `nucleo::pista` (`agrupar`, `desagrupar`, `limpiar_grupos`, `del_grupo`), con pruebas.
+- **Inicio centrado:** título, pestañas y contenido al medio de la ventana; en la página de inicio no se muestran el inspector ni la biblioteca (vuelven al abrir una canción).
+
+### Avance: arrastrar efectos, agregar pistas, marcadores, vúmetros y plugins automáticos
+- **Arrastrar desde la biblioteca:** los efectos se sueltan sobre una pista del arreglo o una tira del mixer (o el Master); los instrumentos, sobre una pista de instrumento (o en un lugar vacío: pista nueva con él). El doble clic sigue funcionando.
+- **Clic derecho en el arreglo** (lugar vacío o cabeceras): agregar pista de audio, de instrumento (MIDI) o de bus; **varias de una vez** (tipo y cantidad, hasta 128); agrupar, igualar el alto y agregar marcador. Límites: 128 pistas de instrumento y 256 en total.
+- **Mismo alto para todas:** las pistas nuevas toman el alto de las demás. **Alt+rueda** cambia el alto de las pistas elegidas (si el mouse está sobre una de ellas), de esa sola (si hay elegidas pero no es una de ellas) o de todas juntas (si no hay elegidas). Pista → «Igualar el alto de las pistas».
+- **Marcadores** (carril arriba, sobre los acordes): M agrega uno en el cursor; doble clic en el carril agrega uno ahí y doble clic sobre él le pone nombre; clic: ir ahí; arrastrar: moverlo; clic derecho: borrarlo. Líneas finas sobre las pistas. Se guardan con la canción (`nucleo::cancion::guardar_marcadores`) y se deshacen.
+- **Vúmetro en cada pista:** horizontal y segmentado en la cabecera (verde, amarillo desde −12 dB, rojo desde −3 dB, marca de 0 dB); vertical en las pistas bajas.
+- **Mixer:** el Master tiene fondo propio y su divisoria.
+- **Plugins automáticos:** se vigilan las carpetas estándar de VST3, VST2 y LV2 (y las propias); al instalar o borrar uno se vuelven a buscar solos (3 s después). La biblioteca muestra cuántos hay de cada formato y un botón para buscar de nuevo, y se actualiza sola al terminar la búsqueda.
+
+## Funciones de referencia: Vandeta Horizon (leídas el 22-11-2026)
+
+Fuente: vandeta-audio.com (home y manual, este último leído en parte). Referencia de funciones, sin copiar nada. ✅ ya está en QUANTUM GTK · 🟡 a medias · ⬜ falta.
+
+| Área | Función | Estado |
+|---|---|---|
+| Flujo | Arrastrar y soltar todo (samples, eventos, plugins), cada soltado un solo deshacer | 🟡 audio, efectos e instrumentos; faltan regiones a pistas nuevas y plugins entre slots |
+| Pistas | Audio, instrumento, MIDI, grupos, canales FX, carpetas, VCA, arreglo, acordes, marcadores, tempo y compás | 🟡 audio, instrumento, bus, grupos, acordes, marcadores, tempo; faltan carpetas, VCA, pista de arreglo y cambios de compás |
+| Pistas | Fijar pistas arriba (Pin Track) | ⬜ |
+| Edición | Cortes, fundidos, crossfades, ganancia de región, warp y ajuste de loops al tempo y la tonalidad | 🟡 falta warp por marcadores y ajuste automático al tempo y la tonalidad |
+| Edición | Cuantizar, strum, rampa, largo y swing | ⬜ |
+| Piano roll | Glide, rampa, bloqueo de escala, presets de patrón, strum | 🟡 selección múltiple hecha; falta el resto |
+| Patrones | Editor de patrones por pasos (1–128 pasos, tresillos, swing, carriles con loop propio) | ⬜ |
+| MIDI | Puertos MIDI elegibles, MIDI Remote (mapear controladores), teclado virtual | 🟡 teclados conectados; faltan mapeo y teclado virtual |
+| MIDI | Generador de melodías por escala, audio a MIDI, rueda de escalas | ⬜ |
+| Instrumentos | Sampler (one shot, mapeo, batería de 16 pads), sinte, piano, guitarra, bajo, batería | 🟡 sinte y SFZ; faltan sampler propio y más instrumentos |
+| Efectos | ~44 efectos propios con su interfaz | 🟡 30 efectos, 3 con editor propio |
+| Plugins | VST3/VST2/LV2, escaneo en segundo plano aislado (los que fallan se excluyen), compensación de latencia | 🟡 falta el escaneo aislado y la compensación de latencia |
+| Mezcla | Mixer bajo el arreglo, VCA, canales FX, envíos, Control Room, pista de referencia, render in place | 🟡 mixer, buses y envíos; faltan VCA, Control Room, referencia y render in place |
+| Mezcla | Vista de efectos (todos los inserts lado a lado bajo el arreglo) y ventana de ajustes de canal | ⬜ |
+| Grabación | Punch in/out, loop con reemplazar o guardar tomas, 32 pistas armadas, compensación de latencia de entrada | 🟡 grabación armada; faltan punch y tomas |
+| Comping | Versiones de pista, carriles y tomas | ⬜ |
+| Automatización | Moduladores: macros, LFO sincronizados, envolventes, MIDI learn | 🟡 automatización de volumen y panorama |
+| IA y audio | Separación en 4 o 6 stems, reverb inversa | ⬜ en GTK (el separador existe en el motor) |
+| Lanzador | Clip launcher con escenas desde las secciones | ⬜ |
+| Exportar | Mezcla y stems a 44.1–96 kHz, 16/24/32 bits; exportar MIDI | 🟡 falta exportar MIDI |
+| Proyecto | Autoguardado con recuperación, plantillas, demos | 🟡 autoguardado; faltan plantillas y recuperación |
+| Interfaz | Temas (skins), escala de 75 a 150 %, medidores de colores | ⬜ |
+
+### Avance: plugins en línea, teclado virtual y cuantizar
+- **Arreglado:** la biblioteca se liberaba al armar la ventana (sus señales no hacían nada y la línea de plugins se quedaba en «Buscando…»). Ahora encuentra los LV2 instalados (311 con LSP y Calf).
+- **Plugins en línea** (`nucleo::descargas`, ventana `en_linea.rs`, botón de descarga en la biblioteca): catálogo de plugins libres con versión para Linux en GitHub (Surge XT, Odin 2, Dragonfly Reverb, DPF Plugins, Wolf Shaper, CHOW Tape Model, ChowMatrix, Gate-12, Filtr, Time-12, LSP). Con conexión muestra versión, tamaño y licencia, y los instala con un clic en `~/.vst3` (o `~/.lv2`), sin permisos de administrador; después se vuelven a buscar los plugins. Sin conexión lo avisa y no busca nada. Si el buscador no encuentra un nombre, lo dice. Descarga con `curl`; descomprime zip y 7z (núcleo), `tar` y `dpkg-deb`. Probado en vivo con Wolf Shaper, Dragonfly y ChowMatrix.
+- **Teclado virtual** (pestaña «Teclado» del panel de abajo, Alt+K): tres octavas con el mouse; con «Tocar con la computadora», A W S E D F T G Y H U J K O L P Ñ tocan notas, Z/X cambian de octava y C/V la velocidad. Los atajos de una letra se apagan mientras tanto. Las notas suenan en la pista de instrumento y se graban.
+- **Cuantizar:** Q lleva a la semicorchea el inicio de las notas elegidas (todas, si no hay elegidas) en el piano roll; Mayús+Q también el final. En el arreglo, Q ajusta a la rejilla la región elegida (y las de su grupo). También desde Pista.
+- **Pendiente:** carpetas de pistas (necesitan un campo nuevo en el formato y repartir el alto del arreglo con carpetas plegadas).
+
+### Avance: carpetas de pistas
+- **Crear:** elige pistas (Ctrl/Mayús+clic) y Pista → «Poner las pistas elegidas en una carpeta» (Ctrl+Mayús+F). La carpeta toma las pistas seguidas de la primera a la última elegida (así no se reordenan pistas ni se rompen envíos y salidas).
+- **Fila de carpeta** sobre sus pistas:
+  - Flecha para plegar o desplegar: plegada, sus pistas se ocultan pero siguen sonando.
+  - Nombre, cuántas pistas tiene, y M y S para todas sus pistas.
+  - En los carriles, un resumen con las regiones de sus pistas.
+  - Clic: elige sus pistas. Doble clic en el nombre: cambiarlo. Clic derecho: plegar, cambiar el nombre o quitar la carpeta (las pistas quedan).
+- Las pistas de una carpeta llevan una línea fina de su color en la cabecera.
+- **Formato:** `TrackState::carpeta` y `Project::carpetas` (`FolderState`: nombre, color, plegada), opcionales; las canciones viejas se abren igual.
+- **Núcleo:** `nucleo::pista::{disposicion, alto_total, crear_carpeta, quitar_carpeta, limpiar_carpetas, de_la_carpeta}`, con pruebas. El arreglo calcula todas las alturas con `disposicion` (clics, dibujo, vúmetros, rango, automatización y desplazamiento).
+- Captura: `capturas-gtk/31-carpeta.png` y `31-carpeta-plegada.png` (`QUANTUM_PRUEBA_PLEGADA=1`).

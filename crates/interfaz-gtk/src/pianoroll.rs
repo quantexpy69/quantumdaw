@@ -1,8 +1,14 @@
 //! Piano roll de la región MIDI elegida, en el panel inferior: teclado a la izquierda (suena al
 //! tocarlo), rejilla de compases y semicorcheas, y las notas con su velocidad como color.
 //! - Clic en un lugar vacío: nota nueva (con imán a la rejilla); arrastrar una nota: moverla (tiempo
-//!   y tono); desde su borde derecho: alargarla o acortarla.
-//! - Doble clic o clic derecho sobre una nota: borrarla. Rueda sobre una nota: velocidad.
+//!   y tono) junto con las demás elegidas; desde su borde derecho: alargarlas o acortarlas.
+//! - Selección: clic en una nota la elige; Ctrl+clic suma o quita; Ctrl+arrastrar en un lugar vacío
+//!   elige con un rectángulo; Ctrl+A todas; Esc ninguna.
+//! - Con notas elegidas: flechas arriba/abajo transponen (Mayús: octava), izquierda/derecha mueven
+//!   una semicorchea (Mayús: un compás); Supr borra; Ctrl+C/X/V copia, corta y pega en el cursor;
+//!   Ctrl+D duplica a continuación.
+//! - Doble clic o clic derecho sobre una nota: borrarla (o todas las elegidas). Rueda sobre una
+//!   nota: velocidad (de todas las elegidas).
 //! - Rueda: subir y bajar por el teclado; Mayús+rueda: de lado; Ctrl+rueda: zoom.
 //!   Todo se deshace (Ctrl+Z).
 use crate::App;
@@ -11,6 +17,7 @@ use gtk::prelude::*;
 use gtk::{cairo, glib};
 use std::{
     cell::{Cell, RefCell},
+    collections::BTreeSet,
     rc::Rc,
     sync::{Arc, atomic::Ordering::Relaxed},
 };
@@ -19,12 +26,14 @@ const TECLADO: f64 = 52.0;
 const REGLA: f64 = 18.0;
 const ALTO_NOTA: f64 = 11.0;
 
-/// Qué se está arrastrando: índice de la nota, si es el borde (alargar), la nota como empezó y
-/// dónde se presionó (frames, tecla).
+/// Qué se está arrastrando: las notas elegidas como empezaron (`movidas`), las demás (`fijas`), la
+/// nota que se tomó con el mouse (`ancla`), si es el borde (alargar) y la última tecla que sonó.
 struct Arrastre {
-    nota: usize,
     borde: bool,
-    inicial: Note,
+    fijas: Vec<Note>,
+    movidas: Vec<Note>,
+    ancla: Note,
+    sonada: u8,
 }
 
 pub struct Roll {
@@ -36,6 +45,13 @@ pub struct Roll {
     offx: Cell<f64>,
     arriba: Cell<f64>,
     arrastre: RefCell<Option<Arrastre>>,
+    /// Índices (en la lista ordenada de notas) de las notas elegidas.
+    sel: RefCell<BTreeSet<usize>>,
+    /// Rectángulo de selección mientras se arrastra: (x0, y0, x1, y1).
+    caja: Cell<Option<(f64, f64, f64, f64)>>,
+    /// Notas copiadas (con su inicio relativo a la primera) y dónde empezaba la primera.
+    copia: RefCell<Vec<Note>>,
+    copia_desde: Cell<u64>,
     /// La región que se mostró la última vez (para redibujar al cambiar).
     previa: Cell<Option<(usize, usize)>>,
     e: Rc<App>,
@@ -64,7 +80,7 @@ impl Roll {
         area.set_hexpand(true);
         area.set_focusable(true);
         raiz.append(&area);
-        let r = Rc::new(Self { raiz, area, titulo, zoom: Cell::new(120.0), offx: Cell::new(0.0), arriba: Cell::new(84.0), arrastre: RefCell::new(None), previa: Cell::new(None), e: e.clone() });
+        let r = Rc::new(Self { raiz, area, titulo, zoom: Cell::new(120.0), offx: Cell::new(0.0), arriba: Cell::new(84.0), arrastre: RefCell::new(None), sel: RefCell::new(BTreeSet::new()), caja: Cell::new(None), copia: RefCell::new(Vec::new()), copia_desde: Cell::new(0), previa: Cell::new(None), e: e.clone() });
         Self::conectar(&r);
         r
     }
@@ -113,15 +129,52 @@ impl Roll {
         Some(((**c.notes()?).clone(), c.origin(), c.start, c.len))
     }
 
-    /// Cambia las notas de la región (sin rehacer el grafo hasta `confirmar`).
-    fn poner(&self, notas: Vec<Note>) {
+    /// Cambia las notas de la región, cada una con si queda elegida (sin rehacer el grafo hasta
+    /// `confirmar`).
+    fn poner_con(&self, v: Vec<(Note, bool)>) {
         let Some((k, j)) = self.region() else { return };
-        let mut v = notas;
-        v.sort_by_key(|n| (n.start, n.key));
+        let mut v = v;
+        v.sort_by_key(|(n, _)| (n.start, n.key));
+        *self.sel.borrow_mut() = v.iter().enumerate().filter(|(_, (_, s))| *s).map(|(i, _)| i).collect();
+        let notas = v.into_iter().map(|(n, _)| n).collect();
         if let Some(c) = self.e.pistas.borrow_mut().get_mut(k).and_then(|p| p.clips.get_mut(j)) {
-            c.src = Source::Midi(Arc::new(v));
+            c.src = Source::Midi(Arc::new(notas));
         }
         self.area.queue_draw();
+    }
+
+    /// Las notas de la región, cada una con si está elegida.
+    fn marcadas(&self) -> Option<Vec<(Note, bool)>> {
+        let (notas, _, _, _) = self.notas()?;
+        let sel = self.sel.borrow();
+        Some(notas.into_iter().enumerate().map(|(i, n)| (n, sel.contains(&i))).collect())
+    }
+
+    fn hay_seleccion(&self) -> bool {
+        self.marcadas().is_some_and(|v| v.iter().any(|(_, s)| *s))
+    }
+
+    /// Aplica `f` a las notas elegidas (un paso de deshacer; `juntar` agrupa pulsaciones seguidas).
+    fn transformar(&self, juntar: bool, f: impl Fn(&mut Note)) -> bool {
+        let Some(mut v) = self.marcadas() else { return false };
+        if !v.iter().any(|(_, s)| *s) {
+            return false;
+        }
+        self.e.paso(juntar);
+        for (n, s) in v.iter_mut() {
+            if *s {
+                f(n);
+            }
+        }
+        self.poner_con(v);
+        self.confirmar();
+        true
+    }
+
+    /// Frames de un compás.
+    fn compas(&self) -> f64 {
+        let (n, d) = self.e.metrica.get();
+        self.paso() * (n as f64 * 16.0 / d.max(1) as f64)
     }
 
     fn confirmar(&self) {
@@ -134,8 +187,7 @@ impl Roll {
     }
 
     /// Nota bajo (x, y) y si está sobre su borde derecho.
-    fn nota_en(&self, notas: &[Note], origen: i64, x: f64, y: f64) -> Option<(usize, bool)> {
-        let _ = origen;
+    fn nota_en(&self, notas: &[Note], x: f64, y: f64) -> Option<(usize, bool)> {
         let tecla = self.tecla_en(y);
         notas.iter().enumerate().rev().find_map(|(i, n)| {
             let (x0, x1) = (self.x_de(n.start as f64), self.x_de((n.start + n.len) as f64));
@@ -155,7 +207,7 @@ impl Roll {
         });
     }
 
-    fn presionar(&self, x: f64, y: f64, n_clics: i32, derecho: bool) {
+    fn presionar(&self, x: f64, y: f64, n_clics: i32, derecho: bool, ctrl: bool) {
         self.area.grab_focus();
         if y < REGLA {
             return;
@@ -164,66 +216,257 @@ impl Roll {
             self.tocar(self.tecla_en(y), 100);
             return;
         }
-        let Some((mut notas, origen, _, _)) = self.notas() else { return };
-        match self.nota_en(&notas, origen, x, y) {
+        let Some(mut v) = self.marcadas() else { return };
+        let notas: Vec<Note> = v.iter().map(|(n, _)| *n).collect();
+        match self.nota_en(&notas, x, y) {
             Some((i, _)) if derecho || n_clics >= 2 => {
+                // Borra la nota; si estaba elegida, todas las elegidas.
                 self.e.paso(false);
-                notas.remove(i);
-                self.poner(notas);
+                if v[i].1 {
+                    v.retain(|(_, s)| !*s);
+                } else {
+                    v.remove(i);
+                }
+                self.poner_con(v);
                 self.confirmar();
             }
+            Some((i, _)) if ctrl => {
+                v[i].1 = !v[i].1;
+                self.poner_con(v);
+            }
             Some((i, borde)) => {
+                if !v[i].1 {
+                    for (j, m) in v.iter_mut().enumerate() {
+                        m.1 = j == i;
+                    }
+                }
                 self.e.paso(false);
-                *self.arrastre.borrow_mut() = Some(Arrastre { nota: i, borde, inicial: notas[i] });
-                self.tocar(notas[i].key, notas[i].vel);
+                let ancla = v[i].0;
+                let (movidas, fijas): (Vec<&(Note, bool)>, Vec<_>) = v.iter().partition(|(_, s)| *s);
+                *self.arrastre.borrow_mut() = Some(Arrastre { borde, fijas: fijas.into_iter().map(|m| m.0).collect(), movidas: movidas.into_iter().map(|m| m.0).collect(), ancla, sonada: ancla.key });
+                self.poner_con(v);
+                self.tocar(ancla.key, ancla.vel);
+            }
+            None if ctrl && !derecho => {
+                // Rectángulo de selección.
+                self.caja.set(Some((x, y, x, y)));
+                for m in v.iter_mut() {
+                    m.1 = false;
+                }
+                self.poner_con(v);
             }
             None if !derecho => {
-                // Nota nueva en la rejilla, de dos semicorcheas.
+                // Nota nueva en la rejilla, de dos semicorcheas; queda elegida y tomada, para
+                // arrastrarla enseguida y alargarla.
                 let paso = self.paso();
                 let t = (self.tiempo_en(x) / paso).floor() * paso;
                 let tecla = self.tecla_en(y);
                 self.e.paso(false);
                 let n = Note::new(t as u64, (paso * 2.0) as u64, tecla, 100);
-                notas.push(n);
-                let i = notas.len() - 1;
-                self.poner(notas);
-                // Queda tomada: se puede arrastrar enseguida para ubicarla o alargarla.
-                let notas = self.notas().map(|v| v.0).unwrap_or_default();
-                let i = notas.iter().position(|m| m.start == n.start && m.key == n.key).unwrap_or(i);
-                *self.arrastre.borrow_mut() = Some(Arrastre { nota: i, borde: true, inicial: n });
+                let fijas = notas;
+                v = fijas.iter().map(|m| (*m, false)).collect();
+                v.push((n, true));
+                self.poner_con(v);
+                *self.arrastre.borrow_mut() = Some(Arrastre { borde: true, fijas, movidas: vec![n], ancla: n, sonada: tecla });
                 self.tocar(tecla, 100);
             }
-            None => {}
+            None => {
+                for m in v.iter_mut() {
+                    m.1 = false;
+                }
+                self.poner_con(v);
+            }
         }
     }
 
     fn arrastrar(&self, dx: f64, dy: f64, fino: bool) {
-        let ar = self.arrastre.borrow();
-        let Some(a) = ar.as_ref() else { return };
-        let Some((mut notas, _, _, _)) = self.notas() else { return };
-        let Some(n) = notas.get_mut(a.nota) else { return };
+        if let Some((x0, y0, _, _)) = self.caja.get() {
+            let (x1, y1) = (x0 + dx, y0 + dy);
+            self.caja.set(Some((x0, y0, x1, y1)));
+            let (xa, xb, ya, yb) = (x0.min(x1), x0.max(x1), y0.min(y1), y0.max(y1));
+            if let Some(v) = self.marcadas() {
+                let v = v
+                    .into_iter()
+                    .map(|(n, _)| {
+                        let (nx0, nx1) = (self.x_de(n.start as f64), self.x_de((n.start + n.len) as f64).max(self.x_de(n.start as f64) + 4.0));
+                        let ny = self.y_de(n.key);
+                        (n, nx1 >= xa && nx0 <= xb && ny + ALTO_NOTA >= ya && ny <= yb)
+                    })
+                    .collect();
+                self.poner_con(v);
+            }
+            return;
+        }
+        let mut ar = self.arrastre.borrow_mut();
+        let Some(a) = ar.as_mut() else { return };
         let paso = self.paso();
         let df = dx / self.zoom.get() * self.sr();
         let ajustar = |v: f64| if fino { v } else { (v / paso).round() * paso };
-        if a.borde {
-            n.len = ajustar(a.inicial.len as f64 + df).max(paso / 4.0) as u64;
+        let movidas: Vec<Note> = if a.borde {
+            let dl = ajustar(a.ancla.len as f64 + df).max(paso / 4.0) - a.ancla.len as f64;
+            a.movidas.iter().map(|n| Note { len: (n.len as f64 + dl).max(paso / 4.0) as u64, ..*n }).collect()
         } else {
-            n.start = ajustar(a.inicial.start as f64 + df).max(0.0) as u64;
-            let tecla = (a.inicial.key as f64 - (dy / ALTO_NOTA).round()).clamp(0.0, 127.0) as u8;
-            if tecla != n.key {
-                n.key = tecla;
-                self.tocar(tecla, n.vel);
+            // Todas se mueven igual que la nota tomada, sin salirse del inicio ni del teclado.
+            let min_ini = a.movidas.iter().map(|n| n.start).min().unwrap_or(0) as f64;
+            let dt = (ajustar(a.ancla.start as f64 + df) - a.ancla.start as f64).max(-min_ini);
+            let (kmin, kmax) = a.movidas.iter().fold((127i32, 0i32), |(p, q), n| (p.min(n.key as i32), q.max(n.key as i32)));
+            let dk = (-(dy / ALTO_NOTA).round() as i32).clamp(-kmin, 127 - kmax);
+            let tecla = (a.ancla.key as i32 + dk) as u8;
+            if tecla != a.sonada {
+                a.sonada = tecla;
+                self.tocar(tecla, a.ancla.vel);
+            }
+            a.movidas.iter().map(|n| Note { start: (n.start as f64 + dt).max(0.0) as u64, key: (n.key as i32 + dk) as u8, ..*n }).collect()
+        };
+        let v = a.fijas.iter().map(|n| (*n, false)).chain(movidas.into_iter().map(|n| (n, true))).collect();
+        drop(ar);
+        self.poner_con(v);
+    }
+
+    /// Si el piano roll tiene el foco y hay una región: entonces Supr, Ctrl+C/X/V y Ctrl+D son suyos.
+    pub fn activo(&self) -> bool {
+        self.area.has_focus() && self.region().is_some()
+    }
+
+    /// Borra las notas elegidas.
+    pub fn borrar(&self) -> &'static str {
+        let Some(mut v) = self.marcadas() else { return "Elige una región MIDI" };
+        if !v.iter().any(|(_, s)| *s) {
+            return "Elige notas primero (clic, Ctrl+clic, Ctrl+arrastrar o Ctrl+A)";
+        }
+        self.e.paso(false);
+        v.retain(|(_, s)| !*s);
+        self.poner_con(v);
+        self.confirmar();
+        "Notas borradas"
+    }
+
+    /// Copia las notas elegidas (y las borra si `cortar`).
+    pub fn copiar(&self, cortar: bool) -> &'static str {
+        let Some(v) = self.marcadas() else { return "Elige una región MIDI" };
+        let elegidas: Vec<Note> = v.iter().filter(|(_, s)| *s).map(|(n, _)| *n).collect();
+        let Some(desde) = elegidas.iter().map(|n| n.start).min() else { return "Elige notas primero (clic, Ctrl+clic, Ctrl+arrastrar o Ctrl+A)" };
+        *self.copia.borrow_mut() = elegidas.iter().map(|n| Note { start: n.start - desde, ..*n }).collect();
+        self.copia_desde.set(desde);
+        if cortar {
+            self.borrar();
+            "Notas cortadas: Ctrl+V las pega en el cursor"
+        } else {
+            "Notas copiadas: Ctrl+V las pega en el cursor"
+        }
+    }
+
+    /// Pega las notas copiadas en el cursor de reproducción (si está dentro de la región; si no,
+    /// justo después de donde se copiaron). Quedan elegidas.
+    pub fn pegar(&self) -> &'static str {
+        let copia = self.copia.borrow().clone();
+        if copia.is_empty() {
+            return "No hay notas copiadas";
+        }
+        let Some((notas, origen, inicio, largo)) = self.notas() else { return "Elige una región MIDI" };
+        let paso = self.paso();
+        let cursor = self.e.motor.as_ref().map_or(-1, |m| m.motor.pos.load(Relaxed) as i64) - origen;
+        let (ini, fin) = (inicio as i64 - origen, inicio as i64 - origen + largo as i64);
+        let en = if cursor >= ini && cursor < fin {
+            ((cursor as f64 / paso).floor() * paso).max(0.0) as u64
+        } else {
+            let span = copia.iter().map(|n| n.start + n.len).max().unwrap_or(0) as f64;
+            self.copia_desde.get() + ((span / paso).ceil() * paso) as u64
+        };
+        self.e.paso(false);
+        let v = notas.into_iter().map(|n| (n, false)).chain(copia.into_iter().map(|n| (Note { start: n.start + en, ..n }, true))).collect();
+        self.poner_con(v);
+        self.confirmar();
+        "Notas pegadas"
+    }
+
+    /// Duplica las notas elegidas a continuación (redondeado al tiempo); la copia queda elegida.
+    pub fn duplicar(&self) -> &'static str {
+        let Some(v) = self.marcadas() else { return "Elige una región MIDI" };
+        let elegidas: Vec<Note> = v.iter().filter(|(_, s)| *s).map(|(n, _)| *n).collect();
+        let (Some(ini), Some(fin)) = (elegidas.iter().map(|n| n.start).min(), elegidas.iter().map(|n| n.start + n.len).max()) else {
+            return "Elige notas primero (clic, Ctrl+clic, Ctrl+arrastrar o Ctrl+A)";
+        };
+        let (_, d) = self.e.metrica.get();
+        let tiempo = self.paso() * (16 / d.max(1)).max(1) as f64;
+        let salto = (((fin - ini) as f64 / tiempo).ceil().max(1.0) * tiempo) as u64;
+        self.e.paso(false);
+        let v = v.into_iter().map(|(n, _)| (n, false)).chain(elegidas.into_iter().map(|n| (Note { start: n.start + salto, ..n }, true))).collect();
+        self.poner_con(v);
+        self.confirmar();
+        "Notas duplicadas"
+    }
+
+    /// Cuantiza a la semicorchea el inicio (y con `finales`, también el final) de las notas
+    /// elegidas, o de todas si no hay elegidas.
+    pub fn cuantizar(&self, finales: bool) -> &'static str {
+        let Some(mut v) = self.marcadas() else { return "Elige una región MIDI" };
+        if v.is_empty() {
+            return "La región no tiene notas";
+        }
+        let todas = !v.iter().any(|(_, s)| *s);
+        let paso = self.paso();
+        let a_rejilla = |f: u64| ((f as f64 / paso).round() * paso) as u64;
+        self.e.paso(false);
+        for (n, s) in v.iter_mut() {
+            if todas || *s {
+                let fin = n.start + n.len;
+                n.start = a_rejilla(n.start);
+                n.len = if finales { a_rejilla(fin).saturating_sub(n.start).max(paso as u64) } else { n.len };
             }
         }
-        let nueva = *n;
-        drop(ar);
-        // La nota sigue siendo la misma aunque se reordene la lista.
-        self.poner(notas);
-        if let Some(v) = self.notas().map(|v| v.0)
-            && let Some(i) = v.iter().position(|m| *m == nueva)
-            && let Some(a) = self.arrastre.borrow_mut().as_mut()
-        {
-            a.nota = i;
+        self.poner_con(v);
+        self.confirmar();
+        match (todas, finales) {
+            (true, false) => "Todas las notas cuantizadas a la semicorchea",
+            (true, true) => "Inicio y final de todas las notas cuantizados",
+            (false, false) => "Notas elegidas cuantizadas a la semicorchea",
+            (false, true) => "Inicio y final de las notas elegidas cuantizados",
+        }
+    }
+
+    /// Teclas propias del roll (con el foco en él).
+    fn tecla(&self, tecla: gtk::gdk::Key, estado: gtk::gdk::ModifierType) -> bool {
+        use gtk::gdk::{Key, ModifierType as M};
+        let (ctrl, mayus) = (estado.contains(M::CONTROL_MASK), estado.contains(M::SHIFT_MASK));
+        let paso = self.paso() as i64;
+        let compas = self.compas() as i64;
+        let mover = |dt: i64, dk: i32| {
+            let Some(v) = self.marcadas() else { return false };
+            let elegidas = v.iter().filter(|(_, s)| *s);
+            let min_ini = elegidas.clone().map(|(n, _)| n.start).min().unwrap_or(0) as i64;
+            let (kmin, kmax) = elegidas.fold((127i32, 0i32), |(p, q), (n, _)| (p.min(n.key as i32), q.max(n.key as i32)));
+            let (dt, dk) = (dt.max(-min_ini), dk.clamp(-kmin, 127 - kmax));
+            let hecho = self.transformar(true, |n| {
+                n.start = (n.start as i64 + dt) as u64;
+                n.key = (n.key as i32 + dk) as u8;
+            });
+            if hecho && dk != 0 && let Some(n) = self.marcadas().and_then(|v| v.into_iter().find(|(_, s)| *s)) {
+                self.tocar(n.0.key, n.0.vel);
+            }
+            hecho
+        };
+        match tecla {
+            Key::a | Key::A if ctrl => {
+                if let Some(v) = self.marcadas() {
+                    self.poner_con(v.into_iter().map(|(n, _)| (n, true)).collect());
+                }
+                true
+            }
+            Key::Escape => {
+                self.sel.borrow_mut().clear();
+                self.area.queue_draw();
+                true
+            }
+            Key::Up if !ctrl => mover(0, if mayus { 12 } else { 1 }),
+            Key::Down if !ctrl => mover(0, if mayus { -12 } else { -1 }),
+            Key::Right if !ctrl => mover(if mayus { compas } else { paso }, 0),
+            Key::Left if !ctrl => mover(if mayus { -compas } else { -paso }, 0),
+            Key::Delete | Key::BackSpace | Key::KP_Delete if self.hay_seleccion() => {
+                self.borrar();
+                true
+            }
+            _ => false,
         }
     }
 
@@ -231,10 +474,11 @@ impl Roll {
         let r = self.region();
         if r != self.previa.get() {
             self.previa.set(r);
+            self.sel.borrow_mut().clear();
             let texto = match r {
                 Some((k, _)) => {
                     let pistas = self.e.pistas.borrow();
-                    format!("PIANO ROLL · {} — clic: nota · arrastrar: mover/alargar · doble clic: borrar · rueda sobre la nota: velocidad", pistas[k].nombre)
+                    format!("PIANO ROLL · {} — clic: nota · Ctrl+arrastrar: elegir · arrastrar: mover/alargar · flechas: mover · Supr: borrar · rueda: velocidad", pistas[k].nombre)
                 }
                 None => "Elige una región MIDI (doble clic) para editar sus notas.".into(),
             };
@@ -269,9 +513,11 @@ impl Roll {
         });
         let w = Rc::downgrade(r);
         gesto.connect_drag_end(move |_, _, _| {
-            if let Some(r) = w.upgrade()
-                && r.arrastre.borrow_mut().take().is_some()
-            {
+            let Some(r) = w.upgrade() else { return };
+            if r.caja.take().is_some() {
+                r.area.queue_draw();
+            }
+            if r.arrastre.borrow_mut().take().is_some() {
                 r.confirmar();
             }
         });
@@ -284,10 +530,19 @@ impl Roll {
             let Some(r) = w.upgrade() else { return };
             // Todos los clics pasan por aquí (el arrastre solo mueve lo que se tomó).
             let derecho = g.current_button() == 3;
+            let ctrl = g.current_event_state().contains(gtk::gdk::ModifierType::CONTROL_MASK);
             r.arrastre.borrow_mut().take();
-            r.presionar(x, y, n, derecho);
+            r.caja.set(None);
+            r.presionar(x, y, n, derecho, ctrl);
         });
         r.area.add_controller(clic);
+        let teclas = gtk::EventControllerKey::new();
+        let w = Rc::downgrade(r);
+        teclas.connect_key_pressed(move |c, tecla, _, _| {
+            let Some(r) = w.upgrade() else { return glib::Propagation::Proceed };
+            if r.tecla(tecla, c.current_event_state()) { glib::Propagation::Stop } else { glib::Propagation::Proceed }
+        });
+        r.area.add_controller(teclas);
         // Rueda: velocidad sobre una nota; si no, desplazar o zoom.
         let rueda = gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::BOTH_AXES);
         let pos = Rc::new(Cell::new((0.0, 0.0)));
@@ -311,12 +566,18 @@ impl Roll {
             } else if estado.contains(gtk::gdk::ModifierType::SHIFT_MASK) || dx != 0.0 {
                 let d = if dx != 0.0 { dx } else { dy };
                 r.offx.set((r.offx.get() + d * 40.0).max(0.0));
-            } else if let Some((mut notas, origen, _, _)) = r.notas()
-                && let Some((i, _)) = r.nota_en(&notas, origen, x, y)
+            } else if let Some(mut v) = r.marcadas()
+                && let Some((i, _)) = r.nota_en(&v.iter().map(|m| m.0).collect::<Vec<_>>(), x, y)
             {
-                let n = &mut notas[i];
-                n.vel = (n.vel as f64 - dy * 6.0).clamp(1.0, 127.0) as u8;
-                r.poner(notas);
+                // Sobre una nota elegida cambia todas las elegidas; si no, solo esa.
+                let todas = v[i].1;
+                r.e.paso(true);
+                for (j, (n, s)) in v.iter_mut().enumerate() {
+                    if (todas && *s) || j == i {
+                        n.vel = (n.vel as f64 - dy * 6.0).clamp(1.0, 127.0) as u8;
+                    }
+                }
+                r.poner_con(v);
                 r.confirmar();
             } else {
                 r.arriba.set((r.arriba.get() - dy * 3.0).clamp(12.0, 127.0));
@@ -381,7 +642,8 @@ impl Roll {
         let _ = cr.fill();
         // Notas: color por velocidad (de azul tenue a naranja).
         if let Some((notas, _, _, _)) = &datos {
-            for n in notas {
+            let sel = self.sel.borrow();
+            for (i, n) in notas.iter().enumerate() {
                 let (x0, x1) = (self.x_de(n.start as f64), self.x_de((n.start + n.len) as f64));
                 if x1 < TECLADO || x0 > ancho {
                     continue;
@@ -392,14 +654,34 @@ impl Roll {
                 }
                 let v = n.vel as f64 / 127.0;
                 let x0c = x0.max(TECLADO);
+                let elegida = sel.contains(&i);
                 redondeado(cr, x0c, y + 1.0, (x1 - x0c).max(3.0), ALTO_NOTA - 2.0, 2.5);
-                cr.set_source_rgb(0.30 + 0.62 * v, 0.50 + 0.12 * v, 0.95 - 0.68 * v);
-                let _ = cr.fill();
+                let (rr, gg, bb) = (0.30 + 0.62 * v, 0.50 + 0.12 * v, 0.95 - 0.68 * v);
+                if elegida {
+                    // Elegida: más clara y con borde blanco, para que se vea siempre.
+                    cr.set_source_rgb(rr + (1.0 - rr) * 0.35, gg + (1.0 - gg) * 0.35, bb + (1.0 - bb) * 0.35);
+                    let _ = cr.fill_preserve();
+                    cr.set_source_rgb(1.0, 1.0, 1.0);
+                    cr.set_line_width(1.5);
+                    let _ = cr.stroke();
+                } else {
+                    cr.set_source_rgb(rr, gg, bb);
+                    let _ = cr.fill();
+                }
                 // Barra de velocidad dentro de la nota.
                 cr.set_source_rgba(1.0, 1.0, 1.0, 0.55);
                 cr.rectangle(x0c + 2.0, y + ALTO_NOTA - 3.5, ((x1 - x0c - 4.0) * v).max(1.0), 1.5);
                 let _ = cr.fill();
             }
+        }
+        // Rectángulo de selección.
+        if let Some((x0, y0, x1, y1)) = self.caja.get() {
+            cr.rectangle(x0.min(x1), y0.min(y1), (x1 - x0).abs(), (y1 - y0).abs());
+            cr.set_source_rgba(0.35, 0.6, 1.0, 0.15);
+            let _ = cr.fill_preserve();
+            cr.set_source_rgba(0.45, 0.7, 1.0, 0.9);
+            cr.set_line_width(1.0);
+            let _ = cr.stroke();
         }
         // Teclado.
         for f in 0..filas {
@@ -437,6 +719,32 @@ impl Roll {
                 let _ = cr.fill();
             }
         }
+    }
+
+    /// Para capturas (`QUANTUM_PRUEBA_ROLL`): agrega una pista de instrumento con cuatro acordes,
+    /// la abre en el roll, elige las notas de arriba y deja un rectángulo de selección a la vista.
+    pub fn prueba(&self) {
+        let paso = self.paso() as u64;
+        let mut notas = vec![];
+        for (c, acorde) in [[60u8, 64, 67], [57, 60, 64], [53, 57, 60], [55, 59, 62]].iter().enumerate() {
+            for &k in acorde {
+                notas.push(Note::new(c as u64 * paso * 16, paso * 14, k, 70 + k / 2));
+            }
+        }
+        let largo = paso * 64;
+        let n = self.e.pistas.borrow().len();
+        let clip = engine::Clip::new(Source::Midi(Arc::new(notas)), 0, largo);
+        let p = nucleo::pista::Pista::nueva("Piano".into(), nucleo::pista::COLORES[n % nucleo::pista::COLORES.len()], nucleo::pista::TipoPista::Instrumento, vec![clip]);
+        self.e.pistas.borrow_mut().push(p);
+        self.e.elegida.set(Some(n));
+        self.e.region.set(Some((n, 0)));
+        self.e.reconstruir();
+        self.tick();
+        if let Some(v) = self.marcadas() {
+            self.poner_con(v.into_iter().map(|(n, _)| (n, n.key >= 62)).collect());
+        }
+        let (x0, x1) = (self.x_de(paso as f64 * 31.0), self.x_de(paso as f64 * 52.0));
+        self.caja.set(Some((x0, self.y_de(66), x1, self.y_de(58))));
     }
 
     /// Mientras suena, el cursor del roll se mueve.
