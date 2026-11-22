@@ -250,6 +250,7 @@ struct Foto {
     grupos: Vec<nucleo::pista::Grupo>,
     marcadores: Vec<(f64, String)>,
     carpetas: Vec<nucleo::pista::Carpeta>,
+    vcas: Vec<nucleo::pista::Vca>,
 }
 
 /// Audio importado: (nombre, ruta dentro de la canción, lo decodificado).
@@ -316,6 +317,8 @@ struct App {
     marcadores: RefCell<Vec<(f64, String)>>,
     /// Carpetas de pistas (cada pista dice en cuál está).
     carpetas: RefCell<Vec<nucleo::pista::Carpeta>>,
+    /// Faders VCA (cada pista dice cuál la controla).
+    vcas: RefCell<Vec<nucleo::pista::Vca>>,
 }
 
 impl App {
@@ -394,6 +397,8 @@ impl App {
         *self.grupos.borrow_mut() = c.grupos.clone();
         *self.marcadores.borrow_mut() = c.marcadores.clone();
         *self.carpetas.borrow_mut() = c.carpetas.clone();
+        *self.vcas.borrow_mut() = c.vcas.clone();
+        self.aplicar_vcas_de(&c.pistas);
         let (a, b) = c.loop_secs;
         let sr = m.motor.sample_rate as f64;
         if b > a {
@@ -410,7 +415,7 @@ impl App {
     }
     /// Guarda el estado para deshacer (los cambios seguidos, en menos de 1 s, cuentan como uno).
     fn foto(&self) -> Foto {
-        Foto { bpm: self.bpm.get(), metrica: self.metrica.get(), pistas: self.pistas.borrow().clone(), elegida: self.elegida.get(), acordes: self.acordes.borrow().clone(), grupos: self.grupos.borrow().clone(), marcadores: self.marcadores.borrow().clone(), carpetas: self.carpetas.borrow().clone() }
+        Foto { bpm: self.bpm.get(), metrica: self.metrica.get(), pistas: self.pistas.borrow().clone(), elegida: self.elegida.get(), acordes: self.acordes.borrow().clone(), grupos: self.grupos.borrow().clone(), marcadores: self.marcadores.borrow().clone(), carpetas: self.carpetas.borrow().clone(), vcas: self.vcas.borrow().clone() }
     }
     /// Guarda una foto para deshacer. Con `juntar`, los cambios seguidos (en menos de 1 s, como los
     /// giros de la rueda sobre el tempo) cuentan como uno.
@@ -439,6 +444,7 @@ impl App {
         *self.grupos.borrow_mut() = f.grupos;
         *self.marcadores.borrow_mut() = f.marcadores;
         *self.carpetas.borrow_mut() = f.carpetas;
+        *self.vcas.borrow_mut() = f.vcas;
         self.elegida.set(f.elegida);
         self.region.set(None);
         self.reconstruir();
@@ -491,6 +497,7 @@ impl App {
         let Some(m) = &self.motor else { return };
         let ich = m.motor.in_channels;
         let pistas = self.pistas.borrow();
+        self.aplicar_vcas_de(&pistas);
         // La automatización mueve fader y panorama si la pista tiene puntos.
         for p in pistas.iter() {
             p.params.auto_read.store(!p.auto_apagada && (!p.vol_auto.is_empty() || !p.pan_auto.is_empty()), Relaxed);
@@ -501,6 +508,7 @@ impl App {
         let Some(dir) = self.dir.borrow().clone() else { return Err("No hay una canción abierta".into()) };
         nucleo::pista::limpiar_grupos(&mut self.pistas.borrow_mut(), &mut self.grupos.borrow_mut());
         nucleo::pista::limpiar_carpetas(&mut self.pistas.borrow_mut(), &mut self.carpetas.borrow_mut());
+        nucleo::pista::limpiar_vcas(&mut self.pistas.borrow_mut(), &mut self.vcas.borrow_mut());
         let loop_secs = self.motor.as_ref().map_or((0.0, 0.0), |m| (m.motor.loop_start.load(Relaxed) as f64 / m.motor.sample_rate as f64, m.motor.loop_end.load(Relaxed) as f64 / m.motor.sample_rate as f64));
         let a = nucleo::cancion::Ajustes { bpm: self.bpm.get(), metrica: self.metrica.get(), metronomo: self.metronomo.get(), looping: self.looping.get(), loop_secs };
         nucleo::cancion::guardar(&dir, &a, &self.pistas.borrow(), self.motor.as_ref().map_or(48_000, |m| m.motor.sample_rate)).map_err(|e| format!("No se pudo guardar: {e:#}"))?;
@@ -511,6 +519,7 @@ impl App {
         nucleo::cancion::guardar_grupos(&dir, &self.grupos.borrow()).map_err(|e| format!("No se pudieron guardar los grupos: {e:#}"))?;
         nucleo::cancion::guardar_marcadores(&dir, &self.marcadores.borrow()).map_err(|e| format!("No se pudieron guardar los marcadores: {e:#}"))?;
         nucleo::cancion::guardar_carpetas(&dir, &self.carpetas.borrow()).map_err(|e| format!("No se pudieron guardar las carpetas: {e:#}"))?;
+        nucleo::cancion::guardar_vcas(&dir, &self.vcas.borrow()).map_err(|e| format!("No se pudieron guardar los VCA: {e:#}"))?;
         self.cambios.set(false);
         Ok(format!("Guardada en {}", dir.display()))
     }
@@ -557,6 +566,16 @@ impl App {
             f();
         }
         if n == 1 { format!("Pista «{base}» agregada") } else { format!("{n} pistas de {} agregadas", base.to_lowercase()) }
+    }
+    /// El volumen de cada VCA a sus pistas (el motor lo multiplica por el de la pista).
+    fn aplicar_vcas_de(&self, pistas: &[nucleo::pista::Pista]) {
+        let vcas = self.vcas.borrow();
+        for p in pistas {
+            p.params.vca.set(nucleo::pista::factor_vca(p, &vcas));
+        }
+    }
+    fn aplicar_vcas(&self) {
+        self.aplicar_vcas_de(&self.pistas.borrow());
     }
     /// Las pistas que van con la `k` (su grupo, o solo ella).
     fn grupo_de(&self, k: usize) -> Vec<usize> {
@@ -615,6 +634,7 @@ fn menus() -> gio::Menu {
         seccion(&[("Nueva pista de audio", "app.nueva-audio"), ("Nueva pista de instrumento", "app.nueva-instrumento"), ("Nueva pista de bus", "app.nueva-bus")]),
         seccion(&[("Cambiar nombre…", "app.renombrar"), ("Duplicar pista", "app.duplicar"), ("Eliminar pista", "app.eliminar")]),
         seccion(&[("Agrupar las pistas elegidas", "app.agrupar"), ("Desagrupar", "app.desagrupar"), ("Cambiar el nombre del grupo…", "app.renombrar-grupo")]),
+        seccion(&[("Crear VCA con las pistas elegidas", "app.crear-vca"), ("Quitar el VCA de la pista", "app.quitar-vca"), ("Fijar arriba / soltar", "app.fijar")]),
         seccion(&[("Poner las pistas elegidas en una carpeta", "app.crear-carpeta"), ("Plegar o desplegar la carpeta", "app.plegar-carpeta"), ("Quitar la carpeta (deja las pistas)", "app.quitar-carpeta")]),
         seccion(&[("Igualar el alto de las pistas", "app.igualar-alto"), ("Agregar marcador", "app.marcador")]),
         seccion(&[("Cuantizar", "app.cuantizar"), ("Cuantizar inicio y final", "app.cuantizar-todo"), ("Teclado virtual", "app.teclado-virtual")]),
@@ -889,7 +909,7 @@ fn construir(app: &Application) {
         Ok((motor, flujos)) => (Some(Motor { motor, _flujos: Box::new(flujos) }), String::new()),
         Err(e) => (None, format!(" · sin audio: {e:#}")),
     };
-    let estado = Rc::new(App { motor, bpm: Cell::new(120.0), metrica: Cell::new((4, 4)), cargando: RefCell::new(None), dir: RefCell::new(None), cambios: Cell::new(false), metronomo: Cell::new(false), looping: Cell::new(false), atras: RefCell::new(vec![]), adelante: RefCell::new(vec![]), ultimo_paso: Cell::new(None), pistas: RefCell::new(vec![]), elegida: Cell::new(None), importando: RefCell::new(None), seguir: Cell::new(true), herramienta: Cell::new(0), iman: Cell::new(true), rejilla: Cell::new(4), region: Cell::new(None), portapapeles: RefCell::new(None), midi: RefCell::new(None), midi_nombres: RefCell::new(vec![]), cuenta: Cell::new(false), cuenta_compases: Cell::new(1), al_cambiar: RefCell::new(None), niveles: RefCell::new(vec![]), nivel_master: Cell::new(0.0), grabacion: RefCell::new(Default::default()), ventanas: RefCell::new(Default::default()), cadena_copiada: RefCell::new(vec![]), autoguardado: Cell::new(std::time::Instant::now()), aviso: RefCell::new(None), acordes: RefCell::new(vec![]), grupos: RefCell::new(vec![]), marcadores: RefCell::new(vec![]), carpetas: RefCell::new(vec![]) });
+    let estado = Rc::new(App { motor, bpm: Cell::new(120.0), metrica: Cell::new((4, 4)), cargando: RefCell::new(None), dir: RefCell::new(None), cambios: Cell::new(false), metronomo: Cell::new(false), looping: Cell::new(false), atras: RefCell::new(vec![]), adelante: RefCell::new(vec![]), ultimo_paso: Cell::new(None), pistas: RefCell::new(vec![]), elegida: Cell::new(None), importando: RefCell::new(None), seguir: Cell::new(true), herramienta: Cell::new(0), iman: Cell::new(true), rejilla: Cell::new(4), region: Cell::new(None), portapapeles: RefCell::new(None), midi: RefCell::new(None), midi_nombres: RefCell::new(vec![]), cuenta: Cell::new(false), cuenta_compases: Cell::new(1), al_cambiar: RefCell::new(None), niveles: RefCell::new(vec![]), nivel_master: Cell::new(0.0), grabacion: RefCell::new(Default::default()), ventanas: RefCell::new(Default::default()), cadena_copiada: RefCell::new(vec![]), autoguardado: Cell::new(std::time::Instant::now()), aviso: RefCell::new(None), acordes: RefCell::new(vec![]), grupos: RefCell::new(vec![]), marcadores: RefCell::new(vec![]), carpetas: RefCell::new(vec![]), vcas: RefCell::new(vec![]) });
     // Plugins VST3, VST2 y LV2: se buscan en otro hilo; el catálogo de efectos los suma al terminar.
     nucleo::plugins::buscar(nucleo::plugins::carpetas(&nucleo::proyecto::Ajustes::cargar()));
     vigilar_plugins();
@@ -1522,6 +1542,62 @@ fn construir(app: &Application) {
             avisar("Marcador agregado: doble clic sobre él para ponerle nombre");
         }));
     }
+    // VCA: con las pistas elegidas; quitar el de la pista elegida.
+    {
+        let (e, a, mixes, avisar) = (estado.clone(), arr.clone(), [mix.clone(), mix_abajo.clone()], avisar.clone());
+        accion("crear-vca", Box::new(move || {
+            let elegidas = e.marcadas();
+            if elegidas.is_empty() {
+                return avisar("Elige pistas con Ctrl+clic o Mayús+clic en sus cabeceras");
+            }
+            e.paso(false);
+            let v = nucleo::pista::crear_vca(&mut e.pistas.borrow_mut(), &mut e.vcas.borrow_mut(), &elegidas);
+            e.aplicar_vcas();
+            e.cambios.set(true);
+            a.redibujar();
+            for m in &mixes {
+                m.actualizar_rango();
+            }
+            let nombre = v.and_then(|v| e.vcas.borrow().get(v).map(|v| v.nombre.clone())).unwrap_or_default();
+            avisar(&format!("«{nombre}» controla {} pistas: su fader está en el mixer, junto al Master", elegidas.len()));
+        }));
+    }
+    {
+        let (e, a, mixes, avisar) = (estado.clone(), arr.clone(), [mix.clone(), mix_abajo.clone()], avisar.clone());
+        accion("quitar-vca", Box::new(move || {
+            let Some(v) = e.elegida.get().and_then(|k| e.pistas.borrow().get(k).and_then(|p| p.vca)) else {
+                return avisar("La pista elegida no tiene VCA");
+            };
+            e.paso(false);
+            nucleo::pista::quitar_vca(&mut e.pistas.borrow_mut(), &mut e.vcas.borrow_mut(), v);
+            e.aplicar_vcas();
+            e.cambios.set(true);
+            a.redibujar();
+            for m in &mixes {
+                m.actualizar_rango();
+            }
+            avisar("VCA quitado");
+        }));
+    }
+    // Fijar arriba: las pistas elegidas quedan a la vista; si todas ya lo estaban, se sueltan.
+    {
+        let (e, a, avisar) = (estado.clone(), arr.clone(), avisar.clone());
+        accion("fijar", Box::new(move || {
+            let elegidas = e.marcadas();
+            if elegidas.is_empty() {
+                return avisar("Elige una pista");
+            }
+            let mut pistas = e.pistas.borrow_mut();
+            let fijar = !elegidas.iter().all(|&k| pistas[k].fijada);
+            for &k in &elegidas {
+                pistas[k].fijada = fijar;
+            }
+            drop(pistas);
+            e.cambios.set(true);
+            a.redibujar();
+            avisar(if fijar { "Fijadas arriba: quedan a la vista aunque desplaces las demás" } else { "Pistas sueltas" });
+        }));
+    }
     // Carpetas: con las pistas elegidas (de la primera a la última), plegar y quitar.
     {
         let (e, a, avisar) = (estado.clone(), arr.clone(), avisar.clone());
@@ -1675,6 +1751,7 @@ fn construir(app: &Application) {
             nucleo::cancion::quitar_referencias(&mut e.pistas.borrow_mut(), k);
             nucleo::pista::limpiar_grupos(&mut e.pistas.borrow_mut(), &mut e.grupos.borrow_mut());
             nucleo::pista::limpiar_carpetas(&mut e.pistas.borrow_mut(), &mut e.carpetas.borrow_mut());
+            nucleo::pista::limpiar_vcas(&mut e.pistas.borrow_mut(), &mut e.vcas.borrow_mut());
             let n = e.pistas.borrow().len();
             e.elegida.set(if n == 0 { None } else { Some(k.min(n - 1)) });
             e.cambios.set(true);

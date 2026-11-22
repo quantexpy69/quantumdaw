@@ -113,6 +113,87 @@ pub struct Pista {
     pub grupo: Option<usize>,
     /// Carpeta que la contiene (índice en las carpetas de la canción).
     pub carpeta: Option<usize>,
+    /// VCA que la controla (índice en los VCA de la canción).
+    pub vca: Option<usize>,
+    /// Fijada arriba del arreglo: queda a la vista aunque se desplacen las demás.
+    pub fijada: bool,
+}
+
+/// Fader VCA: multiplica el volumen de sus pistas (sus faders no se mueven).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Vca {
+    pub nombre: String,
+    pub color: u32,
+    pub ganancia: f32,
+    pub mute: bool,
+}
+
+/// Crea un VCA con las pistas `elegidas` (las saca del que tuvieran) y devuelve su índice.
+pub fn crear_vca(pistas: &mut [Pista], vcas: &mut Vec<Vca>, elegidas: &[usize]) -> Option<usize> {
+    let elegidas: Vec<usize> = elegidas.iter().copied().filter(|&k| k < pistas.len()).collect();
+    if elegidas.is_empty() {
+        return None;
+    }
+    let mut n = vcas.len() + 1;
+    while vcas.iter().any(|v| v.nombre == format!("VCA {n}")) {
+        n += 1;
+    }
+    vcas.push(Vca { nombre: format!("VCA {n}"), color: COLORES[(vcas.len() * 3 + 1) % COLORES.len()], ganancia: 1.0, mute: false });
+    let v = vcas.len() - 1;
+    for &k in &elegidas {
+        pistas[k].vca = Some(v);
+    }
+    limpiar_vcas(pistas, vcas);
+    pistas[elegidas[0]].vca
+}
+
+/// Borra el VCA `v` (sus pistas quedan sin VCA).
+pub fn quitar_vca(pistas: &mut [Pista], vcas: &mut Vec<Vca>, v: usize) {
+    for p in pistas.iter_mut().filter(|p| p.vca == Some(v)) {
+        p.vca = None;
+    }
+    limpiar_vcas(pistas, vcas);
+}
+
+/// Borra los VCA sin pistas y vuelve a numerar.
+pub fn limpiar_vcas(pistas: &mut [Pista], vcas: &mut Vec<Vca>) {
+    let mut nuevo = vec![None; vcas.len()];
+    let mut quedan = vec![];
+    for (v, vca) in vcas.iter().enumerate() {
+        if pistas.iter().any(|p| p.vca == Some(v)) {
+            nuevo[v] = Some(quedan.len());
+            quedan.push(vca.clone());
+        }
+    }
+    for p in pistas.iter_mut() {
+        p.vca = p.vca.and_then(|v| nuevo.get(v).copied().flatten());
+    }
+    *vcas = quedan;
+}
+
+/// El multiplicador de volumen que le toca a la pista por su VCA.
+pub fn factor_vca(p: &Pista, vcas: &[Vca]) -> f32 {
+    match p.vca.and_then(|v| vcas.get(v)) {
+        Some(v) if v.mute => 0.0,
+        Some(v) => v.ganancia,
+        None => 1.0,
+    }
+}
+
+/// Las pistas fijadas arriba: (pista, y desde la regla, alto) y el alto de esa zona.
+pub fn fijas(pistas: &[Pista]) -> (Vec<(usize, f64, f64)>, f64) {
+    let mut y = 0.0;
+    let v = pistas
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| p.fijada)
+        .map(|(k, p)| {
+            let f = (k, y, p.alto as f64);
+            y += p.alto as f64;
+            f
+        })
+        .collect();
+    (v, y)
 }
 
 /// Carpeta de pistas: una fila que agrupa pistas seguidas y se pliega para ocultarlas (siguen
@@ -138,7 +219,8 @@ pub fn disposicion(pistas: &[Pista], carpetas: &[Carpeta]) -> (Vec<(f64, f64)>, 
             cabeceras.push((c, y));
             y += ALTO_CARPETA as f64;
         }
-        let h = if p.carpeta.and_then(|c| carpetas.get(c)).is_some_and(|c| c.plegada) { 0.0 } else { p.alto as f64 };
+        // Las fijadas van en su propia zona (ver `fijas`); las de una carpeta plegada no se ven.
+        let h = if p.fijada || p.carpeta.and_then(|c| carpetas.get(c)).is_some_and(|c| c.plegada) { 0.0 } else { p.alto as f64 };
         filas.push((y, h));
         y += h;
     }
@@ -328,6 +410,8 @@ impl Pista {
             teclado: None,
             grupo: None,
             carpeta: None,
+            vca: None,
+            fijada: false,
         }
     }
 }
@@ -367,6 +451,30 @@ pub fn nodo(p: &Pista, canales_entrada: usize, puerto: Option<u8>) -> Node {
         recv: Node::recv_buffer(),
         salida: Node::recv_buffer(),
         salidas: None,
+    }
+}
+
+#[cfg(test)]
+mod pruebas_vca_y_fijas {
+    use super::*;
+
+    #[test]
+    fn vca_y_fijadas() {
+        let mut p: Vec<Pista> = (0..4).map(|i| Pista::nueva(format!("P{i}"), 0, TipoPista::Audio, vec![])).collect();
+        let mut v = vec![];
+        assert_eq!(crear_vca(&mut p, &mut v, &[1, 3]), Some(0));
+        v[0].ganancia = 0.5;
+        assert_eq!((factor_vca(&p[0], &v), factor_vca(&p[1], &v)), (1.0, 0.5));
+        v[0].mute = true;
+        assert_eq!(factor_vca(&p[3], &v), 0.0);
+        quitar_vca(&mut p, &mut v, 0);
+        assert!(v.is_empty() && p[1].vca.is_none());
+        // Fijada: sale de la disposición que se desplaza y va a la zona fija.
+        p[2].fijada = true;
+        let (f, alto) = fijas(&p);
+        assert_eq!((f, alto), (vec![(2, 0.0, ALTO_PISTA as f64)], ALTO_PISTA as f64));
+        let (filas, _) = disposicion(&p, &[]);
+        assert_eq!((filas[2].1, filas[3].0), (0.0, 2.0 * ALTO_PISTA as f64));
     }
 }
 

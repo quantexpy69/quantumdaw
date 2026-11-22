@@ -576,3 +576,9 @@ Fuente: vandeta-audio.com (home y manual, este último leído en parte). Referen
 - **Formato:** `TrackState::carpeta` y `Project::carpetas` (`FolderState`: nombre, color, plegada), opcionales; las canciones viejas se abren igual.
 - **Núcleo:** `nucleo::pista::{disposicion, alto_total, crear_carpeta, quitar_carpeta, limpiar_carpetas, de_la_carpeta}`, con pruebas. El arreglo calcula todas las alturas con `disposicion` (clics, dibujo, vúmetros, rango, automatización y desplazamiento).
 - Captura: `capturas-gtk/31-carpeta.png` y `31-carpeta-plegada.png` (`QUANTUM_PRUEBA_PLEGADA=1`).
+
+### Avance: faders VCA y pistas fijadas arriba
+- **VCA:** Pista → «Crear VCA con las pistas elegidas» (también desde el clic derecho). Su tira va en el mixer, junto al Master: nombre, cuántas pistas controla, M y fader (doble clic: 0 dB). El motor multiplica el volumen de cada pista por el de su VCA (`Params::vca`), así sus faders no se mueven y vale también al exportar. «Quitar el VCA de la pista» lo saca. Se guarda con la canción (`TrackState::vca`, `Project::vcas`) y se deshace.
+- **Fijar arriba:** Pista → «Fijar arriba / soltar» (también desde el clic derecho) con las pistas elegidas. Quedan en una zona fija bajo la regla, con una chinche azul y una línea que la separa; las demás se desplazan por debajo y se recortan. Se guarda con la canción (`TrackState::fijada`).
+- Núcleo: `nucleo::pista::{Vca, crear_vca, quitar_vca, limpiar_vcas, factor_vca, fijas}`, con pruebas; el arreglo calcula todo con `pantalla()` (zona fija, carpetas y desplazamiento).
+- Capturas: `capturas-gtk/32-fija.png` y `32-vca.png` (`QUANTUM_PRUEBA_FIJA=1`).

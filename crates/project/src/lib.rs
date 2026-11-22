@@ -95,6 +95,9 @@ pub struct Project {
     /// Carpetas de pistas (cada pista dice en cuál está con `TrackState::carpeta`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub carpetas: Vec<FolderState>,
+    /// Faders VCA (cada pista dice cuál la controla con `TrackState::vca`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub vcas: Vec<VcaState>,
     /// Controles MIDI asignados a las pistas (MIDI Learn): (número de control, destino).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub controles_midi: Vec<(u8, String)>,
@@ -168,6 +171,7 @@ impl Default for Project {
             partitura: None,
             controles_midi: vec![],
             carpetas: vec![],
+            vcas: vec![],
         }
     }
 }
@@ -202,6 +206,12 @@ pub struct TrackState {
     /// Carpeta que la contiene (índice en `Project::carpetas`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub carpeta: Option<usize>,
+    /// VCA que la controla (índice en `Project::vcas`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub vca: Option<usize>,
+    /// Fijada arriba del arreglo (no se desplaza).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub fijada: bool,
     pub gain: f32,
     pub pan: f32,
     pub mute: bool,
@@ -321,6 +331,22 @@ pub struct FxState {
     /// Estado de un plugin VST3 (en base64): lo que el plugin guarda de sí mismo.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub estado: String,
+}
+
+/// Fader VCA: multiplica el volumen de sus pistas sin mover sus faders.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct VcaState {
+    pub name: String,
+    pub color: [u8; 3],
+    pub gain: f32,
+    pub mute: bool,
+}
+
+impl Default for VcaState {
+    fn default() -> Self {
+        Self { name: String::new(), color: [0x6D, 0xB4, 0xF2], gain: 1.0, mute: false }
+    }
 }
 
 /// Carpeta de pistas: agrupa pistas seguidas bajo una fila que se pliega.

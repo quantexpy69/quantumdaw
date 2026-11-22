@@ -384,7 +384,7 @@ impl Arreglo {
                 let d = if dx.abs() > dy.abs() { dx } else { dy };
                 a.hadj.set_value(a.hadj.value() + d * 60.0);
             } else {
-                let total = nucleo::pista::alto_total(&a.e.pistas.borrow(), &a.e.carpetas.borrow());
+                let total = nucleo::pista::alto_total(&a.e.pistas.borrow(), &a.e.carpetas.borrow()) + nucleo::pista::fijas(&a.e.pistas.borrow()).1;
                 let max = (total - (a.area.height() as f64 - REGLA) + 40.0).max(0.0);
                 a.offy.set((a.offy.get() + dy * 40.0).clamp(0.0, max));
                 a.area.queue_draw();
@@ -537,13 +537,26 @@ impl Arreglo {
         if y < REGLA {
             return None;
         }
-        let base = REGLA - self.offy.get();
-        self.disposicion().0.into_iter().enumerate().find_map(|(k, (y0, h))| (h > 0.0 && y >= base + y0 && y < base + y0 + h).then_some((k, base + y0, h)))
+        let pistas = self.e.pistas.borrow();
+        let (filas, _, fijo) = self.pantalla(&pistas, &self.e.carpetas.borrow());
+        filas.into_iter().enumerate().find_map(|(k, (y0, h))| {
+            // Bajo la zona fija solo se ven las que se desplazan.
+            let en_zona = pistas[k].fijada || y >= REGLA + fijo;
+            (h > 0.0 && en_zona && y >= y0 && y < y0 + h).then_some((k, y0, h))
+        })
     }
 
-    /// Por pista (y desde la regla, alto visible) y las filas de carpeta (carpeta, y).
-    fn disposicion(&self) -> (Vec<(f64, f64)>, Vec<(usize, f64)>) {
-        nucleo::pista::disposicion(&self.e.pistas.borrow(), &self.e.carpetas.borrow())
+    /// Posiciones en la pantalla: por pista (y, alto visible), las filas de carpeta (carpeta, y) y
+    /// el alto de la zona de las fijadas (justo bajo la regla; no se desplaza).
+    fn pantalla(&self, pistas: &[nucleo::pista::Pista], carpetas: &[nucleo::pista::Carpeta]) -> (Vec<(f64, f64)>, Vec<(usize, f64)>, f64) {
+        let (filas, cabeceras) = nucleo::pista::disposicion(pistas, carpetas);
+        let (fijas, alto_fijo) = nucleo::pista::fijas(pistas);
+        let base = REGLA + alto_fijo - self.offy.get();
+        let mut v: Vec<(f64, f64)> = filas.iter().map(|&(y, h)| (base + y, h)).collect();
+        for (k, y, h) in fijas {
+            v[k] = (REGLA + y, h);
+        }
+        (v, cabeceras.into_iter().map(|(c, y)| (c, base + y)).collect(), alto_fijo)
     }
 
     /// La fila de carpeta bajo la y: carpeta e y de arriba (en la pantalla).
@@ -551,9 +564,12 @@ impl Arreglo {
         if y < REGLA {
             return None;
         }
-        let base = REGLA - self.offy.get();
         let alto = nucleo::pista::ALTO_CARPETA as f64;
-        self.disposicion().1.into_iter().find_map(|(c, y0)| (y >= base + y0 && y < base + y0 + alto).then_some((c, base + y0)))
+        let (_, cabeceras, fijo) = self.pantalla(&self.e.pistas.borrow(), &self.e.carpetas.borrow());
+        if y < REGLA + fijo {
+            return None;
+        }
+        cabeceras.into_iter().find_map(|(c, y0)| (y0..y0 + alto).contains(&y).then_some((c, y0)))
     }
 
     /// Valor de automatización (volumen 0..1 o panorama −1..1) a la altura y del carril, y al revés.
@@ -627,8 +643,8 @@ impl Arreglo {
         let Some(a) = au.as_mut() else { return false };
         let Some((k, y0, h)) = self.pista_en(y.clamp(REGLA, 1e9)).filter(|(k, _, _)| *k == a.pista).or_else(|| {
             // Fuera del carril: se sigue usando el de la pista que se edita.
-            let (y0, h) = *self.disposicion().0.get(a.pista)?;
-            (h > 0.0).then_some((a.pista, REGLA - self.offy.get() + y0, h))
+            let (y0, h) = *self.pantalla(&self.e.pistas.borrow(), &self.e.carpetas.borrow()).0.get(a.pista)?;
+            (h > 0.0).then_some((a.pista, y0, h))
         }) else {
             return true;
         };
@@ -1194,11 +1210,10 @@ impl Arreglo {
             let db = f * 66.0 - 60.0;
             if db > -3.0 { (0.95, 0.32, 0.27) } else if db > -12.0 { (0.95, 0.78, 0.3) } else { (0.32, 0.82, 0.47) }
         };
-        let filas = nucleo::pista::disposicion(&pistas, &self.e.carpetas.borrow()).0;
-        let base = REGLA - self.offy.get();
-        for (k, _) in pistas.iter().enumerate() {
-            let (y0, h) = (base + filas[k].0, filas[k].1);
-            if h <= 0.0 || y0 + h < REGLA || y0 > alto {
+        let (filas, _, fijo) = self.pantalla(&pistas, &self.e.carpetas.borrow());
+        for (k, p) in pistas.iter().enumerate() {
+            let (y0, h) = filas[k];
+            if h <= 0.0 || y0 + h < REGLA || y0 > alto || (!p.fijada && y0 + h - 34.0 < REGLA + fijo) {
                 continue;
             }
             let (f, _) = fraccion(niveles.get(k).copied().unwrap_or(0.0));
@@ -1267,6 +1282,21 @@ impl Arreglo {
                 cp.nombre = "Armonía".into();
                 cp.plegada = std::env::var_os("QUANTUM_PRUEBA_PLEGADA").is_some();
             }
+        }
+        let vca = nucleo::pista::crear_vca(&mut self.e.pistas.borrow_mut(), &mut self.e.vcas.borrow_mut(), &[0, 1, 2]);
+        if let Some(v) = vca {
+            let mut vcas = self.e.vcas.borrow_mut();
+            if let Some(v) = vcas.get_mut(v) {
+                v.ganancia = 0.5;
+                v.nombre = "Ritmo".into();
+            }
+        }
+        self.e.aplicar_vcas();
+        if std::env::var_os("QUANTUM_PRUEBA_FIJA").is_some() {
+            if let Some(p) = self.e.pistas.borrow_mut().get_mut(3) {
+                p.fijada = true;
+            }
+            self.offy.set(70.0);
         }
         // Que suene, para ver los vúmetros.
         if let Some(m) = &self.e.motor {
@@ -1387,6 +1417,9 @@ impl Arreglo {
         caja.append(&fila);
         caja.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
         caja.append(&boton("Agrupar las pistas elegidas (Ctrl+G)", "app.agrupar", None));
+        caja.append(&boton("Fijar arriba / soltar las pistas elegidas", "app.fijar", None));
+        caja.append(&boton("Poner las pistas elegidas en una carpeta (Ctrl+Mayús+F)", "app.crear-carpeta", None));
+        caja.append(&boton("Crear VCA con las pistas elegidas", "app.crear-vca", None));
         caja.append(&boton("Igualar el alto de las pistas", "app.igualar-alto", None));
         caja.append(&boton("Agregar marcador en el cursor (M)", "app.marcador", None));
         pop.set_child(Some(&caja));
@@ -1861,11 +1894,13 @@ impl Arreglo {
     }
 
     fn dibujar(&self, cr: &cairo::Context, ancho: f64, alto: f64) {
-        let (offx, offy, zoom, sr) = (self.hadj.value(), self.offy.get(), self.zoom.get(), self.sr());
+        let (offx, zoom, sr) = (self.hadj.value(), self.zoom.get(), self.sr());
         let pistas = self.e.pistas.borrow();
         let grupos = self.e.grupos.borrow();
         let carpetas = self.e.carpetas.borrow();
-        let (filas, cabeceras) = nucleo::pista::disposicion(&pistas, &carpetas);
+        let (filas, cabeceras, alto_fijo) = self.pantalla(&pistas, &carpetas);
+        // Primero las que se desplazan y al final las fijadas (quedan encima).
+        let orden: Vec<usize> = (0..pistas.len()).filter(|&k| !pistas[k].fijada).chain((0..pistas.len()).filter(|&k| pistas[k].fijada)).collect();
         let alto_carpeta = nucleo::pista::ALTO_CARPETA as f64;
         let elegida = self.e.elegida.get();
         // Gris oscuro (no negro): carriles, cabeceras y regla en tres tonos cercanos.
@@ -1876,10 +1911,20 @@ impl Arreglo {
         cr.rectangle(CABECERA, REGLA, ancho - CABECERA, alto - REGLA);
         cr.clip();
         let x_de = |segundos: f64| CABECERA + segundos * zoom - offx;
-        for (k, p) in pistas.iter().enumerate() {
-            let (y, h) = (REGLA - offy + filas[k].0, filas[k].1);
+        for (k, p) in orden.iter().map(|&k| (k, &pistas[k])) {
+            let (y, h) = filas[k];
             if h <= 0.0 || y + h < REGLA || y > alto {
                 continue;
+            }
+            // Las que se desplazan no se dibujan sobre la zona de las fijadas.
+            let _ = cr.save();
+            if !p.fijada {
+                cr.rectangle(0.0, REGLA + alto_fijo, ancho, alto);
+                cr.clip();
+            } else {
+                cr.set_source_rgb(0.135, 0.143, 0.165);
+                cr.rectangle(CABECERA, y, ancho - CABECERA, h);
+                let _ = cr.fill();
             }
             if elegida == Some(k) || p.marcada {
                 cr.set_source_rgba(0.23, 0.43, 0.88, if elegida == Some(k) { 0.10 } else { 0.07 });
@@ -2096,10 +2141,14 @@ impl Arreglo {
                 cr.set_source_rgb(0.85, 0.78, 1.0);
                 texto(cr, CABECERA + 10.0, y + 13.5, if param == 1 { "Panorama · cambiar" } else { "Volumen · cambiar" }, 9.5, true);
             }
+            let _ = cr.restore();
         }
         // Filas de carpeta (carriles): tinte de su color y un resumen de las regiones de sus pistas.
+        let _ = cr.save();
+        cr.rectangle(0.0, REGLA + alto_fijo, ancho, alto);
+        cr.clip();
         for &(c, yc) in &cabeceras {
-            let y = REGLA - offy + yc;
+            let y = yc;
             if y + alto_carpeta < REGLA || y > alto {
                 continue;
             }
@@ -2123,6 +2172,13 @@ impl Arreglo {
             cr.rectangle(CABECERA, y + alto_carpeta - 1.0, ancho - CABECERA, 1.0);
             let _ = cr.fill();
         }
+        let _ = cr.restore();
+        // La zona de las fijadas termina con una línea.
+        if alto_fijo > 0.0 {
+            cr.set_source_rgba(0.45, 0.68, 1.0, 0.6);
+            cr.rectangle(0.0, REGLA + alto_fijo - 1.0, ancho, 2.0);
+            let _ = cr.fill();
+        }
         // Los marcadores, como líneas finas sobre las pistas.
         cr.set_source_rgba(0.85, 0.58, 0.2, 0.35);
         for (t, _) in self.e.marcadores.borrow().iter() {
@@ -2139,7 +2195,7 @@ impl Arreglo {
             let _ = cr.fill();
         }
         if let Some((a, b, k0, k1)) = self.rango.get() {
-            let arriba: f64 = REGLA - offy + filas.get(k0).map_or(0.0, |f| f.0);
+            let arriba: f64 = filas.get(k0).map_or(0.0, |f| f.0);
             let alto_r: f64 = filas.get(k1).map_or(0.0, |f| f.0 + f.1) - filas.get(k0).map_or(0.0, |f| f.0);
             let (xa, xb) = (x_de(a), x_de(b));
             cr.set_source_rgba(0.3, 0.55, 1.0, 0.22);
@@ -2219,14 +2275,28 @@ impl Arreglo {
         cr.set_source_rgb(0.149, 0.157, 0.18);
         cr.rectangle(0.0, REGLA, CABECERA, alto - REGLA);
         let _ = cr.fill();
-        for (k, p) in pistas.iter().enumerate() {
-            let (y, h) = (REGLA - offy + filas[k].0, filas[k].1);
+        for (k, p) in orden.iter().map(|&k| (k, &pistas[k])) {
+            let (y, h) = filas[k];
             if h <= 0.0 || y + h < REGLA || y > alto {
                 continue;
             }
             let _ = cr.save();
             cr.rectangle(0.0, y, CABECERA, h);
             cr.clip();
+            if !p.fijada {
+                cr.rectangle(0.0, REGLA + alto_fijo, CABECERA, alto);
+                cr.clip();
+            } else {
+                cr.set_source_rgb(0.16, 0.168, 0.193);
+                cr.rectangle(0.0, y, CABECERA, h);
+                let _ = cr.fill();
+                // Chinche: la pista está fijada arriba.
+                cr.set_source_rgb(0.45, 0.68, 1.0);
+                cr.arc(CABECERA - 24.0, y + 12.0, 3.5, 0.0, 2.0 * PI);
+                let _ = cr.fill();
+                cr.rectangle(CABECERA - 24.75, y + 12.0, 1.5, 7.0);
+                let _ = cr.fill();
+            }
             let (r, g, b) = rgb(p.color);
             // Fila continua (como el carril): la elegida, teñida; una línea fina abajo.
             if elegida == Some(k) || p.marcada {
@@ -2333,8 +2403,11 @@ impl Arreglo {
             let _ = cr.restore();
         }
         // Filas de carpeta (cabeceras): flecha para plegar, nombre, cuántas pistas, M y S de todas.
+        let _ = cr.save();
+        cr.rectangle(0.0, REGLA + alto_fijo, CABECERA, alto);
+        cr.clip();
         for &(c, yc) in &cabeceras {
-            let y = REGLA - offy + yc;
+            let y = yc;
             if y + alto_carpeta < REGLA || y > alto {
                 continue;
             }
@@ -2384,6 +2457,12 @@ impl Arreglo {
             }
             cr.set_source_rgba(1.0, 1.0, 1.0, 0.06);
             cr.rectangle(0.0, y + alto_carpeta - 1.0, CABECERA, 1.0);
+            let _ = cr.fill();
+        }
+        let _ = cr.restore();
+        if alto_fijo > 0.0 {
+            cr.set_source_rgba(0.45, 0.68, 1.0, 0.6);
+            cr.rectangle(0.0, REGLA + alto_fijo - 1.0, CABECERA, 2.0);
             let _ = cr.fill();
         }
         let _ = cr.restore();

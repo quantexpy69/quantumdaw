@@ -13,12 +13,16 @@ use std::{
 
 const ANCHO: f64 = 92.0;
 const MASTER: f64 = 110.0;
+/// Ancho de cada tira VCA (entre las pistas y el Master).
+const ANCHO_VCA: f64 = 74.0;
 
 /// Qué se arrastra: la tira (`None` = master), si es el fader o el panorama, y el valor inicial.
 struct Arrastre {
     tira: Option<usize>,
     fader: bool,
     inicial: f32,
+    /// Si es el fader de un VCA (índice).
+    vca: Option<usize>,
 }
 
 pub struct Mixer {
@@ -152,6 +156,17 @@ impl Mixer {
             if n != 2 {
                 return;
             }
+            // Doble clic en el fader de un VCA: a 0 dB.
+            if let Some(i) = m.vca_en(x) {
+                if y > zona_fader(m.area.height() as f64).0 - 8.0 {
+                    if let Some(v) = m.e.vcas.borrow_mut().get_mut(i) {
+                        v.ganancia = 1.0;
+                    }
+                    m.e.aplicar_vcas();
+                    m.area.queue_draw();
+                }
+                return;
+            }
             let Some((tira, zona)) = m.tira_en(x, y) else { return };
             // Doble clic en el nombre: cambiarlo.
             if y < 28.0 && tira.is_some() {
@@ -178,9 +193,69 @@ impl Mixer {
         }
     }
 
+    fn ancho_vcas(&self) -> f64 {
+        self.e.vcas.borrow().len() as f64 * ANCHO_VCA
+    }
+
+    /// El VCA bajo la x (sus tiras van a la izquierda del Master).
+    fn vca_en(&self, x: f64) -> Option<usize> {
+        let ancho = self.area.width() as f64;
+        let inicio = ancho - MASTER - self.ancho_vcas();
+        (x >= inicio && x < ancho - MASTER).then(|| ((x - inicio) / ANCHO_VCA) as usize)
+    }
+
+    /// Tira de un VCA: nombre, cuántas pistas controla, M y el fader (sin medidor: no lleva audio).
+    fn tira_vca(&self, cr: &cairo::Context, x0: f64, w: f64, h: f64, v: &nucleo::pista::Vca, n: usize) {
+        let (r, g, b) = (((v.color >> 16) & 255) as f64 / 255.0, ((v.color >> 8) & 255) as f64 / 255.0, (v.color & 255) as f64 / 255.0);
+        cr.set_source_rgba(r, g, b, 0.07);
+        cr.rectangle(x0, 0.0, w, h);
+        let _ = cr.fill();
+        cr.set_source_rgba(0.0, 0.0, 0.0, 0.45);
+        cr.rectangle(x0 + w - 2.0, 0.0, 1.0, h);
+        let _ = cr.fill();
+        cr.set_source_rgb(r, g, b);
+        cr.rectangle(x0, 0.0, w - 1.0, 4.0);
+        let _ = cr.fill();
+        let mut nombre = v.nombre.clone();
+        if nombre.chars().count() > 9 {
+            nombre = nombre.chars().take(8).collect::<String>() + "…";
+        }
+        cr.set_source_rgb(0.9, 0.92, 0.95);
+        texto(cr, x0 + w / 2.0, 20.0, &nombre, 10.5, true, true);
+        cr.set_source_rgba(0.6, 0.64, 0.7, 1.0);
+        texto(cr, x0 + w / 2.0, 38.0, &format!("{n} pista{}", if n == 1 { "" } else { "s" }), 8.5, false, true);
+        redondeado(cr, x0 + 10.0, 54.0, w - 20.0, 22.0, 6.0);
+        if v.mute {
+            cr.set_source_rgb(0.85, 0.64, 0.23);
+        } else {
+            cr.set_source_rgba(1.0, 1.0, 1.0, 0.07);
+        }
+        let _ = cr.fill();
+        cr.set_source_rgba(1.0, 1.0, 1.0, if v.mute { 1.0 } else { 0.8 });
+        texto(cr, x0 + w / 2.0, 69.0, "M", 10.0, true, true);
+        let (f0, f1) = zona_fader(h);
+        let pos_y = |pos: f64| f1 - pos * (f1 - f0);
+        let fx = x0 + w / 2.0 - 2.0;
+        cr.set_source_rgba(0.55, 0.58, 0.64, 1.0);
+        for db in [6.0f32, 0.0, -6.0, -12.0, -24.0, -48.0] {
+            let y = pos_y(engine::fader_pos(10f32.powf(db / 20.0)) as f64);
+            cr.rectangle(fx - 8.0, y, 5.0, 1.0);
+            let _ = cr.fill();
+            texto(cr, x0 + 4.0, y + 3.0, &format!("{}", db as i32), 7.5, false, false);
+        }
+        redondeado(cr, fx, f0 - 2.0, 4.0, f1 - f0 + 4.0, 2.0);
+        cr.set_source_rgba(0.0, 0.0, 0.0, 0.7);
+        let _ = cr.fill();
+        tapa_fader(cr, fx + 2.0, pos_y(engine::fader_pos(v.ganancia) as f64));
+        cr.set_source_rgb(0.9, 0.92, 0.95);
+        texto(cr, x0 + w / 2.0, h - 14.0, &format!("{} dB", db_txt(v.ganancia)), 10.0, true, true);
+        cr.set_source_rgba(0.6, 0.64, 0.7, 1.0);
+        texto(cr, x0 + w / 2.0, h - 2.0, "VCA", 7.5, true, true);
+    }
+
     pub fn actualizar_rango(&self) {
         let n = self.e.pistas.borrow().len() as f64;
-        let vista = (self.area.width() as f64 - MASTER).max(1.0);
+        let vista = (self.area.width() as f64 - MASTER - self.ancho_vcas()).max(1.0);
         let total = (n * ANCHO).max(vista);
         self.hadj.configure(self.hadj.value().min(total - vista), 0.0, total, 20.0, vista * 0.9, vista);
         self.area.queue_draw();
@@ -190,6 +265,9 @@ impl Mixer {
     pub fn tira_en(&self, x: f64, y: f64) -> Option<(Option<usize>, Zona)> {
         let ancho = self.area.width() as f64;
         let h = self.area.height() as f64;
+        if x < ancho - MASTER && x >= ancho - MASTER - self.ancho_vcas() {
+            return None;
+        }
         let (tira, x0, w) = if x >= ancho - MASTER {
             (None, ancho - MASTER, MASTER)
         } else {
@@ -218,6 +296,22 @@ impl Mixer {
     }
 
     fn presionar(&self, x: f64, y: f64) {
+        if let Some(i) = self.vca_en(x) {
+            let h = self.area.height() as f64;
+            let (f0, f1) = zona_fader(h);
+            if (54.0..=76.0).contains(&y) {
+                if let Some(v) = self.e.vcas.borrow_mut().get_mut(i) {
+                    v.mute = !v.mute;
+                }
+                self.e.aplicar_vcas();
+                self.e.cambios.set(true);
+            } else if y >= f0 - 8.0 && y <= f1 + 8.0 {
+                let g = self.e.vcas.borrow().get(i).map_or(1.0, |v| v.ganancia);
+                *self.arrastre.borrow_mut() = Some(Arrastre { tira: None, fader: true, inicial: engine::fader_pos(g), vca: Some(i) });
+            }
+            self.area.queue_draw();
+            return;
+        }
         let Some((tira, zona)) = self.tira_en(x, y) else { return };
         if let Some(k) = tira {
             self.e.elegida.set(Some(k));
@@ -233,8 +327,8 @@ impl Mixer {
             _ => return,
         };
         match zona {
-            Zona::Fader => *self.arrastre.borrow_mut() = Some(Arrastre { tira, fader: true, inicial: engine::fader_pos(gain) }),
-            Zona::Pan => *self.arrastre.borrow_mut() = Some(Arrastre { tira, fader: false, inicial: pan }),
+            Zona::Fader => *self.arrastre.borrow_mut() = Some(Arrastre { tira, fader: true, inicial: engine::fader_pos(gain), vca: None }),
+            Zona::Pan => *self.arrastre.borrow_mut() = Some(Arrastre { tira, fader: false, inicial: pan, vca: None }),
             Zona::Inserts => {
                 let cadena = tira.map_or(crate::efectos_ui::Cadena::Master, crate::efectos_ui::Cadena::Pista);
                 self.area.queue_draw();
@@ -275,6 +369,17 @@ impl Mixer {
         let ar = self.arrastre.borrow();
         let Some(a) = ar.as_ref() else { return };
         let h = self.area.height() as f64;
+        if let Some(i) = a.vca {
+            let (f0, f1) = zona_fader(h);
+            let pos = (a.inicial as f64 - dy / (f1 - f0) * if fino { 0.2 } else { 1.0 }).clamp(0.0, 1.0) as f32;
+            if let Some(v) = self.e.vcas.borrow_mut().get_mut(i) {
+                v.ganancia = engine::fader_gain(pos);
+            }
+            self.e.aplicar_vcas();
+            self.e.cambios.set(true);
+            self.area.queue_draw();
+            return;
+        }
         let (f0, f1) = zona_fader(h);
         let escala = if fino { 0.2 } else { 1.0 };
         let master = self.e.motor.as_ref().map(|m| m.motor.clone());
@@ -312,11 +417,12 @@ impl Mixer {
         let niveles = self.e.niveles.borrow();
         let elegida = self.e.elegida.get();
         let _ = cr.save();
-        cr.rectangle(0.0, 0.0, ancho - MASTER, alto);
+        let avw = self.ancho_vcas();
+        cr.rectangle(0.0, 0.0, ancho - MASTER - avw, alto);
         cr.clip();
         for (k, p) in pistas.iter().enumerate() {
             let x0 = k as f64 * ANCHO - self.hadj.value();
-            if x0 + ANCHO < 0.0 || x0 > ancho - MASTER {
+            if x0 + ANCHO < 0.0 || x0 > ancho - MASTER - avw {
                 continue;
             }
             let c = p.color;
@@ -330,6 +436,19 @@ impl Mixer {
             }
         }
         let _ = cr.restore();
+        // Tiras VCA, juntas a la izquierda del Master.
+        {
+            let vcas = self.e.vcas.borrow();
+            for (i, v) in vcas.iter().enumerate() {
+                let n = pistas.iter().filter(|p| p.vca == Some(i)).count();
+                self.tira_vca(cr, ancho - MASTER - avw + i as f64 * ANCHO_VCA, ANCHO_VCA, alto, v, n);
+            }
+            if avw > 0.0 {
+                cr.set_source_rgba(0.0, 0.0, 0.0, 0.55);
+                cr.rectangle(ancho - MASTER - avw - 2.0, 0.0, 2.0, alto);
+                let _ = cr.fill();
+            }
+        }
         // El Master: fondo propio y una divisoria clara a su izquierda (no queda flotando).
         cr.set_source_rgba(1.0, 1.0, 1.0, 0.035);
         cr.rectangle(ancho - MASTER, 0.0, MASTER, alto);

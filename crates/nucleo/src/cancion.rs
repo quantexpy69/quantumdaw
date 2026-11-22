@@ -310,6 +310,8 @@ pub fn pista_de(i: usize, ts: &TrackState, dir: &Path, sr: u32, cargados: &mut H
         let mut pista = Pista::nueva(ts.name.clone(), color, tipo, clips);
         pista.grupo = ts.group;
         pista.carpeta = ts.carpeta;
+        pista.vca = ts.vca;
+        pista.fijada = ts.fijada;
         pista.params.gain.set(ts.gain);
         pista.params.pan.set(ts.pan);
         pista.params.mute.store(ts.mute, Relaxed);
@@ -410,6 +412,8 @@ pub struct Abierta {
     pub marcadores: Vec<(f64, String)>,
     /// Carpetas de pistas.
     pub carpetas: Vec<crate::pista::Carpeta>,
+    /// Faders VCA.
+    pub vcas: Vec<crate::pista::Vca>,
 }
 
 /// Lee la canción de `dir` y arma sus pistas a la frecuencia `sr` (decodifica el audio: llamarla
@@ -432,7 +436,7 @@ pub fn abrir(dir: &Path, sr: u32) -> anyhow::Result<Abierta> {
     let master_fx = p.master_fx.iter().filter_map(|f| fx_de(f, sr)).collect();
     let titulo = if p.meta.title.trim().is_empty() { dir.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default() } else { p.meta.title.clone() };
     let (n, d) = p.signature;
-    Ok(Abierta { titulo, pistas, master_fx, bpm: if p.bpm > 0.0 { p.bpm } else { 120.0 }, metrica: if n > 0 && d > 0 { (n, d) } else { (4, 4) }, avisos, metronomo: p.metronome, looping: p.looping, loop_secs: p.loop_secs, acordes: p.chords.iter().map(|(a, b, n)| crate::acordes::Acorde { inicio: *a, fin: *b, nombre: n.clone() }).collect(), grupos: p.groups.iter().map(|g| crate::pista::Grupo { nombre: g.name.clone(), color: de_rgb(g.color), edicion: g.edit }).collect(), marcadores: p.markers.clone(), carpetas: p.carpetas.iter().map(|c| crate::pista::Carpeta { nombre: c.name.clone(), color: de_rgb(c.color), plegada: c.plegada }).collect() })
+    Ok(Abierta { titulo, pistas, master_fx, bpm: if p.bpm > 0.0 { p.bpm } else { 120.0 }, metrica: if n > 0 && d > 0 { (n, d) } else { (4, 4) }, avisos, metronomo: p.metronome, looping: p.looping, loop_secs: p.loop_secs, acordes: p.chords.iter().map(|(a, b, n)| crate::acordes::Acorde { inicio: *a, fin: *b, nombre: n.clone() }).collect(), grupos: p.groups.iter().map(|g| crate::pista::Grupo { nombre: g.name.clone(), color: de_rgb(g.color), edicion: g.edit }).collect(), marcadores: p.markers.clone(), carpetas: p.carpetas.iter().map(|c| crate::pista::Carpeta { nombre: c.name.clone(), color: de_rgb(c.color), plegada: c.plegada }).collect(), vcas: p.vcas.iter().map(|v| crate::pista::Vca { nombre: v.name.clone(), color: de_rgb(v.color), ganancia: v.gain, mute: v.mute }).collect() })
 }
 
 /// Lo que se guarda de una canción sin tocar sus pistas.
@@ -472,6 +476,13 @@ pub fn guardar_acordes(dir: &Path, acordes: &[crate::acordes::Acorde]) -> anyhow
 pub fn guardar_carpetas(dir: &Path, carpetas: &[crate::pista::Carpeta]) -> anyhow::Result<()> {
     let mut p = project::Project::load(dir)?;
     p.carpetas = carpetas.iter().map(|c| project::FolderState { name: c.nombre.clone(), color: a_rgb(c.color), plegada: c.plegada }).collect();
+    p.save(dir)
+}
+
+/// Guarda en `dir` los faders VCA (cada pista guarda cuál la controla con `guardar`).
+pub fn guardar_vcas(dir: &Path, vcas: &[crate::pista::Vca]) -> anyhow::Result<()> {
+    let mut p = project::Project::load(dir)?;
+    p.vcas = vcas.iter().map(|v| project::VcaState { name: v.nombre.clone(), color: a_rgb(v.color), gain: v.ganancia, mute: v.mute }).collect();
     p.save(dir)
 }
 
@@ -548,6 +559,8 @@ pub fn guardar(dir: &Path, a: &Ajustes, pistas: &[Pista], sr: u32) -> anyhow::Re
             ts.color = a_rgb(t.color);
             ts.group = t.grupo;
             ts.carpeta = t.carpeta;
+            ts.vca = t.vca;
+            ts.fijada = t.fijada;
             ts.gain = t.params.gain.get();
             ts.pan = t.params.pan.get();
             ts.mute = t.params.mute.load(Relaxed);
@@ -651,6 +664,17 @@ mod pruebas_guardar {
         let c = abrir(&dir, 48_000).unwrap();
         assert_eq!(c.carpetas, carpetas);
         assert_eq!((c.pistas[0].carpeta, c.pistas[1].carpeta), (Some(0), Some(0)));
+        // VCA y pista fijada.
+        let mut pistas = c.pistas;
+        let mut vcas = vec![];
+        crate::pista::crear_vca(&mut pistas, &mut vcas, &[1]);
+        vcas[0].ganancia = 0.25;
+        pistas[0].fijada = true;
+        guardar(&dir, &ajustes, &pistas, 48_000).unwrap();
+        guardar_vcas(&dir, &vcas).unwrap();
+        let d = abrir(&dir, 48_000).unwrap();
+        assert_eq!(d.vcas, vcas);
+        assert_eq!((d.pistas[1].vca, d.pistas[0].fijada), (Some(0), true));
         assert_eq!((b.pistas[0].grupo, b.pistas[1].grupo), (Some(0), Some(0)));
         let _ = std::fs::remove_dir_all(&dir);
     }

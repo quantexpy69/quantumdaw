@@ -310,6 +310,8 @@ pub struct Params {
     /// Instrumento: semitonos que se suben o bajan las notas y cambio de velocidad (−100..+100 %).
     pub transponer: AtomicI32,
     pub velocidad: AtomicF32,
+    /// Multiplicador del VCA que controla la pista (1 = sin VCA; 0 = VCA en mute).
+    pub vca: AtomicF32,
     /// Ganancias efectivas L/R y de monitoreo del bloque anterior (suavizado sin clics).
     cur: [AtomicF32; 3],
 }
@@ -330,6 +332,7 @@ impl Default for Params {
             retardo: AtomicI64::new(0),
             transponer: AtomicI32::new(0),
             velocidad: AtomicF32::new(0.0),
+            vca: AtomicF32::new(1.0),
             in_meter: Default::default(),
             meter: Default::default(),
             cur: Default::default(),
@@ -1031,7 +1034,7 @@ impl Engine {
             let to_out = if only.is_some() { elegida(&node.params) } else { node.to_master };
             let mut audible = !p.mute.load(Relaxed) && (!any_solo || p.solo.load(Relaxed) || node.bus || only.is_some());
             // Dim Solo: las que no están en solo se oyen bajitas (las silenciadas siguen calladas).
-            let mut ganancia = p.gain.get();
+            let mut ganancia = p.gain.get() * p.vca.get();
             if !audible && !p.mute.load(Relaxed) && any_solo && self.dim_solo.load(Relaxed) && only.is_none() {
                 audible = true;
                 ganancia *= fx::db(self.dim_db.get().clamp(-60.0, 0.0));
