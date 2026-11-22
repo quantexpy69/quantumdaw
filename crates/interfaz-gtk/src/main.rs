@@ -130,7 +130,12 @@ button.ms.solo:checked { background: #3b6fe0; color: white; }
 .arreglo { border-radius: 0; }
 .transporte-barra { padding: 0 6px; min-height: 50px; border-top: 1px solid rgba(255,255,255,0.08); background: rgba(255,255,255,0.025); }
 /* El grupo central (tiempo, transporte, loop) va en un recuadro de otro tono, como en la referencia. */
-.transporte-centro { background: #2e333c; border: 1px solid rgba(255,255,255,0.09); border-radius: 8px; margin: 5px 0; }
+.transporte-centro { background: linear-gradient(180deg, #27344a, #1f2a3c); border: 1px solid rgba(110,160,255,0.28); border-radius: 9px; margin: 5px 0; box-shadow: inset 0 1px rgba(255,255,255,0.06); }
+.capsula > button.play.sonando { background: #2fae6a; }
+.capsula > button.play.sonando:hover { background: #38c27a; }
+.biblio-reproductor { margin: 6px 8px 8px; padding: 6px; border-radius: 8px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.07); }
+button.biblio-transporte { min-width: 26px; min-height: 26px; padding: 0; border-radius: 99px; background: rgba(255,255,255,0.06); border: none; box-shadow: none; }
+button.biblio-transporte:hover { background: rgba(59,111,224,0.4); }
 .transporte-centro > .visor:last-child, .transporte-centro > .capsula:last-child { border-right: none; }
 /* Panel de efectos de la pista. */
 .tarjeta-fx { background: rgba(255,255,255,0.035); border: 1px solid rgba(255,255,255,0.07); border-radius: 7px; padding: 6px 8px; }
@@ -1202,6 +1207,11 @@ fn construir(app: &Application) {
     let biblioteca = panel("BIBLIOTECA", 170, -1);
     let bib = biblioteca::Biblioteca::nueva(&estado);
     biblioteca.append(&bib.raiz);
+    // QUANTUM_PRUEBA_PREESCUCHA=archivo: lo escucha en la biblioteca al arrancar (capturas).
+    if let Some(f) = std::env::var_os("QUANTUM_PRUEBA_PREESCUCHA") {
+        let b2 = bib.clone();
+        glib::timeout_add_local_once(std::time::Duration::from_millis(1200), move || b2.escuchar_ruta(PathBuf::from(f)));
+    }
     // Panel de abajo: el mixer (canales bajo el arreglo) o el piano roll, en pestañas.
     let inferior = panel("", -1, 300);
     if let Some(t) = inferior.first_child() {
@@ -2202,7 +2212,7 @@ fn construir(app: &Application) {
     }
     {
         // Quitar el loop: lo apaga y borra su rango (doble clic dentro del loop en la regla).
-        let (e, avisar) = (estado.clone(), avisar.clone());
+        let (e, avisar, app_q, arr_q) = (estado.clone(), avisar.clone(), app.clone(), arr.clone());
         accion("quitar-loop", Box::new(move || {
             if let Some(m) = &e.motor {
                 m.motor.looping.store(false, Relaxed);
@@ -2211,6 +2221,11 @@ fn construir(app: &Application) {
             }
             e.looping.set(false);
             e.cambios.set(true);
+            // El botón Loop de la barra, apagado, y el arreglo sin la marca.
+            if let Some(acc) = app_q.lookup_action("loop").and_downcast::<gio::SimpleAction>() {
+                acc.set_state(&false.to_variant());
+            }
+            arr_q.redibujar();
             avisar("Loop quitado (arrastra en la regla para marcar otro)");
         }));
     }
@@ -2683,6 +2698,8 @@ fn construir(app: &Application) {
             if sonando != antes.1 {
                 if sonando { tiempo.add_css_class("sonando") } else { tiempo.remove_css_class("sonando") }
                 play.set_child(Some(if sonando { &img_pausa } else { &img_play }));
+                // Verde mientras suena.
+                if sonando { play.add_css_class("sonando") } else { play.remove_css_class("sonando") }
             }
             glib::ControlFlow::Continue
         });

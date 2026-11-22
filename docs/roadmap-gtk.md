@@ -673,3 +673,10 @@ Fuente: vandeta-audio.com (home y manual, este último leído en parte). Referen
   - La prueba verifica que cada preset nombra parámetros reales.
 - **Letra más grande en todo el DAW:** base de 12 px; leyendas, información, botones, regla, cabeceras de pista y mixer, un punto más.
 - Captura: `capturas-gtk/41-efectos-sobrios.png`.
+
+### Avance: reproductor de la biblioteca, Play en verde, transporte y loop con clic derecho
+- **Reproductor de la biblioteca** (abajo del panel): la onda del archivo que se escucha (lo ya escuchado en azul, el cursor) con Reproducir y Detener; clic en la onda: escuchar desde ahí.
+- **Play en verde** mientras suena.
+- **Recuadro central del transporte** con su propio color (azul oscuro con borde).
+- **Clic derecho en la regla o sobre el rango elegido:** hacer loop con el rango, borrar lo que hay en el rango, encender o apagar el loop, quitar el loop. Al quitar el loop se apaga el botón Loop y se redibuja el arreglo.
+- `QUANTUM_PRUEBA_PREESCUCHA=archivo` (captura `capturas-gtk/42-reproductor.png`).

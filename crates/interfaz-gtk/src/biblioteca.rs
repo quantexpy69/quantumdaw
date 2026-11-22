@@ -32,6 +32,10 @@ pub struct Biblioteca {
     plugins: std::cell::Cell<usize>,
     /// Cuántos plugins se encontraron (o qué se está buscando).
     estado_plugins: Label,
+    /// Reproductor de abajo: el audio que se escucha (nombre y muestras), su onda y su nombre.
+    onda: RefCell<Option<(String, Arc<Vec<[f32; 2]>>)>>,
+    area_onda: gtk::DrawingArea,
+    nombre_onda: Label,
     e: Rc<App>,
 }
 
@@ -137,6 +141,30 @@ impl Biblioteca {
         fila_plugins.append(&rebuscar);
         raiz.append(&fila_plugins);
         raiz.append(&pila);
+        // Reproductor: el archivo que se escucha, con su onda (clic: ir ahí), reproducir y detener.
+        let reproductor = Caja::new(Orientation::Vertical, 4);
+        reproductor.add_css_class("biblio-reproductor");
+        let fila_rep = Caja::new(Orientation::Horizontal, 4);
+        let b_play = gtk::Button::from_icon_name("media-playback-start-symbolic");
+        b_play.add_css_class("biblio-transporte");
+        b_play.set_tooltip_text(Some("Reproducir"));
+        let b_stop = gtk::Button::from_icon_name("media-playback-stop-symbolic");
+        b_stop.add_css_class("biblio-transporte");
+        b_stop.set_tooltip_text(Some("Detener"));
+        let nombre_onda = Label::new(Some("Clic en un audio para escucharlo"));
+        nombre_onda.add_css_class("info");
+        nombre_onda.set_xalign(0.0);
+        nombre_onda.set_hexpand(true);
+        nombre_onda.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
+        fila_rep.append(&b_play);
+        fila_rep.append(&b_stop);
+        fila_rep.append(&nombre_onda);
+        let area_onda = gtk::DrawingArea::new();
+        area_onda.set_content_height(56);
+        area_onda.set_hexpand(true);
+        reproductor.append(&fila_rep);
+        reproductor.append(&area_onda);
+        raiz.append(&reproductor);
 
         // Archivos: accesos, subir, la carpeta actual y su contenido.
         let pag_archivos = Caja::new(Orientation::Vertical, 4);
@@ -163,7 +191,50 @@ impl Biblioteca {
         pila.add_titled(&desp_fx, Some("efectos"), "Efectos");
 
         let inicio = glib::user_special_dir(glib::UserDirectory::Music).filter(|p| p.is_dir()).unwrap_or_else(glib::home_dir);
-        let b = Rc::new(Self { raiz, buscar, pila, archivos, instrumentos, efectos, ruta, carpeta: RefCell::new(inicio), plugins: std::cell::Cell::new(usize::MAX), estado_plugins, e: e.clone() });
+        let b = Rc::new(Self { raiz, buscar, pila, archivos, instrumentos, efectos, ruta, carpeta: RefCell::new(inicio), plugins: std::cell::Cell::new(usize::MAX), estado_plugins, onda: RefCell::new(None), area_onda, nombre_onda, e: e.clone() });
+        // Reproductor: botones, dibujo, clic para ir a un punto y redibujo mientras suena.
+        {
+            let w = Rc::downgrade(&b);
+            b_play.connect_clicked(move |_| {
+                if let Some(b) = w.upgrade() {
+                    b.reproducir(None);
+                }
+            });
+            let w = Rc::downgrade(&b);
+            b_stop.connect_clicked(move |_| {
+                if let Some(b) = w.upgrade() {
+                    b.parar();
+                    if let Some(m) = &b.e.motor {
+                        m.motor.preview_pos.store(0, Relaxed);
+                    }
+                    b.area_onda.queue_draw();
+                }
+            });
+            let w = Rc::downgrade(&b);
+            b.area_onda.set_draw_func(move |_, cr, ancho, alto| {
+                if let Some(b) = w.upgrade() {
+                    b.dibujar_onda(cr, ancho as f64, alto as f64);
+                }
+            });
+            let clic = gtk::GestureClick::new();
+            let w = Rc::downgrade(&b);
+            clic.connect_pressed(move |_, _, x, _| {
+                if let Some(b) = w.upgrade() {
+                    let ancho = b.area_onda.width().max(1) as f64;
+                    b.reproducir(Some((x / ancho).clamp(0.0, 1.0)));
+                }
+            });
+            b.area_onda.add_controller(clic);
+            let w = Rc::downgrade(&b);
+            b.area_onda.add_tick_callback(move |a, _| {
+                if let Some(b) = w.upgrade()
+                    && b.e.motor.as_ref().is_some_and(|m| m.motor.preview.load().is_some())
+                {
+                    a.queue_draw();
+                }
+                glib::ControlFlow::Continue
+            });
+        }
 
         // Accesos rápidos: subir, la canción, Música, Inicio y Proyectos.
         let acceso = |icono: &str, ayuda: &str| {
@@ -317,8 +388,10 @@ impl Biblioteca {
     }
 
     /// Preescucha: decodifica en otro hilo y suena por la salida (no pasa por las pistas).
-    fn escuchar(&self, p: PathBuf) {
+    fn escuchar(self: &Rc<Self>, p: PathBuf) {
         let Some(m) = self.e.motor.as_ref().map(|m| m.motor.clone()) else { return };
+        let w = Rc::downgrade(self);
+        let nombre = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
         let sr = m.sample_rate;
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
@@ -326,14 +399,75 @@ impl Biblioteca {
         });
         glib::timeout_add_local(std::time::Duration::from_millis(40), move || match rx.try_recv() {
             Ok(Ok(audio)) => {
+                let audio = Arc::new(audio);
                 m.preview_loop.store(false, Relaxed);
                 m.preview_pos.store(0, Relaxed);
-                m.preview.store(Some(Arc::new(audio)));
+                m.preview.store(Some(audio.clone()));
+                if let Some(b) = w.upgrade() {
+                    b.nombre_onda.set_text(&nombre);
+                    *b.onda.borrow_mut() = Some((nombre.clone(), audio));
+                    b.area_onda.queue_draw();
+                }
                 glib::ControlFlow::Break
             }
             Ok(Err(_)) | Err(std::sync::mpsc::TryRecvError::Disconnected) => glib::ControlFlow::Break,
             Err(std::sync::mpsc::TryRecvError::Empty) => glib::ControlFlow::Continue,
         });
+    }
+
+    /// Escuchar un archivo (desde fuera de la biblioteca).
+    pub fn escuchar_ruta(self: &Rc<Self>, p: PathBuf) {
+        self.escuchar(p);
+    }
+
+    /// Reproduce lo que está en el reproductor, desde `desde` (0..1) o desde el principio.
+    fn reproducir(&self, desde: Option<f64>) {
+        let (Some(m), Some((_, audio))) = (self.e.motor.as_ref(), self.onda.borrow().clone()) else { return };
+        let pos = desde.map_or(0, |t| (t * audio.len() as f64) as u64);
+        m.motor.preview_loop.store(false, Relaxed);
+        m.motor.preview_pos.store(pos, Relaxed);
+        m.motor.preview.store(Some(audio));
+        self.area_onda.queue_draw();
+    }
+
+    /// La onda del audio del reproductor: lo ya escuchado en azul, el resto en gris, y el cursor.
+    fn dibujar_onda(&self, cr: &gtk::cairo::Context, ancho: f64, alto: f64) {
+        cr.set_source_rgb(0.085, 0.09, 0.105);
+        let _ = cr.paint();
+        let Some((_, audio)) = self.onda.borrow().clone() else {
+            cr.set_source_rgba(1.0, 1.0, 1.0, 0.08);
+            cr.rectangle(0.0, alto / 2.0, ancho, 1.0);
+            let _ = cr.fill();
+            return;
+        };
+        let n = audio.len().max(1);
+        let sonando = self.e.motor.as_ref().is_some_and(|m| m.motor.preview.load().is_some());
+        let pos = self.e.motor.as_ref().map_or(0, |m| m.motor.preview_pos.load(Relaxed) as usize);
+        let x_cursor = if sonando { pos as f64 / n as f64 * ancho } else { -1.0 };
+        let medio = alto / 2.0;
+        for px in 0..(ancho as usize) {
+            let (i0, i1) = (px * n / ancho as usize, ((px + 1) * n / ancho as usize).min(n));
+            let salto = ((i1 - i0) / 48).max(1);
+            let mut pico = 0f32;
+            let mut i = i0;
+            while i < i1 {
+                pico = pico.max(audio[i][0].abs().max(audio[i][1].abs()));
+                i += salto;
+            }
+            if (px as f64) < x_cursor {
+                cr.set_source_rgb(0.42, 0.65, 1.0);
+            } else {
+                cr.set_source_rgba(0.7, 0.74, 0.8, 0.55);
+            }
+            let h = (pico as f64 * (medio - 3.0)).max(0.5);
+            cr.rectangle(px as f64, medio - h, 1.0, h * 2.0);
+            let _ = cr.fill();
+        }
+        if x_cursor >= 0.0 {
+            cr.set_source_rgb(1.0, 1.0, 1.0);
+            cr.rectangle(x_cursor, 0.0, 1.5, alto);
+            let _ = cr.fill();
+        }
     }
 
     fn parar(&self) {

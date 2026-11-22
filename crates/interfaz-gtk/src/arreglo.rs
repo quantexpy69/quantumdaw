@@ -170,6 +170,15 @@ impl Arreglo {
         let w = Rc::downgrade(a);
         derecho.connect_pressed(move |_, _, x, y| {
             let Some(a) = w.upgrade() else { return };
+            // Clic derecho en la regla o sobre el rango elegido: loop y rango.
+            let en_rango = a.rango.get().is_some_and(|(ta, tb, k0, k1)| {
+                let t = a.tiempo_en(x);
+                x > CABECERA && y > REGLA && t >= ta && t <= tb && a.pista_en(y).is_some_and(|(k, _, _)| k >= k0 && k <= k1)
+            });
+            if (x > CABECERA && y < ALTO_COMPASES) || en_rango {
+                a.menu_loop(x, y);
+                return;
+            }
             // Clic derecho sobre una carpeta: su menú.
             if let Some((c, _)) = a.carpeta_en(y) {
                 Self::menu_carpeta(&a, c, x, y);
@@ -1621,6 +1630,48 @@ impl Arreglo {
             },
         ];
         mostrar(&a.area, x, y, items);
+    }
+
+    /// Menú del loop y del rango (clic derecho en la regla o sobre el rango elegido).
+    fn menu_loop(&self, x: f64, y: f64) {
+        use crate::menu::{Item, mostrar, opcion};
+        let looping = self.e.motor.as_ref().is_some_and(|m| m.motor.looping.load(Relaxed));
+        let sr = self.sr();
+        let (la, lb) = self.e.motor.as_ref().map_or((0.0, 0.0), |m| (m.motor.loop_start.load(Relaxed) as f64 / sr, m.motor.loop_end.load(Relaxed) as f64 / sr));
+        let mut items = vec![Item::Titulo("LOOP Y RANGO".into())];
+        if let Some((ta, tb, _, _)) = self.rango.get() {
+            let (e, area) = (self.e.clone(), self.area.clone());
+            items.push(opcion("media-playlist-repeat-symbolic", "Hacer loop con este rango", "", move || {
+                if let Some(m) = &e.motor {
+                    m.motor.loop_start.store((ta * sr) as u64, Relaxed);
+                    m.motor.loop_end.store((tb * sr) as u64, Relaxed);
+                    m.motor.looping.store(true, Relaxed);
+                }
+                e.looping.set(true);
+                e.cambios.set(true);
+                area.queue_draw();
+            }));
+            let area = self.area.clone();
+            items.push(opcion("edit-delete-symbolic", "Borrar lo que hay en el rango", "Supr", move || {
+                let _ = area.activate_action("app.borrar", None);
+            }));
+        }
+        if lb > la {
+            let area = self.area.clone();
+            items.push(opcion("media-playlist-repeat-symbolic", if looping { "Apagar el loop" } else { "Encender el loop" }, "L", move || {
+                // La misma acción que el botón Loop (así quedan iguales).
+                let _ = area.activate_action("app.loop", None);
+                area.queue_draw();
+            }));
+            let area = self.area.clone();
+            items.push(opcion("edit-clear-symbolic", "Quitar el loop", "", move || {
+                let _ = area.activate_action("app.quitar-loop", None);
+            }));
+        }
+        if items.len() == 1 {
+            items.push(opcion("dialog-information-symbolic", "Arrastra en la regla para marcar un loop", "", || {}));
+        }
+        mostrar(&self.area, x, y, items);
     }
 
     /// Elegir la imagen de referencia de la pista (cuadrícula de imágenes dibujadas).
