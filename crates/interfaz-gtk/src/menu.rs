@@ -1,6 +1,7 @@
 //! Menú contextual de QUANTUM: letra más grande, un ícono por opción y el atajo a la derecha.
 use gtk::prelude::*;
-use gtk::{Align, Box as Caja, Label, Orientation, gdk};
+use gtk::{Align, Box as Caja, Label, Orientation, gdk, glib};
+use std::rc::Rc;
 
 pub enum Item {
     Titulo(String),
@@ -55,10 +56,14 @@ pub fn mostrar(sobre: &impl IsA<gtk::Widget>, x: f64, y: f64, items: Vec<Item>) 
                 b.set_child(Some(&fila));
                 b.add_css_class("menu-opcion");
                 let p = pop.clone();
+                let accion: Rc<dyn Fn()> = Rc::from(accion);
                 b.connect_clicked(move |_| {
-                    // Primero la acción (el menú sigue en la ventana), después se cierra.
-                    accion();
+                    // Primero se cierra el menú y la acción va cuando ya se cerró del todo: si la
+                    // acción abre otra ventanita (imagen de la pista, agregar pistas…) mientras
+                    // este menú sigue abierto, la ventana queda tomada y no responde.
                     p.popdown();
+                    let a = accion.clone();
+                    glib::idle_add_local_once(move || a());
                 });
                 caja.append(&b);
             }

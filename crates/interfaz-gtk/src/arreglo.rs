@@ -1987,9 +1987,13 @@ impl Arreglo {
                         }
                     }
                     1 => {
-                        if let Some(a) = w.upgrade() {
-                            a.renombrar_carpeta(c, x, y);
-                        }
+                        // Después de que el menú se cierre (si no, la ventana queda tomada).
+                        let w = w.clone();
+                        gtk::glib::idle_add_local_once(move || {
+                            if let Some(a) = w.upgrade() {
+                                a.renombrar_carpeta(c, x, y);
+                            }
+                        });
                         return;
                     }
                     _ => {
