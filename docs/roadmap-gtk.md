@@ -623,3 +623,13 @@ Fuente: vandeta-audio.com (home y manual, este último leído en parte). Referen
   - **Velocidad:** fila de abajo con las barras del carril elegido (arrastrar).
   - «Repetir en toda la región» copia el patrón hasta el final; «Limpiar» lo borra. Todo se deshace.
 - Captura: `capturas-gtk/37-patron.png` (`QUANTUM_PRUEBA_PATRON=1`, `QUANTUM_PANEL=patron`).
+
+### Avance: MIDI Learn (perillas y faders del teclado)
+- **Lógica en el núcleo** (`nucleo::controles`, con pruebas): asignaciones (CC, destino) para volumen y panorama de cualquier pista o del Master (`vol:i`, `pan:i`, `-1` = Master) y para cualquier parámetro de un efecto (`fx:i:f:k`). Se aprende con la próxima perilla que se mueva; una perilla nueva al mismo destino reemplaza a la anterior. Los controles asignados no llegan a los instrumentos (`engine::tomar_controles`). Al borrar una pista, sus asignaciones se quitan y las de las siguientes se corren.
+- **Dónde se asigna:**
+  - clic derecho en una perilla de la vista de efectos;
+  - clic derecho en el fader o el panorama del mixer (también el del Master);
+  - sección «Controles MIDI» del inspector, con «Aprender: Volumen · Panorama» y la lista de lo asignado con su botón para quitar.
+- **A la vista:** las perillas asignadas muestran «CC n»; la barra de estado guía el aprendizaje y confirma la asignación.
+- Se guarda con la canción (campo `controles_midi` del formato, que ya existía; `nucleo::cancion::guardar_controles`).
+- Captura: `capturas-gtk/38-midi-learn.png`.

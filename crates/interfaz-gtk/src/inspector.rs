@@ -97,6 +97,7 @@ pub fn llenar(e: &Rc<App>, k: Option<usize>, caja: &Caja) {
     });
     nombre_e.add_css_class("insp-nombre");
     nombre_e.set_hexpand(true);
+    nombre_e.set_width_chars(4);
     let tipo_l = Label::new(Some(&format!("{} · {}", k + 1, if es_bus { "Bus" } else { match tipo { TipoPista::Audio => "Audio", TipoPista::Instrumento => "Instrumento", TipoPista::Video => "Video" } })));
     tipo_l.add_css_class("insp-tipo");
     cabecera.append(&punto);
@@ -334,6 +335,42 @@ pub fn llenar(e: &Rc<App>, k: Option<usize>, caja: &Caja) {
         caja.append(&leyenda("INSTRUMENTO"));
         instrumento(e, k, caja);
     }
+    // Controles MIDI: las perillas del teclado asignadas a esta pista (volumen, panorama, efectos).
+    caja.append(&leyenda("CONTROLES MIDI"));
+    for (cc, d) in e.controles.borrow().de_pista(k as i32) {
+        let f = Caja::new(Orientation::Horizontal, 4);
+        let l = Label::new(Some(&format!("CC {cc} → {}", e.nombre_control(&d).split(" de «").next().unwrap_or(""))));
+        l.add_css_class("info");
+        l.set_xalign(0.0);
+        l.set_hexpand(true);
+        l.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        let quitar = Button::from_icon_name("window-close-symbolic");
+        quitar.add_css_class("insp-power");
+        quitar.set_tooltip_text(Some("Quitar este control"));
+        let (e2, cj) = (e.clone(), caja.clone());
+        quitar.connect_clicked(move |_| {
+            e2.controles.borrow_mut().olvidar(&d);
+            e2.cambios.set(true);
+            refrescar(&e2, k, &cj);
+        });
+        f.append(&l);
+        f.append(&quitar);
+        caja.append(&f);
+    }
+    let botones_cc = Caja::new(Orientation::Horizontal, 4);
+    let l_ap = Label::new(Some("Aprender"));
+    l_ap.add_css_class("info");
+    botones_cc.append(&l_ap);
+    for (texto, que) in [("Volumen", "vol"), ("Panorama", "pan")] {
+        let b = Button::with_label(texto);
+        b.add_css_class("chico");
+        b.set_hexpand(true);
+        b.set_tooltip_text(Some("Después mueve una perilla o fader del teclado MIDI"));
+        let e2 = e.clone();
+        b.connect_clicked(move |_| e2.aprender(format!("{que}:{k}")));
+        botones_cc.append(&b);
+    }
+    caja.append(&botones_cc);
     // Inserts: ocho lugares numerados; cada efecto con su encendido y su nombre (abre la vista de
     // efectos del panel de abajo); los libres también la abren para agregar.
     let _ = n_fx;

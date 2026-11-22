@@ -324,7 +324,12 @@ impl Rack {
                     Some(m) if m.conmutador || (max - min == 1.0 && m.entero && m.opciones.is_empty()) => interruptor(f, j, pn, e.clone()).upcast(),
                     Some(m) if !m.opciones.is_empty() => lista_opciones(f, j, pn, &m.opciones, e.clone()).upcast(),
                     _ => {
-                        let p = perilla(f, j, pn, min, max, defecto, meta.is_some_and(|m| m.entero), (r, g, b), e.clone());
+                        let pista = match c {
+                            Cadena::Pista(k) => k as i32,
+                            Cadena::Master => -1,
+                        };
+                        let destino = format!("fx:{pista}:{i}:{j}");
+                        let p = perilla(f, j, pn, min, max, defecto, meta.is_some_and(|m| m.entero), (r, g, b), e.clone(), destino);
                         self.perillas.borrow_mut().push(p.clone());
                         p.upcast()
                     }
@@ -431,8 +436,16 @@ fn texto(cr: &cairo::Context, x: f64, y: f64, t: &str, tam: f64, negrita: bool) 
 /// Perilla giratoria: arco de 270°, el valor en el color de la categoría, el nombre y el valor
 /// escrito. Arrastrar arriba/abajo (Mayús: fino), rueda, doble clic: valor por defecto.
 #[allow(clippy::too_many_arguments)]
-fn perilla(f: &Arc<engine::Fx>, j: usize, nombre: &'static str, min: f32, max: f32, defecto: f32, entero: bool, (r, g, b): (f64, f64, f64), e: Rc<App>) -> gtk::DrawingArea {
+fn perilla(f: &Arc<engine::Fx>, j: usize, nombre: &'static str, min: f32, max: f32, defecto: f32, entero: bool, (r, g, b): (f64, f64, f64), e: Rc<App>, destino: String) -> gtk::DrawingArea {
     let area = gtk::DrawingArea::new();
+    // Clic derecho: asignarle una perilla del teclado MIDI (o quitarla).
+    {
+        let derecho = gtk::GestureClick::new();
+        derecho.set_button(3);
+        let (e, a2, d) = (e.clone(), area.clone(), destino.clone());
+        derecho.connect_pressed(move |_, _, x, y| menu_control(&e, &a2, x, y, &d));
+        area.add_controller(derecho);
+    }
     area.set_content_width(66);
     area.set_content_height(82);
     area.set_tooltip_text(Some(nombre));
@@ -454,9 +467,14 @@ fn perilla(f: &Arc<engine::Fx>, j: usize, nombre: &'static str, min: f32, max: f
         move || f.params.get(j).map_or(0.0, |a| nucleo::efectos::a_perilla(a.get(), min, max))
     };
     {
-        let f = f.clone();
+        let (f, e, destino) = (f.clone(), e.clone(), destino.clone());
         area.set_draw_func(move |_, cr, w, h| {
             let (w, h) = (w as f64, h as f64);
+            // Asignada a una perilla del teclado: «CC n» arriba a la derecha.
+            if let Some(cc) = e.controles.borrow().de(&destino) {
+                cr.set_source_rgba(0.45, 0.68, 1.0, 0.95);
+                texto(cr, w - 13.0, 9.0, &format!("CC{cc}"), 7.5, true);
+            }
             let v = f.params.get(j).map_or(defecto, |a| a.get());
             let t = nucleo::efectos::a_perilla(v, min, max) as f64;
             let (cx, cy, rad) = (w / 2.0, 30.0, 22.0);
@@ -875,4 +893,43 @@ fn texto_izq(cr: &cairo::Context, x: f64, y: f64, t: &str) {
     cr.set_font_size(9.0);
     cr.move_to(x, y);
     let _ = cr.show_text(t);
+}
+
+/// Menú para asignar una perilla o fader del teclado MIDI a `destino` (o quitar la que tiene).
+pub fn menu_control(e: &Rc<App>, sobre: &impl IsA<gtk::Widget>, x: f64, y: f64, destino: &str) {
+    let pop = gtk::Popover::new();
+    pop.set_parent(sobre);
+    pop.set_pointing_to(Some(&gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
+    pop.set_has_arrow(false);
+    pop.add_css_class("panel-efectos");
+    let caja = Caja::new(Orientation::Vertical, 2);
+    let t = Label::new(Some(&e.nombre_control(destino)));
+    t.add_css_class("leyenda");
+    t.set_xalign(0.0);
+    caja.append(&t);
+    let aprender = gtk::Button::with_label("Aprender con una perilla MIDI");
+    aprender.add_css_class("fila-cancion");
+    {
+        let (e, d, pop) = (e.clone(), destino.to_string(), pop.clone());
+        aprender.connect_clicked(move |_| {
+            e.aprender(d.clone());
+            pop.popdown();
+        });
+    }
+    caja.append(&aprender);
+    if let Some(cc) = e.controles.borrow().de(destino) {
+        let quitar = gtk::Button::with_label(&format!("Quitar el control (CC {cc})"));
+        quitar.add_css_class("fila-cancion");
+        let (e, d, pop) = (e.clone(), destino.to_string(), pop.clone());
+        quitar.connect_clicked(move |_| {
+            e.controles.borrow_mut().olvidar(&d);
+            e.cambios.set(true);
+            *e.aviso.borrow_mut() = Some("Control MIDI quitado".into());
+            pop.popdown();
+        });
+        caja.append(&quitar);
+    }
+    pop.set_child(Some(&caja));
+    pop.connect_closed(|p| p.unparent());
+    pop.popup();
 }

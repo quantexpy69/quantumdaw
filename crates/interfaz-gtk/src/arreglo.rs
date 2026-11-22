@@ -1340,6 +1340,7 @@ impl Arreglo {
             }
             self.e.elegida.set(Some(0));
             self.e.reconstruir();
+            *self.e.controles.borrow_mut() = nucleo::controles::Controles::nuevo(vec![(7, "vol:0".into()), (10, "pan:0".into()), (74, "fx:0:1:0".into())]);
         }
         // Que suene, para ver los vúmetros.
         if let Some(m) = &self.e.motor {

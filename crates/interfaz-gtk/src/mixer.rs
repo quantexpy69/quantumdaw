@@ -183,6 +183,22 @@ impl Mixer {
             m.area.queue_draw();
         });
         m.area.add_controller(doble);
+        // Clic derecho en el fader o el panorama: asignarle una perilla del teclado MIDI.
+        let derecho = gtk::GestureClick::new();
+        derecho.set_button(3);
+        let w = Rc::downgrade(m);
+        derecho.connect_pressed(move |_, _, x, y| {
+            let Some(m) = w.upgrade() else { return };
+            let Some((tira, zona)) = m.tira_en(x, y) else { return };
+            let i = tira.map_or(-1, |k| k as i32);
+            let destino = match zona {
+                Zona::Fader => format!("vol:{i}"),
+                Zona::Pan => format!("pan:{i}"),
+                _ => return,
+            };
+            crate::rack::menu_control(&m.e, &m.area, x, y, &destino);
+        });
+        m.area.add_controller(derecho);
     }
 
     /// Los parámetros de una tira (`None` = master).

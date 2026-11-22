@@ -414,6 +414,8 @@ pub struct Abierta {
     pub carpetas: Vec<crate::pista::Carpeta>,
     /// Faders VCA.
     pub vcas: Vec<crate::pista::Vca>,
+    /// Controles MIDI asignados (MIDI Learn): (CC, destino).
+    pub controles: Vec<(u8, String)>,
 }
 
 /// Lee la canción de `dir` y arma sus pistas a la frecuencia `sr` (decodifica el audio: llamarla
@@ -436,7 +438,7 @@ pub fn abrir(dir: &Path, sr: u32) -> anyhow::Result<Abierta> {
     let master_fx = p.master_fx.iter().filter_map(|f| fx_de(f, sr)).collect();
     let titulo = if p.meta.title.trim().is_empty() { dir.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default() } else { p.meta.title.clone() };
     let (n, d) = p.signature;
-    Ok(Abierta { titulo, pistas, master_fx, bpm: if p.bpm > 0.0 { p.bpm } else { 120.0 }, metrica: if n > 0 && d > 0 { (n, d) } else { (4, 4) }, avisos, metronomo: p.metronome, looping: p.looping, loop_secs: p.loop_secs, acordes: p.chords.iter().map(|(a, b, n)| crate::acordes::Acorde { inicio: *a, fin: *b, nombre: n.clone() }).collect(), grupos: p.groups.iter().map(|g| crate::pista::Grupo { nombre: g.name.clone(), color: de_rgb(g.color), edicion: g.edit }).collect(), marcadores: p.markers.clone(), carpetas: p.carpetas.iter().map(|c| crate::pista::Carpeta { nombre: c.name.clone(), color: de_rgb(c.color), plegada: c.plegada }).collect(), vcas: p.vcas.iter().map(|v| crate::pista::Vca { nombre: v.name.clone(), color: de_rgb(v.color), ganancia: v.gain, mute: v.mute }).collect() })
+    Ok(Abierta { titulo, pistas, master_fx, bpm: if p.bpm > 0.0 { p.bpm } else { 120.0 }, metrica: if n > 0 && d > 0 { (n, d) } else { (4, 4) }, avisos, metronomo: p.metronome, looping: p.looping, loop_secs: p.loop_secs, acordes: p.chords.iter().map(|(a, b, n)| crate::acordes::Acorde { inicio: *a, fin: *b, nombre: n.clone() }).collect(), grupos: p.groups.iter().map(|g| crate::pista::Grupo { nombre: g.name.clone(), color: de_rgb(g.color), edicion: g.edit }).collect(), marcadores: p.markers.clone(), carpetas: p.carpetas.iter().map(|c| crate::pista::Carpeta { nombre: c.name.clone(), color: de_rgb(c.color), plegada: c.plegada }).collect(), vcas: p.vcas.iter().map(|v| crate::pista::Vca { nombre: v.name.clone(), color: de_rgb(v.color), ganancia: v.gain, mute: v.mute }).collect(), controles: p.controles_midi.clone() })
 }
 
 /// Lo que se guarda de una canción sin tocar sus pistas.
@@ -476,6 +478,13 @@ pub fn guardar_acordes(dir: &Path, acordes: &[crate::acordes::Acorde]) -> anyhow
 pub fn guardar_carpetas(dir: &Path, carpetas: &[crate::pista::Carpeta]) -> anyhow::Result<()> {
     let mut p = project::Project::load(dir)?;
     p.carpetas = carpetas.iter().map(|c| project::FolderState { name: c.nombre.clone(), color: a_rgb(c.color), plegada: c.plegada }).collect();
+    p.save(dir)
+}
+
+/// Guarda en `dir` los controles MIDI asignados (MIDI Learn).
+pub fn guardar_controles(dir: &Path, controles: &[(u8, String)]) -> anyhow::Result<()> {
+    let mut p = project::Project::load(dir)?;
+    p.controles_midi = controles.to_vec();
     p.save(dir)
 }
 
@@ -675,6 +684,8 @@ mod pruebas_guardar {
         let d = abrir(&dir, 48_000).unwrap();
         assert_eq!(d.vcas, vcas);
         assert_eq!((d.pistas[1].vca, d.pistas[0].fijada), (Some(0), true));
+        guardar_controles(&dir, &[(74, "vol:0".into())]).unwrap();
+        assert_eq!(abrir(&dir, 48_000).unwrap().controles, vec![(74, "vol:0".to_string())]);
         assert_eq!((b.pistas[0].grupo, b.pistas[1].grupo), (Some(0), Some(0)));
         let _ = std::fs::remove_dir_all(&dir);
     }

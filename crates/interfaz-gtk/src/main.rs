@@ -360,6 +360,8 @@ struct App {
     carpetas: RefCell<Vec<nucleo::pista::Carpeta>>,
     /// Faders VCA (cada pista dice cuál la controla).
     vcas: RefCell<Vec<nucleo::pista::Vca>>,
+    /// Perillas del teclado MIDI asignadas (MIDI Learn).
+    controles: RefCell<nucleo::controles::Controles>,
 }
 
 impl App {
@@ -439,6 +441,7 @@ impl App {
         *self.marcadores.borrow_mut() = c.marcadores.clone();
         *self.carpetas.borrow_mut() = c.carpetas.clone();
         *self.vcas.borrow_mut() = c.vcas.clone();
+        *self.controles.borrow_mut() = nucleo::controles::Controles::nuevo(c.controles.clone());
         self.aplicar_vcas_de(&c.pistas);
         let (a, b) = c.loop_secs;
         let sr = m.motor.sample_rate as f64;
@@ -561,6 +564,7 @@ impl App {
         nucleo::cancion::guardar_marcadores(&dir, &self.marcadores.borrow()).map_err(|e| format!("No se pudieron guardar los marcadores: {e:#}"))?;
         nucleo::cancion::guardar_carpetas(&dir, &self.carpetas.borrow()).map_err(|e| format!("No se pudieron guardar las carpetas: {e:#}"))?;
         nucleo::cancion::guardar_vcas(&dir, &self.vcas.borrow()).map_err(|e| format!("No se pudieron guardar los VCA: {e:#}"))?;
+        nucleo::cancion::guardar_controles(&dir, &self.controles.borrow().lista).map_err(|e| format!("No se pudieron guardar los controles MIDI: {e:#}"))?;
         self.cambios.set(false);
         Ok(format!("Guardada en {}", dir.display()))
     }
@@ -607,6 +611,36 @@ impl App {
             f();
         }
         if n == 1 { format!("Pista «{base}» agregada") } else { format!("{n} pistas de {} agregadas", base.to_lowercase()) }
+    }
+    /// MIDI Learn: la próxima perilla del teclado que se mueva controla `destino`.
+    fn aprender(&self, destino: String) {
+        let que = self.nombre_control(&destino);
+        self.controles.borrow_mut().aprender(destino);
+        *self.aviso.borrow_mut() = Some(format!("Mueve una perilla o fader del teclado MIDI para controlar el {que}…"));
+    }
+    fn nombre_control(&self, destino: &str) -> String {
+        let mfx = self.motor.as_ref().map(|m| (**m.motor.master_fx.load()).clone()).unwrap_or_default();
+        nucleo::controles::nombre(destino, &self.pistas.borrow(), &mfx)
+    }
+    /// Lo que llegó de las perillas: aprende o mueve lo asignado. Dice si algo cambió.
+    fn atender_controles(&self) -> bool {
+        let eventos = engine::controles();
+        if eventos.is_empty() {
+            return false;
+        }
+        let (aprendido, mover) = self.controles.borrow_mut().llegados(&eventos);
+        if let Some((cc, d)) = aprendido {
+            *self.aviso.borrow_mut() = Some(format!("Perilla CC {cc} → {} (gírala para probar)", self.nombre_control(&d)));
+            self.cambios.set(true);
+        }
+        if let Some(m) = &self.motor {
+            let mfx = m.motor.master_fx.load();
+            let pistas = self.pistas.borrow();
+            for (d, v) in &mover {
+                nucleo::controles::aplicar(d, *v, &pistas, &m.motor.master, &mfx);
+            }
+        }
+        !mover.is_empty()
     }
     /// El volumen de cada VCA a sus pistas (el motor lo multiplica por el de la pista).
     fn aplicar_vcas_de(&self, pistas: &[nucleo::pista::Pista]) {
@@ -950,7 +984,7 @@ fn construir(app: &Application) {
         Ok((motor, flujos)) => (Some(Motor { motor, _flujos: Box::new(flujos) }), String::new()),
         Err(e) => (None, format!(" · sin audio: {e:#}")),
     };
-    let estado = Rc::new(App { motor, bpm: Cell::new(120.0), metrica: Cell::new((4, 4)), cargando: RefCell::new(None), dir: RefCell::new(None), cambios: Cell::new(false), metronomo: Cell::new(false), looping: Cell::new(false), atras: RefCell::new(vec![]), adelante: RefCell::new(vec![]), ultimo_paso: Cell::new(None), pistas: RefCell::new(vec![]), elegida: Cell::new(None), importando: RefCell::new(None), seguir: Cell::new(true), herramienta: Cell::new(0), iman: Cell::new(true), rejilla: Cell::new(4), region: Cell::new(None), portapapeles: RefCell::new(None), midi: RefCell::new(None), midi_nombres: RefCell::new(vec![]), cuenta: Cell::new(false), cuenta_compases: Cell::new(1), al_cambiar: RefCell::new(None), niveles: RefCell::new(vec![]), nivel_master: Cell::new(0.0), grabacion: RefCell::new(Default::default()), ventanas: RefCell::new(Default::default()), cadena_copiada: RefCell::new(vec![]), autoguardado: Cell::new(std::time::Instant::now()), aviso: RefCell::new(None), acordes: RefCell::new(vec![]), grupos: RefCell::new(vec![]), marcadores: RefCell::new(vec![]), carpetas: RefCell::new(vec![]), vcas: RefCell::new(vec![]) });
+    let estado = Rc::new(App { motor, bpm: Cell::new(120.0), metrica: Cell::new((4, 4)), cargando: RefCell::new(None), dir: RefCell::new(None), cambios: Cell::new(false), metronomo: Cell::new(false), looping: Cell::new(false), atras: RefCell::new(vec![]), adelante: RefCell::new(vec![]), ultimo_paso: Cell::new(None), pistas: RefCell::new(vec![]), elegida: Cell::new(None), importando: RefCell::new(None), seguir: Cell::new(true), herramienta: Cell::new(0), iman: Cell::new(true), rejilla: Cell::new(4), region: Cell::new(None), portapapeles: RefCell::new(None), midi: RefCell::new(None), midi_nombres: RefCell::new(vec![]), cuenta: Cell::new(false), cuenta_compases: Cell::new(1), al_cambiar: RefCell::new(None), niveles: RefCell::new(vec![]), nivel_master: Cell::new(0.0), grabacion: RefCell::new(Default::default()), ventanas: RefCell::new(Default::default()), cadena_copiada: RefCell::new(vec![]), autoguardado: Cell::new(std::time::Instant::now()), aviso: RefCell::new(None), acordes: RefCell::new(vec![]), grupos: RefCell::new(vec![]), marcadores: RefCell::new(vec![]), carpetas: RefCell::new(vec![]), vcas: RefCell::new(vec![]), controles: RefCell::new(Default::default()) });
     // Plugins VST3, VST2 y LV2: se buscan en otro hilo; el catálogo de efectos los suma al terminar.
     nucleo::plugins::buscar(nucleo::plugins::carpetas(&nucleo::proyecto::Ajustes::cargar()));
     vigilar_plugins();
@@ -1796,6 +1830,7 @@ fn construir(app: &Application) {
             e.paso(false);
             let p = e.pistas.borrow_mut().remove(k);
             nucleo::cancion::quitar_referencias(&mut e.pistas.borrow_mut(), k);
+            e.controles.borrow_mut().remapear(|i| if i == k { None } else if i > k { Some(i - 1) } else { Some(i) });
             nucleo::pista::limpiar_grupos(&mut e.pistas.borrow_mut(), &mut e.grupos.borrow_mut());
             nucleo::pista::limpiar_carpetas(&mut e.pistas.borrow_mut(), &mut e.carpetas.borrow_mut());
             nucleo::pista::limpiar_vcas(&mut e.pistas.borrow_mut(), &mut e.vcas.borrow_mut());
@@ -2351,6 +2386,13 @@ fn construir(app: &Application) {
                     let en_uso: Vec<Arc<engine::Fx>> = pistas.iter().flat_map(|p| p.fx.iter().cloned().chain(p.plugin.clone())).collect();
                     drop(pistas);
                     e.ventanas.borrow_mut().atender(en_uso.iter());
+                }
+                // Perillas del teclado MIDI asignadas: mueven lo suyo (y se redibuja).
+                if e.atender_controles() {
+                    let f = e.al_cambiar.borrow().clone();
+                    if let Some(f) = f {
+                        f();
+                    }
                 }
                 let (cambio_pistas, cambio_master) = e.medir();
                 medidores.set((cambio_pistas, cambio_master));
