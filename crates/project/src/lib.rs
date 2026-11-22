@@ -212,6 +212,12 @@ pub struct TrackState {
     /// Fijada arriba del arreglo (no se desplaza).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub fijada: bool,
+    /// Imagen de referencia de la pista («bateria», «guitarra», «voz»…).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub icono: String,
+    /// Desactivada: no suena y se ve apagada.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub desactivada: bool,
     pub gain: f32,
     pub pan: f32,
     pub mute: bool,

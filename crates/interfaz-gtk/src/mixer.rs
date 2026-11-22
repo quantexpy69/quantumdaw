@@ -590,20 +590,27 @@ impl Mixer {
         let _ = cr.fill();
         let pos = engine::fader_pos(p.gain.get()) as f64;
         tapa_fader(cr, fx + 2.0, pos_y(pos));
-        // Medidor: segmentos verde, ámbar desde −12 dB, rojo desde −3 dB.
+        // Medidor: riel oscuro y el nivel en degradé continuo (verde, amarillo, rojo), con la
+        // marca de 0 dB.
         let mx = fx + 22.0;
-        let n = 40;
-        let seg = (f1 - f0) / n as f64;
         let nivel_pos = engine::fader_pos(nivel) as f64;
-        for i in 0..n {
-            let f = (i as f64 + 0.5) / n as f64;
-            let ganancia = engine::fader_gain(f as f32);
-            let db = 20.0 * ganancia.max(1e-6).log10();
-            let (cr_, cg, cb) = if db >= -3.0 { (0.85, 0.28, 0.24) } else if db >= -12.0 { (0.85, 0.64, 0.23) } else { (0.30, 0.76, 0.54) };
-            cr.set_source_rgba(cr_, cg, cb, if f <= nivel_pos { 1.0 } else { 0.10 });
-            cr.rectangle(mx, f1 - (i as f64 + 1.0) * seg + 0.5, 6.0, seg - 1.0);
+        redondeado(cr, mx, f0, 6.0, f1 - f0, 3.0);
+        cr.set_source_rgba(0.0, 0.0, 0.0, 0.5);
+        let _ = cr.fill();
+        if nivel_pos > 0.0 {
+            let g = cairo::LinearGradient::new(0.0, f1, 0.0, f0);
+            g.add_color_stop_rgb(0.0, 0.2, 0.75, 0.55);
+            g.add_color_stop_rgb(0.7, 0.35, 0.85, 0.45);
+            g.add_color_stop_rgb(0.85, 0.98, 0.8, 0.3);
+            g.add_color_stop_rgb(1.0, 0.98, 0.3, 0.27);
+            let alto_n = (f1 - f0) * nivel_pos;
+            redondeado(cr, mx, f1 - alto_n, 6.0, alto_n, 3.0);
+            let _ = cr.set_source(&g);
             let _ = cr.fill();
         }
+        cr.set_source_rgba(1.0, 1.0, 1.0, 0.3);
+        cr.rectangle(mx - 2.0, pos_y(engine::fader_pos(1.0) as f64), 10.0, 1.0);
+        let _ = cr.fill();
         cr.set_source_rgb(0.9, 0.92, 0.95);
         texto(cr, x0 + w / 2.0, h - 14.0, &format!("{} dB", db_txt(p.gain.get())), 10.0, true, true);
     }

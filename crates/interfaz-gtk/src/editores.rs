@@ -3,7 +3,7 @@
 //!   mueve frecuencia y ganancia; doble clic en un lugar vacío agrega una banda; clic derecho la
 //!   borra; rueda sobre el nodo cambia el Q (o la pendiente en los cortes).
 //! - **Compresor y QUANTUM Opto:** curva de transferencia con el punto de la señal, aguja de
-//!   reducción con inercia e historial de entrada, salida y reducción.
+//!   barra de reducción con inercia e historial de entrada, salida y reducción.
 use engine::eq_pro::{self, BANDAS_EQ, POR_BANDA, Tipo};
 use engine::{Fx, FxKind, PUNTOS};
 use gtk::prelude::*;
@@ -346,67 +346,75 @@ fn dinamica(area: &gtk::DrawingArea, f: Arc<Fx>) {
         texto(cr, x0 + 3.0, y0 + 11.0, "SALIDA", 7.5, false);
         texto(cr, x0 + lado - 34.0, y0 + lado - 4.0, "ENTRADA", 7.5, false);
 
-        // ── Aguja de reducción (0..20 dB), como un medidor de bobina.
+        // ── Barra de reducción (0..20 dB, desde arriba) con inercia y su valor.
         let red = nucleo::efectos::reduccion(&f).min(20.0) as f64;
         let actual = aguja.get() + (red - aguja.get()) * 0.25;
         aguja.set(if actual < 0.01 { 0.0 } else { actual });
-        let ancho_vu: f64 = 190.0;
-        let cx = x0 + lado + 16.0 + 95.0;
-        let cy = y0 + lado - 6.0;
-        let radio = (ancho_vu / 2.0 - 8.0).min(lado - 20.0);
-        let ang = |db: f64| PI * 1.25 + (db / 20.0) * PI * 0.5;
-        cr.set_source_rgba(0.95, 0.93, 0.86, 0.06);
-        cr.arc(cx, cy, radio + 8.0, PI * 1.15, PI * 1.85);
-        cr.line_to(cx, cy);
-        cr.close_path();
+        let bx = x0 + lado + 12.0;
+        let bw = 14.0;
+        cr.set_source_rgba(0.0, 0.0, 0.0, 0.35);
+        cr.rectangle(bx, y0, bw, lado);
         let _ = cr.fill();
-        for db in [0.0, 1.0, 2.0, 3.0, 5.0, 7.0, 10.0, 15.0, 20.0] {
-            let a = ang(db);
-            let (c, s) = (a.cos(), a.sin());
-            cr.set_source_rgba(0.85, 0.87, 0.9, if db >= 10.0 { 0.9 } else { 0.6 });
-            cr.move_to(cx + c * (radio - 6.0), cy + s * (radio - 6.0));
-            cr.line_to(cx + c * radio, cy + s * radio);
-            cr.set_line_width(1.2);
-            let _ = cr.stroke();
-            texto(cr, cx + c * (radio + 6.0), cy + s * (radio + 6.0) + 3.0, &format!("{db:.0}"), 7.5, true);
+        let largo = aguja.get() / 20.0 * lado;
+        let g = cairo::LinearGradient::new(0.0, y0, 0.0, y0 + lado);
+        g.add_color_stop_rgb(0.0, 0.98, 0.55, 0.3);
+        g.add_color_stop_rgb(1.0, 0.92, 0.25, 0.25);
+        cr.rectangle(bx, y0, bw, largo);
+        let _ = cr.set_source(&g);
+        let _ = cr.fill();
+        cr.set_source_rgba(1.0, 1.0, 1.0, 0.35);
+        for db in [3.0, 6.0, 10.0, 15.0] {
+            cr.rectangle(bx - 3.0, y0 + db / 20.0 * lado, 3.0, 1.0);
         }
-        let a = ang(aguja.get());
-        cr.set_source_rgb(0.92, 0.36, 0.28);
-        cr.set_line_width(2.0);
-        cr.move_to(cx, cy);
-        cr.line_to(cx + a.cos() * (radio - 2.0), cy + a.sin() * (radio - 2.0));
-        let _ = cr.stroke();
-        cr.arc(cx, cy, 4.0, 0.0, 2.0 * PI);
-        cr.set_source_rgb(0.8, 0.82, 0.86);
         let _ = cr.fill();
-        cr.set_source_rgba(0.92, 0.94, 0.97, 0.95);
-        texto(cr, cx, cy + 4.0 + 10.0, &format!("−{:.1} dB", red), 10.0, true);
+        cr.set_source_rgba(0.95, 0.96, 0.98, 0.95);
+        texto(cr, bx + bw / 2.0, y0 + lado + 7.0, &format!("-{:.1}", aguja.get()), 8.5, true);
 
-        // ── Historial: entrada (gris), salida (blanca) y reducción (roja, desde arriba).
-        let hx = cx + ancho_vu / 2.0 + 10.0;
+        // ── Historial (lo que queda del ancho): entrada (área gris), salida (línea) y reducción
+        // (área roja desde arriba).
+        let hx = bx + bw + 12.0;
         let hw = (w - hx - 8.0).max(0.0);
         if hw > 40.0 {
             cr.set_source_rgba(0.0, 0.0, 0.0, 0.25);
             cr.rectangle(hx, y0, hw, lado);
             let _ = cr.fill();
-            let pos = f.vivo.pos.load(Relaxed);
-            let a_y = |v: f32| y0 + lado - ((20.0 * (v.max(1e-6) as f64).log10() + 60.0) / 60.0).clamp(0.0, 1.0) * lado;
-            for (serie, color) in [(&f.vivo.entrada, (0.6, 0.63, 0.7, 0.6)), (&f.vivo.salida, (0.95, 0.96, 0.98, 0.9))] {
-                cr.set_source_rgba(color.0, color.1, color.2, color.3);
-                cr.set_line_width(1.2);
-                for i in 0..PUNTOS {
-                    let v = serie[(pos + i) % PUNTOS].get();
-                    let (x, y) = (hx + i as f64 / (PUNTOS - 1) as f64 * hw, a_y(v));
-                    if i == 0 { cr.move_to(x, y) } else { cr.line_to(x, y) }
-                }
-                let _ = cr.stroke();
-            }
-            cr.set_source_rgba(0.92, 0.36, 0.28, 0.55);
-            for i in 0..PUNTOS {
-                let r = (f.vivo.reduccion[(pos + i) % PUNTOS].get().abs().min(20.0) / 20.0) as f64 * lado;
-                cr.rectangle(hx + i as f64 / PUNTOS as f64 * hw, y0, hw / PUNTOS as f64 + 0.5, r);
+            cr.set_source_rgba(1.0, 1.0, 1.0, 0.05);
+            for k in 1..4 {
+                cr.rectangle(hx, y0 + lado * k as f64 / 4.0, hw, 1.0);
             }
             let _ = cr.fill();
+            let pos = f.vivo.pos.load(Relaxed);
+            let a_y = |v: f32| y0 + lado - ((20.0 * (v.max(1e-6) as f64).log10() + 60.0) / 60.0).clamp(0.0, 1.0) * lado;
+            let x_de = |i: usize| hx + i as f64 / (PUNTOS - 1) as f64 * hw;
+            // Entrada: área.
+            cr.move_to(hx, y0 + lado);
+            for i in 0..PUNTOS {
+                cr.line_to(x_de(i), a_y(f.vivo.entrada[(pos + i) % PUNTOS].get()));
+            }
+            cr.line_to(hx + hw, y0 + lado);
+            cr.close_path();
+            cr.set_source_rgba(0.62, 0.66, 0.74, 0.22);
+            let _ = cr.fill();
+            // Reducción: área roja desde arriba.
+            cr.move_to(hx, y0);
+            for i in 0..PUNTOS {
+                let r = (f.vivo.reduccion[(pos + i) % PUNTOS].get().abs().min(20.0) / 20.0) as f64 * lado;
+                cr.line_to(x_de(i), y0 + r);
+            }
+            cr.line_to(hx + hw, y0);
+            cr.close_path();
+            cr.set_source_rgba(0.92, 0.3, 0.26, 0.35);
+            let _ = cr.fill();
+            // Salida: línea.
+            cr.set_source_rgb(0.95, 0.72, 0.3);
+            cr.set_line_width(1.6);
+            for i in 0..PUNTOS {
+                let (x, y) = (x_de(i), a_y(f.vivo.salida[(pos + i) % PUNTOS].get()));
+                if i == 0 { cr.move_to(x, y) } else { cr.line_to(x, y) }
+            }
+            let _ = cr.stroke();
+            cr.set_source_rgba(0.6, 0.64, 0.7, 0.9);
+            texto(cr, hx + 6.0, y0 + 11.0, "ENTRADA · SALIDA · REDUCCIÓN", 7.5, false);
         }
     });
 }

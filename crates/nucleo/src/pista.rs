@@ -117,6 +117,10 @@ pub struct Pista {
     pub vca: Option<usize>,
     /// Fijada arriba del arreglo: queda a la vista aunque se desplacen las demás.
     pub fijada: bool,
+    /// Imagen de referencia («bateria», «guitarra», «voz»…; vacío: ninguna).
+    pub icono: String,
+    /// Desactivada: no suena (queda en mute) y se ve apagada.
+    pub desactivada: bool,
 }
 
 /// Fader VCA: multiplica el volumen de sus pistas (sus faders no se mueven).
@@ -412,6 +416,8 @@ impl Pista {
             carpeta: None,
             vca: None,
             fijada: false,
+            icono: String::new(),
+            desactivada: false,
         }
     }
 }

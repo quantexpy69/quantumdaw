@@ -633,3 +633,26 @@ Fuente: vandeta-audio.com (home y manual, este último leído en parte). Referen
 - **A la vista:** las perillas asignadas muestran «CC n»; la barra de estado guía el aprendizaje y confirma la asignación.
 - Se guarda con la canción (campo `controles_midi` del formato, que ya existía; `nucleo::cancion::guardar_controles`).
 - Captura: `capturas-gtk/38-midi-learn.png`.
+
+### Avance: menú de pista, volumen en las cabeceras, vúmetros, cierre seguro y pulido
+- **Cierre seguro:** una sola pregunta, «¿Deseas cerrar esta sesión?», con Guardar / Cerrar sin guardar / Cancelar.
+  - Vale al cerrar la ventana, al salir (Ctrl+Q y el menú, que antes cerraban sin preguntar y perdían los cambios), al abrir otra canción y al crear una nueva.
+  - Si guardar falla, lo avisa y no cierra.
+  - El autoguardado sigue cada N minutos (Preferencias).
+- **Menú de la pista** (clic derecho en la cabecera; `menu.rs`, letra de 12.5 px, ícono por opción y atajo), para la pista o las elegidas:
+  - Imagen de la pista (10 imágenes dibujadas: batería, percusión, bajo, guitarra, teclado, sintetizador, voz, cuerdas, vientos, efectos), cambiar nombre, duplicar, desactivar o activar, eliminar.
+  - Automatizar volumen o panorama.
+  - Fijar arriba, agrupar o desagrupar, mover a una carpeta nueva (también con grupo), crear VCA.
+  - Enviar a un efecto nuevo (bus con reverb y envío), enviar a un grupo nuevo (bus con la salida de las pistas).
+  - Controlar el volumen con una perilla MIDI.
+  - El menú de un lugar vacío también tiene el estilo nuevo.
+- **Formato:** `TrackState::icono` y `::desactivada` (opcionales). Desactivada: en mute y apagada en el arreglo.
+- **Desagrupar** ahora deshace el grupo entero de la pista elegida (antes fallaba si las pistas marcadas no eran del grupo).
+- **Volumen en cada cabecera:** fader horizontal con el vúmetro integrado (degradé continuo, pico que cae, marca de 0 dB), la tapa y los dB. Arrastrar (en grupo, todas) y doble clic: 0 dB.
+- **Vúmetros modernos** en las cabeceras, el mixer y la barra de transporte (degradé continuo en un riel oscuro).
+- **Compresor y Opto:** curva, barra de reducción en degradé y el historial más ancho (sin la aguja que se encimaba).
+- **Estilos parejos:** todos los botones, desplegables, campos y números con 26 px de alto. Los menús y listas desplegables tienen un solo estilo, sin el resaltado raro al pasar el mouse.
+- **Carriles** de marcadores, acordes y tempo más altos (22 px).
+- **Panel de abajo:** sube sin tope (la página de inicio ya no le impone su alto mínimo al arreglo).
+- **Pendiente de lo pedido:** automatizar la ganancia de entrada (pre-gain) y marcar la pista de referencia necesitan cambios en el motor.
+- Capturas: `capturas-gtk/39-faders-vu.png` y `40-pistas-imagen.png`.

@@ -1,0 +1,70 @@
+//! Menú contextual de QUANTUM: letra más grande, un ícono por opción y el atajo a la derecha.
+use gtk::prelude::*;
+use gtk::{Align, Box as Caja, Label, Orientation, gdk};
+
+pub enum Item {
+    Titulo(String),
+    Opcion { icono: &'static str, texto: String, atajo: &'static str, accion: Box<dyn Fn()> },
+    Separador,
+}
+
+/// Atajo para armar una opción.
+pub fn opcion(icono: &'static str, texto: impl Into<String>, atajo: &'static str, accion: impl Fn() + 'static) -> Item {
+    Item::Opcion { icono, texto: texto.into(), atajo, accion: Box::new(accion) }
+}
+
+/// Muestra el menú sobre `sobre`, en (x, y).
+pub fn mostrar(sobre: &impl IsA<gtk::Widget>, x: f64, y: f64, items: Vec<Item>) {
+    let pop = gtk::Popover::new();
+    pop.set_parent(sobre);
+    pop.set_pointing_to(Some(&gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
+    pop.set_has_arrow(false);
+    pop.set_position(gtk::PositionType::Bottom);
+    pop.add_css_class("menu-quantum");
+    let caja = Caja::new(Orientation::Vertical, 1);
+    for item in items {
+        match item {
+            Item::Titulo(t) => {
+                let l = Label::new(Some(&t));
+                l.add_css_class("menu-titulo");
+                l.set_xalign(0.0);
+                caja.append(&l);
+            }
+            Item::Separador => {
+                let s = gtk::Separator::new(Orientation::Horizontal);
+                s.add_css_class("menu-separador");
+                caja.append(&s);
+            }
+            Item::Opcion { icono, texto, atajo, accion } => {
+                let fila = Caja::new(Orientation::Horizontal, 10);
+                let img = gtk::Image::from_icon_name(icono);
+                img.set_pixel_size(16);
+                img.add_css_class("menu-icono");
+                let l = Label::new(Some(&texto));
+                l.set_xalign(0.0);
+                l.set_hexpand(true);
+                fila.append(&img);
+                fila.append(&l);
+                if !atajo.is_empty() {
+                    let a = Label::new(Some(atajo));
+                    a.add_css_class("menu-atajo");
+                    a.set_halign(Align::End);
+                    fila.append(&a);
+                }
+                let b = gtk::Button::new();
+                b.set_child(Some(&fila));
+                b.add_css_class("menu-opcion");
+                let p = pop.clone();
+                b.connect_clicked(move |_| {
+                    // Primero la acción (el menú sigue en la ventana), después se cierra.
+                    accion();
+                    p.popdown();
+                });
+                caja.append(&b);
+            }
+        }
+    }
+    pop.set_child(Some(&caja));
+    pop.connect_closed(|p| p.unparent());
+    pop.popup();
+}

@@ -312,6 +312,11 @@ pub fn pista_de(i: usize, ts: &TrackState, dir: &Path, sr: u32, cargados: &mut H
         pista.carpeta = ts.carpeta;
         pista.vca = ts.vca;
         pista.fijada = ts.fijada;
+        pista.icono = ts.icono.clone();
+        pista.desactivada = ts.desactivada;
+        if ts.desactivada {
+            pista.params.mute.store(true, Relaxed);
+        }
         pista.params.gain.set(ts.gain);
         pista.params.pan.set(ts.pan);
         pista.params.mute.store(ts.mute, Relaxed);
@@ -570,6 +575,8 @@ pub fn guardar(dir: &Path, a: &Ajustes, pistas: &[Pista], sr: u32) -> anyhow::Re
             ts.carpeta = t.carpeta;
             ts.vca = t.vca;
             ts.fijada = t.fijada;
+            ts.icono = t.icono.clone();
+            ts.desactivada = t.desactivada;
             ts.gain = t.params.gain.get();
             ts.pan = t.params.pan.get();
             ts.mute = t.params.mute.load(Relaxed);

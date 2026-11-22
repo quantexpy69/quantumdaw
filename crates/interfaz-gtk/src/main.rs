@@ -8,6 +8,8 @@ mod arreglo;
 mod biblioteca;
 mod en_linea;
 mod inicio;
+mod menu;
+mod iconos_pista;
 mod mixer;
 mod efectos_ui;
 mod inspector;
@@ -42,6 +44,22 @@ window.quantum {
     font-family: "Noto Sans", sans-serif;
     font-size: 11px;
 }
+/* Base pareja para todos los controles: misma altura, mismo radio, misma letra. */
+button { min-height: 26px; border-radius: 7px; font-size: 11px; padding: 0 10px; }
+button.chico { min-height: 24px; padding: 0 8px; font-size: 10.5px; }
+dropdown > button { min-height: 26px; padding: 0 8px; }
+spinbutton { min-height: 26px; }
+spinbutton > button { min-height: 24px; min-width: 22px; padding: 0; }
+entry { min-height: 26px; }
+/* Menús y listas desplegables: un solo estilo, resaltado suave al pasar el mouse. */
+popover > contents { background: #2a2e36; border: 1px solid rgba(255,255,255,0.10); border-radius: 10px; box-shadow: 0 8px 28px rgba(0,0,0,0.5); padding: 4px; }
+popover listview, popover list, popover scrolledwindow, popover viewport { background: transparent; }
+popover listview > row, popover list > row { padding: 5px 10px; border-radius: 6px; min-height: 22px; color: #dfe3ea; outline: none; box-shadow: none; }
+popover listview > row:hover, popover list > row:hover { background: rgba(255,255,255,0.07); }
+popover listview > row:selected, popover list > row:selected { background: rgba(59,111,224,0.55); color: white; }
+popover listview > row:focus, popover list > row:focus { outline: none; }
+popover modelbutton { padding: 6px 10px; border-radius: 6px; min-height: 24px; }
+popover modelbutton:hover { background: rgba(255,255,255,0.07); }
 popovermenubar { background: transparent; padding: 0 6px; border-bottom: 1px solid rgba(255,255,255,0.05); }
 popovermenubar > item { padding: 4px 10px; border-radius: 6px; color: #c9ced8; }
 popovermenubar > item:selected { background: rgba(255,255,255,0.08); color: white; }
@@ -166,6 +184,15 @@ button.insp-fx { min-height: 20px; padding: 0 6px; background: transparent; bord
 button.insp-fx:hover { background: rgba(59,111,224,0.15); }
 button.insp-vacio { color: #5f6673; font-style: italic; font-weight: 400; }
 .panel dropdown > button, .panel spinbutton, .panel entry { min-height: 24px; }
+popover.menu-quantum > contents { padding: 6px; min-width: 250px; }
+.menu-titulo { font-size: 10px; font-weight: 800; letter-spacing: 1px; color: #8b93a3; padding: 4px 10px 6px; }
+button.menu-opcion { min-height: 30px; padding: 0 10px; border-radius: 7px; background: transparent; border: none; box-shadow: none; font-size: 12.5px; color: #e3e7ee; }
+button.menu-opcion:hover { background: rgba(59,111,224,0.28); color: white; }
+.menu-icono { color: #9cc0ff; }
+.menu-atajo { font-size: 10.5px; color: #7a8291; }
+separator.menu-separador { margin: 4px 6px; background: rgba(255,255,255,0.08); min-height: 1px; }
+button.imagen-pista { padding: 6px; border-radius: 8px; background: transparent; border: 1px solid transparent; box-shadow: none; min-width: 64px; }
+button.imagen-pista:hover { background: rgba(255,255,255,0.06); border-color: rgba(90,140,255,0.6); }
 .biblio-accesos button { min-width: 20px; min-height: 20px; padding: 2px 3px; }
 .biblioteca-lista { background: transparent; font-size: 11px; }
 .biblioteca-lista > row { min-height: 0; padding: 1px 0; border-radius: 5px; margin: 0 4px; color: #d7dbe3; }
@@ -362,6 +389,8 @@ struct App {
     vcas: RefCell<Vec<nucleo::pista::Vca>>,
     /// Perillas del teclado MIDI asignadas (MIDI Learn).
     controles: RefCell<nucleo::controles::Controles>,
+    /// La ventana (para preguntar antes de cerrar o cambiar de canción).
+    ventana: RefCell<Option<gtk::Window>>,
 }
 
 impl App {
@@ -412,8 +441,46 @@ impl App {
 }
 
 impl App {
+    /// Abre otra canción; si hay cambios sin guardar, antes pregunta.
+    fn abrir(self: &Rc<Self>, dir: PathBuf) {
+        let e = self.clone();
+        self.preguntar_guardar("¿Deseas cerrar esta sesión y abrir otra canción?", move || e.abrir_ya(dir));
+    }
+    /// Si hay cambios sin guardar: «Guardar», «Cerrar sin guardar» o «Cancelar»; con las dos
+    /// primeras sigue con `despues`. Sin cambios, sigue directamente.
+    fn preguntar_guardar(self: &Rc<Self>, mensaje: &str, despues: impl FnOnce() + 'static) {
+        if !self.cambios.get() || self.dir.borrow().is_none() {
+            despues();
+            return;
+        }
+        let titulo = self.dir.borrow().as_ref().and_then(|d| d.file_name()).map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        let d = gtk::AlertDialog::builder()
+            .modal(true)
+            .message(mensaje)
+            .detail(format!("«{titulo}» tiene cambios sin guardar. Si cierras sin guardar, se pierden los cambios desde la última vez que guardaste."))
+            .buttons(["Cancelar", "Cerrar sin guardar", "Guardar"])
+            .cancel_button(0)
+            .default_button(2)
+            .build();
+        let e = self.clone();
+        let v = self.ventana.borrow().clone();
+        d.choose(v.as_ref(), gio::Cancellable::NONE, move |r| match r {
+            Ok(1) => {
+                e.cambios.set(false);
+                despues();
+            }
+            Ok(2) => match e.guardar() {
+                Ok(_) => despues(),
+                Err(t) => {
+                    let v = e.ventana.borrow().clone();
+                    gtk::AlertDialog::builder().modal(true).message("No se pudo guardar").detail(t).build().show(v.as_ref());
+                }
+            },
+            _ => {}
+        });
+    }
     /// Lee la canción de `dir` en otro hilo (el refresco la recibe y la pone en el motor).
-    fn abrir(&self, dir: PathBuf) {
+    fn abrir_ya(&self, dir: PathBuf) {
         let Some(m) = &self.motor else { return };
         let sr = m.motor.sample_rate;
         let (tx, rx) = std::sync::mpsc::channel();
@@ -611,6 +678,55 @@ impl App {
             f();
         }
         if n == 1 { format!("Pista «{base}» agregada") } else { format!("{n} pistas de {} agregadas", base.to_lowercase()) }
+    }
+    /// Un bus nuevo con una reverb y un envío desde cada pista de `pistas` (−12 dB).
+    fn enviar_a_efecto(self: &Rc<Self>, pistas: &[usize]) -> String {
+        self.paso(false);
+        let i = crate::inspector::nueva_bus(self);
+        let sr = self.motor.as_ref().map_or(48_000, |m| m.motor.sample_rate);
+        let n = self.pistas.borrow().iter().filter(|p| p.bus && p.nombre.starts_with("FX Reverb")).count() + 1;
+        {
+            let mut ps = self.pistas.borrow_mut();
+            ps[i].nombre = format!("FX Reverb {n}");
+            ps[i].fx.push(Arc::new(engine::Fx::new(engine::FxKind::Reverb, sr)));
+            if let Some(m) = ps[i].fx[0].defs().iter().position(|d| d.0 == "Mezcla") {
+                ps[i].fx[0].params[m].set(1.0);
+            }
+            for &k in pistas {
+                if k != i && !ps[k].envios.iter().any(|e| e.0 == i) {
+                    ps[k].envios.push((i, 0.25));
+                }
+            }
+        }
+        self.cambios.set(true);
+        self.reconstruir();
+        let f = self.al_cambiar.borrow().clone();
+        if let Some(f) = f {
+            f();
+        }
+        format!("Bus «FX Reverb {n}» con envío desde {} pista(s) (el nivel se cambia en el inspector)", pistas.len())
+    }
+    /// Un bus nuevo de grupo: la salida de las pistas va a él (y el bus al Master).
+    fn enviar_a_grupo(self: &Rc<Self>, pistas: &[usize]) -> String {
+        self.paso(false);
+        let i = crate::inspector::nueva_bus(self);
+        let n = self.pistas.borrow().iter().filter(|p| p.bus && p.nombre.starts_with("Grupo")).count() + 1;
+        {
+            let mut ps = self.pistas.borrow_mut();
+            ps[i].nombre = format!("Grupo {n}");
+            for &k in pistas {
+                if k != i {
+                    ps[k].salida = Some(i);
+                }
+            }
+        }
+        self.cambios.set(true);
+        self.reconstruir();
+        let f = self.al_cambiar.borrow().clone();
+        if let Some(f) = f {
+            f();
+        }
+        format!("Bus «Grupo {n}»: {} pista(s) salen por él", pistas.len())
     }
     /// MIDI Learn: la próxima perilla del teclado que se mueva controla `destino`.
     fn aprender(&self, destino: String) {
@@ -984,7 +1100,7 @@ fn construir(app: &Application) {
         Ok((motor, flujos)) => (Some(Motor { motor, _flujos: Box::new(flujos) }), String::new()),
         Err(e) => (None, format!(" · sin audio: {e:#}")),
     };
-    let estado = Rc::new(App { motor, bpm: Cell::new(120.0), metrica: Cell::new((4, 4)), cargando: RefCell::new(None), dir: RefCell::new(None), cambios: Cell::new(false), metronomo: Cell::new(false), looping: Cell::new(false), atras: RefCell::new(vec![]), adelante: RefCell::new(vec![]), ultimo_paso: Cell::new(None), pistas: RefCell::new(vec![]), elegida: Cell::new(None), importando: RefCell::new(None), seguir: Cell::new(true), herramienta: Cell::new(0), iman: Cell::new(true), rejilla: Cell::new(4), region: Cell::new(None), portapapeles: RefCell::new(None), midi: RefCell::new(None), midi_nombres: RefCell::new(vec![]), cuenta: Cell::new(false), cuenta_compases: Cell::new(1), al_cambiar: RefCell::new(None), niveles: RefCell::new(vec![]), nivel_master: Cell::new(0.0), grabacion: RefCell::new(Default::default()), ventanas: RefCell::new(Default::default()), cadena_copiada: RefCell::new(vec![]), autoguardado: Cell::new(std::time::Instant::now()), aviso: RefCell::new(None), acordes: RefCell::new(vec![]), grupos: RefCell::new(vec![]), marcadores: RefCell::new(vec![]), carpetas: RefCell::new(vec![]), vcas: RefCell::new(vec![]), controles: RefCell::new(Default::default()) });
+    let estado = Rc::new(App { motor, bpm: Cell::new(120.0), metrica: Cell::new((4, 4)), cargando: RefCell::new(None), dir: RefCell::new(None), cambios: Cell::new(false), metronomo: Cell::new(false), looping: Cell::new(false), atras: RefCell::new(vec![]), adelante: RefCell::new(vec![]), ultimo_paso: Cell::new(None), pistas: RefCell::new(vec![]), elegida: Cell::new(None), importando: RefCell::new(None), seguir: Cell::new(true), herramienta: Cell::new(0), iman: Cell::new(true), rejilla: Cell::new(4), region: Cell::new(None), portapapeles: RefCell::new(None), midi: RefCell::new(None), midi_nombres: RefCell::new(vec![]), cuenta: Cell::new(false), cuenta_compases: Cell::new(1), al_cambiar: RefCell::new(None), niveles: RefCell::new(vec![]), nivel_master: Cell::new(0.0), grabacion: RefCell::new(Default::default()), ventanas: RefCell::new(Default::default()), cadena_copiada: RefCell::new(vec![]), autoguardado: Cell::new(std::time::Instant::now()), aviso: RefCell::new(None), acordes: RefCell::new(vec![]), grupos: RefCell::new(vec![]), marcadores: RefCell::new(vec![]), carpetas: RefCell::new(vec![]), vcas: RefCell::new(vec![]), controles: RefCell::new(Default::default()), ventana: RefCell::new(None) });
     // Plugins VST3, VST2 y LV2: se buscan en otro hilo; el catálogo de efectos los suma al terminar.
     nucleo::plugins::buscar(nucleo::plugins::carpetas(&nucleo::proyecto::Ajustes::cargar()));
     vigilar_plugins();
@@ -1174,7 +1290,12 @@ fn construir(app: &Application) {
     let pila = gtk::Stack::new();
     pila.set_hexpand(true);
     pila.set_vexpand(true);
-    pila.add_named(&centro, Some("inicio"));
+    // La página de inicio, con desplazamiento: así no le impone su alto mínimo al arreglo (que
+    // comparte la pila) cuando el panel de abajo sube.
+    let centro_desp = gtk::ScrolledWindow::new();
+    centro_desp.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
+    centro_desp.set_child(Some(&centro));
+    pila.add_named(&centro_desp, Some("inicio"));
     pila.add_named(&marco, Some("arreglo"));
     let mix = mixer::Mixer::new(estado.clone());
     let marco_mix = Caja::new(Orientation::Vertical, 0);
@@ -1224,7 +1345,8 @@ fn construir(app: &Application) {
     columna.set_end_child(Some(&inferior));
     columna.set_resize_end_child(false);
     columna.set_shrink_end_child(false);
-    columna.set_shrink_start_child(false);
+    // El arreglo se puede achicar todo lo que haga falta (el panel de abajo sube sin tope).
+    columna.set_shrink_start_child(true);
     // Inspector | centro | biblioteca, con divisores que se arrastran. Al agrandar la ventana crece
     // el centro; los paneles de los costados conservan el ancho elegido.
     let con_biblioteca = gtk::Paned::new(Orientation::Horizontal);
@@ -1393,20 +1515,23 @@ fn construir(app: &Application) {
             let (nivel, pico) = n.get();
             let pos = |x: f32| (((20.0 * x.max(1e-6).log10() + 60.0) / 60.0).clamp(0.0, 1.0)) as f64;
             let (barra_h, y) = (8.0, 4.0);
-            // Segmentos encendidos hasta el nivel: verde, ámbar desde −12 dB, rojo desde −3 dB.
-            let n = 32;
-            let ancho_seg = w / n as f64;
-            for k in 0..n {
-                let f = (k as f64 + 0.5) / n as f64;
-                let db = f * 60.0 - 60.0;
-                let (r, g, b) = if db >= -3.0 { (0.85, 0.28, 0.24) } else if db >= -12.0 { (0.85, 0.64, 0.23) } else { (0.30, 0.76, 0.54) };
-                let encendido = f <= pos(nivel);
-                cr.set_source_rgba(r, g, b, if encendido { 1.0 } else { 0.13 });
-                arreglo_redondeado(cr, k as f64 * ancho_seg + 0.5, y, ancho_seg - 1.5, barra_h, 1.5);
+            // Riel oscuro, el nivel en degradé continuo (verde, amarillo, rojo) y el pico.
+            arreglo_redondeado(cr, 0.0, y, w, barra_h, 4.0);
+            cr.set_source_rgba(0.0, 0.0, 0.0, 0.45);
+            let _ = cr.fill();
+            let f = pos(nivel);
+            if f > 0.0 {
+                let g = gtk::cairo::LinearGradient::new(0.0, 0.0, w, 0.0);
+                g.add_color_stop_rgb(0.0, 0.2, 0.75, 0.55);
+                g.add_color_stop_rgb(0.72, 0.35, 0.85, 0.45);
+                g.add_color_stop_rgb(0.86, 0.98, 0.8, 0.3);
+                g.add_color_stop_rgb(1.0, 0.98, 0.3, 0.27);
+                arreglo_redondeado(cr, 0.0, y, (w * f).max(4.0), barra_h, 4.0);
+                let _ = cr.set_source(&g);
                 let _ = cr.fill();
             }
             cr.set_source_rgba(1.0, 1.0, 1.0, 0.9);
-            cr.rectangle((w * pos(pico) - 1.0).max(0.0), y - 1.0, 2.0, barra_h + 2.0);
+            cr.rectangle((w * pos(pico) - 1.0).max(0.0), y, 2.0, barra_h);
             let _ = cr.fill();
             // Escala: −48, −24, −12, 0.
             cr.set_source_rgba(0.55, 0.58, 0.64, 1.0);
@@ -1503,6 +1628,7 @@ fn construir(app: &Application) {
     {
         // Cerrar con cambios sin guardar: preguntar (guardar / no guardar / cancelar).
         let e = estado.clone();
+        *estado.ventana.borrow_mut() = Some(ventana.clone().upcast());
         ventana.connect_close_request(move |v| {
             if e.grabando() {
                 e.terminar_grabacion();
@@ -1510,25 +1636,10 @@ fn construir(app: &Application) {
             if !e.cambios.get() || e.dir.borrow().is_none() {
                 return glib::Propagation::Proceed;
             }
-            let d = gtk::AlertDialog::builder()
-                .modal(true)
-                .message("¿Guardar los cambios antes de cerrar?")
-                .detail("Si no guardas, se pierden los cambios desde la última vez que guardaste.")
-                .buttons(["Cancelar", "No guardar", "Guardar"])
-                .cancel_button(0)
-                .default_button(2)
-                .build();
-            let (e, v2) = (e.clone(), v.clone());
-            d.choose(Some(v), gtk::gio::Cancellable::NONE, move |r| match r {
-                Ok(1) => {
-                    e.cambios.set(false);
-                    v2.close();
-                }
-                Ok(2) => match e.guardar() {
-                    Ok(_) => v2.close(),
-                    Err(t) => eprintln!("{t}"),
-                },
-                _ => {}
+            let (e2, v2) = (e.clone(), v.clone());
+            e.preguntar_guardar("¿Deseas cerrar esta sesión?", move || {
+                e2.cambios.set(false);
+                v2.close();
             });
             glib::Propagation::Stop
         });
@@ -1730,12 +1841,16 @@ fn construir(app: &Application) {
     {
         let (e, a, avisar) = (estado.clone(), arr.clone(), avisar.clone());
         accion("desagrupar", Box::new(move || {
-            let elegidas = e.marcadas();
-            if !elegidas.iter().any(|&k| e.pistas.borrow().get(k).is_some_and(|p| p.grupo.is_some())) {
-                return avisar("Las pistas elegidas no están en un grupo");
+            // Deshace el grupo entero de la pista elegida (y los de las marcadas).
+            let mut base = e.marcadas();
+            base.extend(e.elegida.get());
+            let grupos: std::collections::BTreeSet<usize> = base.iter().filter_map(|&k| e.pistas.borrow().get(k).and_then(|p| p.grupo)).collect();
+            if grupos.is_empty() {
+                return avisar("La pista elegida no está en un grupo");
             }
+            let todas: Vec<usize> = e.pistas.borrow().iter().enumerate().filter(|(_, p)| p.grupo.is_some_and(|g| grupos.contains(&g))).map(|(i, _)| i).collect();
             e.paso(false);
-            nucleo::pista::desagrupar(&mut e.pistas.borrow_mut(), &mut e.grupos.borrow_mut(), &elegidas);
+            nucleo::pista::desagrupar(&mut e.pistas.borrow_mut(), &mut e.grupos.borrow_mut(), &todas);
             e.cambios.set(true);
             a.redibujar();
             avisar("Pistas fuera del grupo");
@@ -1937,7 +2052,7 @@ fn construir(app: &Application) {
             let col = col.clone();
             glib::idle_add_local_once(move || {
                 let alto = col.height();
-                if alto > 600 && alto - col.position() < 400 {
+                if alto - 400 >= 250 && alto - col.position() < 400 {
                     col.set_position(alto - 400);
                 }
             });
@@ -2004,8 +2119,9 @@ fn construir(app: &Application) {
         }));
     }
     {
-        let app = app.clone();
-        accion("salir", Box::new(move || app.quit()));
+        // Salir pasa por cerrar la ventana: así pregunta si hay cambios sin guardar.
+        let v = ventana.clone();
+        accion("salir", Box::new(move || v.close()));
     }
     {
         let (e, avisar) = (estado.clone(), avisar.clone());
