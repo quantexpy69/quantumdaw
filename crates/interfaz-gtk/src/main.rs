@@ -3,6 +3,7 @@
 //!
 //! Lo que necesita la canción cargada (abrir, guardar, editar pistas) aparece en los menús pero
 //! desactivado hasta la etapa 0, parte 2, del roadmap (docs/roadmap-gtk.md).
+mod agregar_pistas;
 mod arreglo;
 mod biblioteca;
 mod en_linea;
@@ -13,8 +14,10 @@ mod inspector;
 mod exportar;
 mod preferencias;
 mod pianoroll;
+mod rack;
 mod teclado;
 mod editores;
+mod editor_audio;
 mod master;
 mod region_ui;
 
@@ -125,6 +128,43 @@ button.chico { min-height: 0; padding: 1px 8px; font-size: 10px; border-radius: 
 .pestanas button:checked { background: rgba(59,111,224,0.9); color: white; }
 .pestanas-chicas button { padding: 2px 7px; font-size: 10.5px; min-width: 0; }
 .pestanas button:checked, .pestanas-chicas button:checked { background: rgba(59,111,224,0.9); color: white; }
+.rack-titulo { font-size: 10px; font-weight: 800; letter-spacing: 1px; color: #8b93a3; margin-top: 4px; }
+.fx-tarjeta { background: linear-gradient(180deg, #2c3038, #23262d); border: 1px solid rgba(255,255,255,0.09); border-radius: 10px; box-shadow: 0 2px 8px rgba(0,0,0,0.35); }
+.fx-cabecera { border-radius: 9px 9px 0 0; padding: 3px 4px; min-height: 28px; }
+.fx-nombre { font-weight: 800; font-size: 11.5px; color: white; text-shadow: 0 1px 1px rgba(0,0,0,0.4); }
+.fx-formato { font-size: 8.5px; font-weight: 800; color: rgba(255,255,255,0.85); background: rgba(0,0,0,0.25); border-radius: 4px; padding: 0 4px; }
+button.fx-boton { min-width: 20px; min-height: 20px; padding: 1px; background: transparent; border: none; box-shadow: none; color: rgba(255,255,255,0.9); }
+button.fx-boton:hover { background: rgba(0,0,0,0.2); }
+menubutton.fx-boton > button { min-width: 20px; min-height: 20px; padding: 1px; background: transparent; border: none; box-shadow: none; color: rgba(255,255,255,0.9); }
+menubutton.fx-boton > button:hover { background: rgba(0,0,0,0.2); }
+button.fx-encendido { min-width: 20px; min-height: 20px; padding: 1px; border-radius: 99px; background: rgba(0,0,0,0.3); border: none; color: rgba(255,255,255,0.5); }
+button.fx-encendido:checked { background: #f5f7fa; color: #2b7de0; }
+.fx-cuerpo { padding: 8px; }
+button.fx-interruptor { font-size: 9.5px; min-height: 22px; padding: 0 6px; border-radius: 6px; }
+button.fx-interruptor:checked { background: #3b6fe0; color: white; }
+menubutton.fx-agregar > button { border: 2px dashed rgba(255,255,255,0.18); border-radius: 10px; background: rgba(255,255,255,0.02); color: #b9bfca; font-weight: 700; }
+menubutton.fx-agregar > button:hover { background: rgba(59,111,224,0.15); color: white; }
+.ap-titulo { font-size: 13px; font-weight: 800; }
+button.ap-tipo { padding: 8px 10px; border-radius: 10px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.06); box-shadow: none; }
+button.ap-tipo:hover { background: rgba(255,255,255,0.07); }
+button.ap-tipo:checked { background: rgba(59,111,224,0.22); border-color: rgba(90,140,255,0.8); }
+.ap-nombre { font-weight: 800; font-size: 12px; }
+button.ap-agregar { min-height: 32px; font-weight: 800; border-radius: 8px; }
+button.ap-entrada { font-weight: 800; color: #9cc0ff; }
+.insp-seccion { margin-top: 10px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,0.07); }
+.insp-cabecera { padding: 6px 2px 4px; }
+entry.insp-nombre { font-weight: 800; font-size: 12.5px; min-height: 26px; background: transparent; border: 1px solid transparent; box-shadow: none; }
+entry.insp-nombre:focus-within { background: rgba(255,255,255,0.05); border-color: rgba(90,140,255,0.7); }
+.insp-tipo { font-size: 9.5px; color: #8b93a3; }
+.insp-slot { min-height: 22px; border-radius: 6px; }
+.insp-slot:hover { background: rgba(255,255,255,0.04); }
+.insp-num { font-size: 9.5px; color: #6b7280; }
+button.insp-power { min-width: 18px; min-height: 18px; padding: 0; border-radius: 99px; background: transparent; border: none; box-shadow: none; color: rgba(255,255,255,0.3); }
+button.insp-power:checked { color: #5b9bff; }
+button.insp-fx { min-height: 20px; padding: 0 6px; background: transparent; border: none; box-shadow: none; font-size: 11px; color: #9cc0ff; font-weight: 700; }
+button.insp-fx:hover { background: rgba(59,111,224,0.15); }
+button.insp-vacio { color: #5f6673; font-style: italic; font-weight: 400; }
+.panel dropdown > button, .panel spinbutton, .panel entry { min-height: 24px; }
 .biblio-accesos button { min-width: 20px; min-height: 20px; padding: 2px 3px; }
 .biblioteca-lista { background: transparent; font-size: 11px; }
 .biblioteca-lista > row { min-height: 0; padding: 1px 0; border-radius: 5px; margin: 0 4px; color: #d7dbe3; }
@@ -1111,6 +1151,10 @@ fn construir(app: &Application) {
     mix_abajo.raiz.set_vexpand(true);
     abajo_pila.add_titled(&mix_abajo.raiz, Some("mixer"), "Mixer");
     abajo_pila.add_titled(&roll.raiz, Some("editor"), "Piano roll");
+    let ed_audio = editor_audio::EditorAudio::nuevo(&estado);
+    abajo_pila.add_titled(&ed_audio.raiz, Some("audio"), "Audio");
+    let rack = rack::Rack::nuevo(&estado);
+    abajo_pila.add_titled(&rack.raiz, Some("efectos"), "Efectos");
     let teclado = teclado::Teclado::nuevo(&estado);
     abajo_pila.add_titled(&teclado.raiz, Some("teclado"), "Teclado");
     {
@@ -1816,6 +1860,39 @@ fn construir(app: &Application) {
             });
         }));
     }
+    // Editor de audio (panel de abajo): la región de audio elegida.
+    {
+        let (app2, ap) = (app.clone(), abajo_pila.clone());
+        accion("abrir-editor-audio", Box::new(move || {
+            ap.set_visible_child_name("audio");
+            if let Some(a) = app2.lookup_action("panel").and_downcast::<gio::SimpleAction>()
+                && a.state().and_then(|s| s.get::<bool>()) == Some(false)
+            {
+                a.activate(None);
+            }
+        }));
+    }
+    // Vista de efectos (panel de abajo): la cadena de la pista elegida, o la del Master.
+    for (nombre, master) in [("abrir-efectos", false), ("abrir-efectos-master", true)] {
+        let (app2, ap, rk, col) = (app.clone(), abajo_pila.clone(), rack.clone(), columna.clone());
+        accion(nombre, Box::new(move || {
+            rk.mostrar(master.then_some(efectos_ui::Cadena::Master));
+            ap.set_visible_child_name("efectos");
+            if let Some(a) = app2.lookup_action("panel").and_downcast::<gio::SimpleAction>()
+                && a.state().and_then(|s| s.get::<bool>()) == Some(false)
+            {
+                a.activate(None);
+            }
+            // Los dispositivos necesitan alto: el panel de abajo con al menos 400 px.
+            let col = col.clone();
+            glib::idle_add_local_once(move || {
+                let alto = col.height();
+                if alto > 600 && alto - col.position() < 400 {
+                    col.set_position(alto - 400);
+                }
+            });
+        }));
+    }
     // Teclado virtual (Alt+K): abre el panel en su pestaña con el teclado de la computadora encendido.
     {
         let (app2, ap, t) = (app.clone(), abajo_pila.clone(), teclado.clone());
@@ -2147,6 +2224,8 @@ fn construir(app: &Application) {
         let medidores = Cell::new((false, false));
         let (inspector, insp_caja) = (inspector.clone(), insp_caja.clone());
         let roll = roll.clone();
+        let rack = rack.clone();
+        let ed_audio = ed_audio.clone();
         let mas = mas.clone();
         let mix_abajo = mix_abajo.clone();
         let abajo_pila = abajo_pila.clone();
@@ -2199,8 +2278,12 @@ fn construir(app: &Application) {
                             app.activate_action("inspector", None);
                         }
                         if let Ok(v) = std::env::var("QUANTUM_PANEL") {
-                            abajo_pila.set_visible_child_name(&v);
-                            app.activate_action("panel", None);
+                            if v == "efectos" {
+                                app.activate_action("abrir-efectos", None);
+                            } else {
+                                abajo_pila.set_visible_child_name(&v);
+                                app.activate_action("panel", None);
+                            }
                         }
                         // QUANTUM_PRUEBA_AUTO: automatización de ejemplo en la pista 1 y la 2 más alta.
                         if std::env::var_os("QUANTUM_PRUEBA_AUTO").is_some() {
@@ -2377,6 +2460,12 @@ fn construir(app: &Application) {
             }
             if let Some(t) = e.aviso.borrow_mut().take() {
                 estado_txt.set_text(&t);
+            }
+            if rack.raiz.is_mapped() {
+                rack.tick();
+            }
+            if ed_audio.raiz.is_mapped() {
+                ed_audio.tick();
             }
             if roll.raiz.is_visible() && roll.raiz.is_mapped() {
                 roll.tick();

@@ -330,9 +330,8 @@ impl Mixer {
             Zona::Fader => *self.arrastre.borrow_mut() = Some(Arrastre { tira, fader: true, inicial: engine::fader_pos(gain), vca: None }),
             Zona::Pan => *self.arrastre.borrow_mut() = Some(Arrastre { tira, fader: false, inicial: pan, vca: None }),
             Zona::Inserts => {
-                let cadena = tira.map_or(crate::efectos_ui::Cadena::Master, crate::efectos_ui::Cadena::Pista);
                 self.area.queue_draw();
-                crate::efectos_ui::abrir(&self.e, cadena, &self.area, x, y);
+                let _ = self.area.activate_action(if tira.is_some() { "app.abrir-efectos" } else { "app.abrir-efectos-master" }, None);
                 return;
             }
             Zona::Ruteo => {

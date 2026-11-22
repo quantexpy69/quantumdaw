@@ -51,33 +51,6 @@ pub fn rellenar(e: &Rc<App>, k: Cadena, c: &Caja) {
     llenar(e, k, c);
 }
 
-/// Abre el panel de la pista `k`, apuntando a (x, y) de `sobre`.
-pub fn abrir(e: &Rc<App>, k: Cadena, sobre: &impl IsA<gtk::Widget>, x: f64, y: f64) {
-    let pop = gtk::Popover::new();
-    pop.set_parent(sobre);
-    pop.set_pointing_to(Some(&gtk::gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
-    pop.set_has_arrow(true);
-    pop.add_css_class("panel-efectos");
-    let contenido = Caja::new(Orientation::Vertical, 6);
-    contenido.set_margin_top(8);
-    contenido.set_margin_bottom(8);
-    contenido.set_margin_start(10);
-    contenido.set_margin_end(10);
-    let desplazar = gtk::ScrolledWindow::new();
-    desplazar.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
-    desplazar.set_propagate_natural_height(true);
-    desplazar.set_max_content_height(560);
-    desplazar.set_min_content_width(460);
-    desplazar.set_child(Some(&contenido));
-    pop.set_child(Some(&desplazar));
-    llenar(e, k, &contenido);
-    // Al cerrarse, el panel se suelta del widget (si no, quedaría colgado de él).
-    pop.connect_closed(|p| {
-        let p = p.clone();
-        gtk::glib::idle_add_local_once(move || p.unparent());
-    });
-    pop.popup();
-}
 
 fn llenar(e: &Rc<App>, k: Cadena, contenido: &Caja) {
     while let Some(h) = contenido.first_child() {

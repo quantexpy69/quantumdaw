@@ -212,7 +212,7 @@ pub fn de_perilla(t: f32, min: f32, max: f32) -> f32 {
 /// Valor escrito según lo que mide el parámetro (por su nombre y su rango).
 pub fn texto(nombre: &str, v: f32, min: f32, max: f32) -> String {
     let n = nombre.to_lowercase();
-    let s = if n.contains("db") {
+    let s = if n.split_whitespace().any(|w| w == "db") {
         format!("{v:+.1} dB")
     } else if n.contains("hz") || n.starts_with("frec") || n.starts_with("corte") || n == "tono" {
         if v >= 1000.0 {

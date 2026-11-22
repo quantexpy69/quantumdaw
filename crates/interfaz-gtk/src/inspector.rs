@@ -10,8 +10,9 @@ use std::{rc::Rc, sync::atomic::Ordering::Relaxed};
 fn leyenda(t: &str) -> Label {
     let l = Label::new(Some(t));
     l.add_css_class("leyenda");
-    l.set_halign(Align::Start);
-    l.set_margin_top(6);
+    l.add_css_class("insp-seccion");
+    l.set_halign(Align::Fill);
+    l.set_xalign(0.0);
     l
 }
 
@@ -81,8 +82,27 @@ pub fn llenar(e: &Rc<App>, k: Option<usize>, caja: &Caja) {
     if let Some((rk, rj)) = e.region.get().filter(|r| r.0 == k) {
         region(e, rk, rj, caja);
     }
-    caja.append(&leyenda(&format!("PISTA {} · {}", k + 1, if es_bus { "BUS" } else { match tipo { TipoPista::Audio => "AUDIO", TipoPista::Instrumento => "INSTRUMENTO", TipoPista::Video => "VIDEO" } })));
-    caja.append(&nombre_e);
+    // Cabecera: el color de la pista, su nombre y su tipo.
+    let cabecera = Caja::new(Orientation::Horizontal, 8);
+    cabecera.add_css_class("insp-cabecera");
+    let color = e.pistas.borrow()[k].color;
+    let punto = gtk::DrawingArea::new();
+    punto.set_content_width(12);
+    punto.set_content_height(12);
+    punto.set_valign(Align::Center);
+    punto.set_draw_func(move |_, cr, w, h| {
+        cr.set_source_rgb(((color >> 16) & 255) as f64 / 255.0, ((color >> 8) & 255) as f64 / 255.0, (color & 255) as f64 / 255.0);
+        cr.arc(w as f64 / 2.0, h as f64 / 2.0, 5.5, 0.0, std::f64::consts::TAU);
+        let _ = cr.fill();
+    });
+    nombre_e.add_css_class("insp-nombre");
+    nombre_e.set_hexpand(true);
+    let tipo_l = Label::new(Some(&format!("{} · {}", k + 1, if es_bus { "Bus" } else { match tipo { TipoPista::Audio => "Audio", TipoPista::Instrumento => "Instrumento", TipoPista::Video => "Video" } })));
+    tipo_l.add_css_class("insp-tipo");
+    cabecera.append(&punto);
+    cabecera.append(&nombre_e);
+    cabecera.append(&tipo_l);
+    caja.append(&cabecera);
     // Color de la pista.
     let colores = gtk::FlowBox::new();
     colores.set_selection_mode(gtk::SelectionMode::None);
@@ -314,17 +334,64 @@ pub fn llenar(e: &Rc<App>, k: Option<usize>, caja: &Caja) {
         caja.append(&leyenda("INSTRUMENTO"));
         instrumento(e, k, caja);
     }
-        // Efectos: abre el panel de la cadena.
-    caja.append(&leyenda("EFECTOS"));
-    let fx = Button::with_label(&if n_fx == 0 { "Agregar efectos…".to_string() } else { format!("{n_fx} efecto(s) · editar…") });
-    {
-        let e = e.clone();
-        fx.connect_clicked(move |b| {
-            let (w, h) = (b.width() as f64, b.height() as f64);
-            crate::efectos_ui::abrir(&e, crate::efectos_ui::Cadena::Pista(k), b, w / 2.0, h);
-        });
+    // Inserts: ocho lugares numerados; cada efecto con su encendido y su nombre (abre la vista de
+    // efectos del panel de abajo); los libres también la abren para agregar.
+    let _ = n_fx;
+    caja.append(&leyenda("INSERTS"));
+    let cadena = e.pistas.borrow()[k].fx.clone();
+    for i in 0..cadena.len().max(8) {
+        let fila_i = Caja::new(Orientation::Horizontal, 4);
+        fila_i.add_css_class("insp-slot");
+        let n = Label::new(Some(&(i + 1).to_string()));
+        n.add_css_class("insp-num");
+        n.set_width_chars(2);
+        fila_i.append(&n);
+        let abrir = {
+            let e = e.clone();
+            move |b: &Button| {
+                e.elegida.set(Some(k));
+                let _ = b.activate_action("app.abrir-efectos", None);
+            }
+        };
+        match cadena.get(i) {
+            Some(f) => {
+                let on = gtk::ToggleButton::new();
+                on.set_icon_name("system-shutdown-symbolic");
+                on.add_css_class("insp-power");
+                on.set_active(!f.bypass.load(std::sync::atomic::Ordering::Relaxed));
+                on.set_tooltip_text(Some("Encender / apagar"));
+                let (f2, e2) = (f.clone(), e.clone());
+                on.connect_toggled(move |b| {
+                    f2.bypass.store(!b.is_active(), std::sync::atomic::Ordering::Relaxed);
+                    e2.cambios.set(true);
+                });
+                fila_i.append(&on);
+                let b = Button::with_label(f.nombre());
+                b.add_css_class("insp-fx");
+                b.set_hexpand(true);
+                if let Some(l) = b.child().and_downcast::<Label>() {
+                    l.set_xalign(0.0);
+                    l.set_ellipsize(gtk::pango::EllipsizeMode::End);
+                }
+                b.set_tooltip_text(Some("Abrir en la vista de efectos"));
+                b.connect_clicked(abrir);
+                fila_i.append(&b);
+            }
+            None => {
+                let b = Button::with_label("Vacío");
+                b.add_css_class("insp-fx");
+                b.add_css_class("insp-vacio");
+                b.set_hexpand(true);
+                if let Some(l) = b.child().and_downcast::<Label>() {
+                    l.set_xalign(0.0);
+                }
+                b.set_tooltip_text(Some("Agregar un efecto"));
+                b.connect_clicked(abrir);
+                fila_i.append(&b);
+            }
+        }
+        caja.append(&fila_i);
     }
-    caja.append(&fx);
 }
 
 /// Ediciones de la región `j` de la pista `k`: ganancia, fundidos, medir LUFS y pico, normalizar,

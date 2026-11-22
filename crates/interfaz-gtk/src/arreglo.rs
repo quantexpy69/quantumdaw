@@ -40,7 +40,7 @@ struct Arrastre {
 }
 
 /// Distancia (px) al borde de una región para recortarla en vez de moverla.
-const BORDE: f64 = 7.0;
+const BORDE: f64 = 5.0;
 
 /// Ancho de las cabeceras y alto de la regla (px); cada pista tiene su alto (`Pista::alto`).
 pub const CABECERA: f64 = 220.0;
@@ -271,6 +271,16 @@ impl Arreglo {
                 let _ = a.area.activate_action("app.abrir-editor", None);
                 return;
             }
+            // Doble clic en una región de audio: el editor de audio.
+            if n == 2 && x > CABECERA
+                && let Some((k, j, _)) = a.region_en(x, y)
+                && a.e.pistas.borrow().get(k).and_then(|p| p.clips.get(j)).is_some_and(|c| c.buf().is_some())
+            {
+                a.e.region.set(Some((k, j)));
+                a.area.queue_draw();
+                let _ = a.area.activate_action("app.abrir-editor-audio", None);
+                return;
+            }
             // Doble clic en un lugar vacío de una pista de instrumento: región MIDI nueva de un compás.
             if n == 2 && x > CABECERA && y > REGLA
                 && let Some((k, _, _)) = a.pista_en(y)
@@ -488,7 +498,7 @@ impl Arreglo {
             if x > CABECERA && (Y_ACORDES..Y_TEMPO).contains(&y) {
                 a.area.set_cursor_from_name(Some(match a.acorde_en(x) {
                     Some((_, true)) => "col-resize",
-                    Some(_) => "grab",
+                    Some(_) => "default",
                     None => "default",
                 }));
                 return;
@@ -497,7 +507,7 @@ impl Arreglo {
                 (0, Some((_, _, Modo::Estirar))) => "se-resize",
                 (0, Some((_, _, Modo::FundidoEntrada | Modo::FundidoSalida))) => "e-resize",
                 (0, Some((_, _, m))) if m != Modo::Mover => "col-resize",
-                (0, Some(_)) => "grab",
+                (0, Some(_)) => "default",
                 (1, Some(_)) => "crosshair",
                 (2 | 3, Some(_)) => "pointer",
                 _ => "default",
@@ -731,18 +741,25 @@ impl Arreglo {
         let x_de = |f: u64| CABECERA + f as f64 / sr * zoom - offx;
         let (ry, rh) = (y0 + 4.0, h - 9.0);
         // La de más arriba (la última dibujada) gana.
+        // Solo dentro del recuadro de la región (no en el margen de la fila de la pista).
+        if y < ry || y > ry + rh {
+            return None;
+        }
         p.clips.iter().enumerate().rev().find_map(|(j, c)| {
             let (x0, x1) = (x_de(c.start), x_de(c.start + c.len));
             (x >= x0 && x <= x1).then(|| {
-                let borde = BORDE.min((x1 - x0) / 3.0);
-                // En la barra del título, cerca del final de cada fundido: se arrastra el fundido.
+                let borde = BORDE.min((x1 - x0) / 4.0);
+                // Fundidos: solo sobre su tirador (arriba de la barra del título).
                 let (fi, fo) = (x0 + c.fade_in as f64 / sr * zoom, x1 - c.fade_out as f64 / sr * zoom);
-                let arriba = y - ry <= 15.0;
-                let modo = if arriba && (x - fi).abs() <= 8.0 && x - x0 < (x1 - x0) / 2.0 {
+                let (hi, ho) = (fi.clamp(x0 + 4.0, x1 - 4.0), fo.clamp(x0 + 4.0, x1 - 4.0));
+                // El tirador se dibuja en la línea de abajo de la barra del título (ry + 15): se toma
+                // en un círculo de 8 px a su alrededor o en la barra del título justo encima.
+                let sobre = |hx: f64| (x - hx).abs() <= 8.0 && (y - (ry + 15.0)).abs() <= 8.0 || ((x - hx).abs() <= 5.0 && y - ry <= 15.0);
+                let modo = if sobre(hi) && x - x0 < (x1 - x0) / 2.0 {
                     Modo::FundidoEntrada
-                } else if arriba && (x - fo).abs() <= 8.0 && x - x0 >= (x1 - x0) / 2.0 {
+                } else if sobre(ho) && x - x0 >= (x1 - x0) / 2.0 {
                     Modo::FundidoSalida
-                } else if x1 - x <= 12.0 && y >= ry + rh - 12.0 && x1 - x0 > 30.0 {
+                } else if x1 - x <= 10.0 && y >= ry + rh - 10.0 && x1 - x0 > 30.0 {
                     Modo::Estirar
                 } else if x - x0 <= borde {
                     Modo::Inicio
@@ -760,6 +777,11 @@ impl Arreglo {
         let tiempo = self.tiempo_en(x);
         let n = self.e.pistas.borrow().len();
         if y < REGLA {
+            // Botón «+ Agregar pistas» de la esquina de arriba de las cabeceras.
+            if x < CABECERA && y < ALTO_COMPASES {
+                crate::agregar_pistas::abrir(&self.e, &self.area, x, ALTO_COMPASES);
+                return;
+            }
             if x > CABECERA && y < ALTO_COMPASES {
                 self.regla.set(Some(tiempo));
                 self.llevar_cursor(tiempo);
@@ -818,7 +840,8 @@ impl Arreglo {
                 // FX: la cadena de efectos de la pista, para agregar y editar aquí mismo.
                 Some(0) => {
                     self.area.queue_draw();
-                    crate::efectos_ui::abrir(&self.e, crate::efectos_ui::Cadena::Pista(k), &self.area, x, y);
+                    // La vista de efectos del panel de abajo, con esta pista.
+                    let _ = self.area.activate_action("app.abrir-efectos", None);
                     return;
                 }
                 // I: escuchar la entrada (monitoreo; todo el grupo).
@@ -1298,6 +1321,26 @@ impl Arreglo {
             }
             self.offy.set(70.0);
         }
+        if std::env::var_os("QUANTUM_PRUEBA_AUDIO").is_some() {
+            // La región de Bass recortada, con su línea de ganancia de tres puntos.
+            let sr = self.sr();
+            if let Some(cl) = self.e.pistas.borrow_mut().get_mut(2).and_then(|p| p.clips.get_mut(0)) {
+                let o = cl.offset;
+                cl.offset = o + (2.0 * sr) as u64;
+                cl.start += (2.0 * sr) as u64;
+                cl.len = cl.len.saturating_sub((4.0 * sr) as u64);
+                cl.ganancia = Some(std::sync::Arc::new(vec![(cl.offset + (1.0 * sr) as u64, 0.0), (cl.offset + (3.0 * sr) as u64, -9.0), (cl.offset + (6.0 * sr) as u64, 3.0)]));
+            }
+            self.e.region.set(Some((2, 0)));
+        }
+        if std::env::var_os("QUANTUM_PRUEBA_FX").is_some() {
+            let sr = self.sr() as u32;
+            if let Some(p) = self.e.pistas.borrow_mut().get_mut(0) {
+                p.fx = [engine::FxKind::Compressor, engine::FxKind::Delay, engine::FxKind::Reverb, engine::FxKind::Drive, engine::FxKind::AutoFiltro, engine::FxKind::EqPro].into_iter().map(|k| std::sync::Arc::new(engine::Fx::new(k, sr))).collect();
+            }
+            self.e.elegida.set(Some(0));
+            self.e.reconstruir();
+        }
         // Que suene, para ver los vúmetros.
         if let Some(m) = &self.e.motor {
             m.motor.playing.store(true, Relaxed);
@@ -1372,56 +1415,42 @@ impl Arreglo {
         pop.set_has_arrow(false);
         pop.add_css_class("panel-efectos");
         let caja = gtk::Box::new(gtk::Orientation::Vertical, 2);
-        let boton = |texto: &str, accion: &str, valor: Option<&str>| {
+        // La acción va antes de cerrar el menú: al cerrarse queda fuera de la ventana y la acción
+        // ya no se encontraría.
+        let boton = |texto: &str, accion: &str| {
             let b = gtk::Button::with_label(texto);
             b.add_css_class("fila-cancion");
             if let Some(l) = b.child().and_downcast::<gtk::Label>() {
                 l.set_xalign(0.0);
             }
-            let (pop, accion, valor) = (pop.clone(), accion.to_string(), valor.map(str::to_string));
+            let (pop, accion) = (pop.clone(), accion.to_string());
             b.connect_clicked(move |b| {
+                let _ = b.activate_action(&accion, None);
                 pop.popdown();
-                let _ = b.activate_action(&accion, valor.as_ref().map(|v| v.to_variant()).as_ref());
             });
             b
         };
-        caja.append(&boton("Agregar pista de audio", "app.agregar-pistas", Some("audio:1")));
-        caja.append(&boton("Agregar pista de instrumento (MIDI)", "app.agregar-pistas", Some("instrumento:1")));
-        caja.append(&boton("Agregar pista de bus", "app.agregar-pistas", Some("bus:1")));
-        caja.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-        // Varias de una vez: tipo y cantidad.
-        let t = gtk::Label::new(Some("VARIAS PISTAS"));
-        t.add_css_class("leyenda");
-        t.set_xalign(0.0);
-        t.set_margin_top(4);
-        caja.append(&t);
-        let fila = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-        let tipo = gtk::DropDown::from_strings(&["Audio", "Instrumento (MIDI)", "Bus"]);
-        let cantidad = gtk::SpinButton::with_range(1.0, 128.0, 1.0);
-        cantidad.set_value(8.0);
-        cantidad.set_tooltip_text(Some("Cuántas pistas (hasta 128)"));
-        let agregar = gtk::Button::with_label("Agregar");
-        agregar.add_css_class("suggested-action");
+        let agregar = gtk::Button::with_label("+  Agregar pistas…");
+        agregar.add_css_class("fila-cancion");
+        agregar.add_css_class("ap-entrada");
+        if let Some(l) = agregar.child().and_downcast::<gtk::Label>() {
+            l.set_xalign(0.0);
+        }
         {
-            let (pop, tipo, cantidad) = (pop.clone(), tipo.clone(), cantidad.clone());
-            agregar.connect_clicked(move |b| {
-                let clase = ["audio", "instrumento", "bus"][tipo.selected().min(2) as usize];
-                let valor = format!("{clase}:{}", cantidad.value() as usize);
+            let (pop, e, area) = (pop.clone(), self.e.clone(), self.area.clone());
+            agregar.connect_clicked(move |_| {
                 pop.popdown();
-                let _ = b.activate_action("app.agregar-pistas", Some(&valor.to_variant()));
+                crate::agregar_pistas::abrir(&e, &area, x, y);
             });
         }
-        fila.append(&tipo);
-        fila.append(&cantidad);
-        fila.append(&agregar);
-        caja.append(&fila);
+        caja.append(&agregar);
         caja.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-        caja.append(&boton("Agrupar las pistas elegidas (Ctrl+G)", "app.agrupar", None));
-        caja.append(&boton("Fijar arriba / soltar las pistas elegidas", "app.fijar", None));
-        caja.append(&boton("Poner las pistas elegidas en una carpeta (Ctrl+Mayús+F)", "app.crear-carpeta", None));
-        caja.append(&boton("Crear VCA con las pistas elegidas", "app.crear-vca", None));
-        caja.append(&boton("Igualar el alto de las pistas", "app.igualar-alto", None));
-        caja.append(&boton("Agregar marcador en el cursor (M)", "app.marcador", None));
+        caja.append(&boton("Agrupar las pistas elegidas (Ctrl+G)", "app.agrupar"));
+        caja.append(&boton("Fijar arriba / soltar las pistas elegidas", "app.fijar"));
+        caja.append(&boton("Poner las pistas elegidas en una carpeta (Ctrl+Mayús+F)", "app.crear-carpeta"));
+        caja.append(&boton("Crear VCA con las pistas elegidas", "app.crear-vca"));
+        caja.append(&boton("Igualar el alto de las pistas", "app.igualar-alto"));
+        caja.append(&boton("Agregar marcador en el cursor (M)", "app.marcador"));
         pop.set_child(Some(&caja));
         pop.connect_closed(|p| p.unparent());
         pop.popup();
@@ -2256,6 +2285,15 @@ impl Arreglo {
         }
         let _ = cr.restore();
         self.dibujar_carriles(cr, ancho);
+        // Botón «+ Agregar pistas» en la esquina de arriba de las cabeceras.
+        redondeado(cr, 10.0, 4.0, CABECERA - 20.0, ALTO_COMPASES - 8.0, 6.0);
+        cr.set_source_rgba(0.23, 0.43, 0.88, 0.22);
+        let _ = cr.fill_preserve();
+        cr.set_source_rgba(0.45, 0.65, 1.0, 0.7);
+        cr.set_line_width(1.0);
+        let _ = cr.stroke();
+        cr.set_source_rgb(0.85, 0.9, 1.0);
+        texto(cr, 22.0, 17.5, "+  Agregar pistas", 10.5, true);
         // El rango elegido también en la regla.
         if let Some((a, b, _, _)) = self.rango.get() {
             let (xa, xb) = (x_de(a).max(CABECERA), x_de(b).min(ancho));

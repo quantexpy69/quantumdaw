@@ -582,3 +582,34 @@ Fuente: vandeta-audio.com (home y manual, este último leído en parte). Referen
 - **Fijar arriba:** Pista → «Fijar arriba / soltar» (también desde el clic derecho) con las pistas elegidas. Quedan en una zona fija bajo la regla, con una chinche azul y una línea que la separa; las demás se desplazan por debajo y se recortan. Se guarda con la canción (`TrackState::fijada`).
 - Núcleo: `nucleo::pista::{Vca, crear_vca, quitar_vca, limpiar_vcas, factor_vca, fijas}`, con pruebas; el arreglo calcula todo con `pantalla()` (zona fija, carpetas y desplazamiento).
 - Capturas: `capturas-gtk/32-fija.png` y `32-vca.png` (`QUANTUM_PRUEBA_FIJA=1`).
+
+### Avance: vista de efectos nueva y puntero preciso
+- **Vista de efectos** (`rack.rs`, pestaña «Efectos» del panel de abajo): la cadena de la pista elegida (o del Master) como dispositivos uno al lado del otro, en orden de señal.
+  - Cada tarjeta tiene la cabecera del color de su categoría (EQ azul, dinámica naranja, espacio violeta, color rojo, modulación verde agua, voz rosa, plugins gris) con encendido, nombre, formato, presets, mover antes o después, ventana del plugin y quitar.
+  - El cuerpo tiene el editor propio (curva del EQ, curva y aguja del compresor y del Opto) y perillas giratorias dibujadas a mano: arco de 270°, rangos bipolares desde el centro, nombre y valor. Arrastrar (Mayús: fino), rueda, doble clic: valor por defecto.
+  - Los parámetros de encendido son botones y los de opciones, listas (LV2).
+  - Al final, «+ Agregar efecto» con buscador. Copiar y pegar la cadena.
+  - El botón FX de la pista y los inserts del mixer abren esta vista (el Master, su cadena).
+- **Puntero:**
+  - Flecha normal sobre las regiones (sin la mano).
+  - Solo se toma la región si el clic cae dentro de su recuadro (no en el margen de la fila).
+  - Los fundidos solo se toman sobre su tirador, arriba de la barra del título.
+  - Los bordes para recortar son más angostos (5 px) y la esquina para estirar es de 10 px.
+- Captura: `capturas-gtk/33-efectos.png` (`QUANTUM_PRUEBA_FX=1`, `QUANTUM_PANEL=efectos`).
+
+### Avance: fundidos, agregar pistas, efectos con gráficas, editor de audio e inspector
+- **Fundidos:** el tirador se toma otra vez donde se ve (círculo de 8 px en la línea de abajo de la barra del título).
+- **Agregar pistas** (`agregar_pistas.rs`): botón «+ Agregar pistas» arriba de las cabeceras y en el clic derecho. Ventanita con tres tipos e íconos dibujados (Audio, Instrumento / MIDI, Bus), cantidad (hasta 128), nombre opcional y «dentro de una carpeta nueva».
+  - Arreglado: las opciones del menú del clic derecho no hacían nada (el menú se cerraba antes de ejecutar la acción). Por eso no agregaba la pista MIDI.
+- **Vista de efectos:**
+  - Todas las tarjetas tienen el alto del panel (el contenido se desplaza adentro) y reparten el ancho; con muchas, la fila se desplaza de lado.
+  - **Gráficas funcionales** que se mueven con las perillas: ecos del delay (ping-pong izquierda y derecha), caída de la reverb con pre-delay, respuesta en frecuencia (EQ, Curves, filtro DJ, autofiltro), curva de saturación, LFO (auto-pan, phaser, flanger, chorus), pasos de la puerta rítmica, onda lo-fi y campo estéreo.
+  - Arreglado: «Feedback» se mostraba en dB (ahora solo cuenta «dB» como palabra).
+- **Editor de audio** (`editor_audio.rs`, pestaña «Audio», doble clic en una región de audio):
+  - El archivo completo en dos carriles (L y R): la región en color y el resto en gris. Se desplaza sin límite, antes del comienzo y después del final.
+  - Recortar con los tiradores Inicio y Fin sobre la onda (el audio queda en su lugar en la canción).
+  - Ganancia: puntos de la línea de ganancia; clic agrega, arrastrar mueve, clic derecho o doble clic borra. Rueda: desplazar; Ctrl+rueda: zoom; «Ajustar a la región», «Todo el archivo», «Quitar puntos».
+- **Inspector:** cabecera con el color, el nombre y el tipo de la pista; secciones separadas; inserts numerados (8 lugares) con encendido y nombre, que abren la vista de efectos.
+- Se quitó el panel flotante viejo de efectos (`efectos_ui::abrir`); todo abre la vista de efectos.
+- Capturas: `capturas-gtk/34-efectos-graficas.png`, `35-editor-audio.png` (`QUANTUM_PRUEBA_AUDIO=1`, `QUANTUM_PANEL=audio`) y `36-inspector.png`.
+- **Siguiente:** editor de patrones por pasos.
