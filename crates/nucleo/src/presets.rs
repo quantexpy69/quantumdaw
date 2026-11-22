@@ -21,6 +21,8 @@ fn lista(k: FxKind) -> &'static [Preset] {
     use FxKind::*;
     match k {
         Eq => &[
+            ("Piano claro", &[("Graves dB", -2.0), ("Frec. graves", 120.0), ("Medios dB", -2.0), ("Frec. medios", 500.0), ("Agudos dB", 2.5), ("Frec. agudos", 7000.0)]),
+            ("Caja con cuerpo", &[("Graves dB", 2.0), ("Frec. graves", 200.0), ("Medios dB", 3.0), ("Frec. medios", 5000.0), ("Q medios", 1.0)]),
             ("Voz: presencia", &[("Graves dB", -3.0), ("Frec. graves", 150.0), ("Medios dB", 2.5), ("Frec. medios", 3000.0), ("Q medios", 1.0), ("Agudos dB", 3.0), ("Frec. agudos", 9000.0)]),
             ("Bombo con golpe", &[("Graves dB", 5.0), ("Frec. graves", 70.0), ("Medios dB", -5.0), ("Frec. medios", 400.0), ("Q medios", 1.5), ("Agudos dB", 3.0), ("Frec. agudos", 4000.0)]),
             ("Guitarra brillante", &[("Graves dB", -4.0), ("Frec. graves", 120.0), ("Medios dB", 1.5), ("Frec. medios", 2500.0), ("Agudos dB", 4.0), ("Frec. agudos", 8000.0)]),
@@ -51,6 +53,11 @@ fn lista(k: FxKind) -> &'static [Preset] {
             ("Exterior con viento", &[("Limpieza", 1.0), ("Ruido", 1.0), ("Reverberación", 0.2), ("Graves", 1.0), ("Cuerpo", 0.8), ("Aire", 0.6)]),
         ],
         Compressor => &[
+            ("Guitarra acústica", &[("Umbral dB", -20.0), ("Ratio", 3.0), ("Ataque ms", 15.0), ("Release ms", 150.0), ("Ganancia dB", 3.0), ("Rodilla dB", 6.0)]),
+            ("Piano natural", &[("Umbral dB", -16.0), ("Ratio", 2.0), ("Ataque ms", 20.0), ("Release ms", 250.0), ("Ganancia dB", 2.0), ("Rodilla dB", 8.0)]),
+            ("Bombo controlado", &[("Umbral dB", -14.0), ("Ratio", 4.0), ("Ataque ms", 15.0), ("Release ms", 60.0), ("Ganancia dB", 3.0)]),
+            ("Caja con cuerpo", &[("Umbral dB", -20.0), ("Ratio", 5.0), ("Ataque ms", 10.0), ("Release ms", 90.0), ("Ganancia dB", 5.0)]),
+            ("Master suave", &[("Umbral dB", -8.0), ("Ratio", 1.5), ("Ataque ms", 30.0), ("Release ms", 400.0), ("Ganancia dB", 1.5), ("Rodilla dB", 10.0)]),
             ("Voz suave", &[("Umbral dB", -20.0), ("Ratio", 3.0), ("Ataque ms", 10.0), ("Release ms", 120.0), ("Ganancia dB", 4.0), ("Rodilla dB", 6.0)]),
             ("Voz al frente", &[("Umbral dB", -26.0), ("Ratio", 6.0), ("Ataque ms", 3.0), ("Release ms", 80.0), ("Ganancia dB", 8.0), ("Rodilla dB", 4.0)]),
             ("Batería con pegada", &[("Umbral dB", -18.0), ("Ratio", 4.0), ("Ataque ms", 25.0), ("Release ms", 100.0), ("Ganancia dB", 4.0)]),
@@ -76,6 +83,12 @@ fn lista(k: FxKind) -> &'static [Preset] {
             ("Master: color sutil", &[("Reducción", 0.18), ("Ganancia dB", 1.5), ("Color", 0.35), ("Mezcla", 0.8)]),
         ],
         Delay => &[
+            ("Slapback", &[("Tiempo ms", 90.0), ("Feedback", 0.1), ("Mezcla", 0.25)]),
+            ("Doblador", &[("Tiempo ms", 25.0), ("Feedback", 0.0), ("Mezcla", 0.4)]),
+            ("Eco de voz", &[("Tiempo ms", 250.0), ("Feedback", 0.3), ("Mezcla", 0.2), ("Corte graves", 200.0), ("Corte agudos", 6000.0)]),
+            ("Eco largo de guitarra", &[("Tiempo ms", 480.0), ("Feedback", 0.45), ("Mezcla", 0.3), ("Corte agudos", 5000.0)]),
+            ("Ping-pong ancho", &[("Tiempo ms", 375.0), ("Feedback", 0.4), ("Mezcla", 0.3), ("Ping-pong", 1.0)]),
+            ("Dub", &[("Tiempo ms", 600.0), ("Feedback", 0.7), ("Mezcla", 0.35), ("Corte graves", 300.0), ("Corte agudos", 3000.0)]),
             ("Eco corto (slap)", &[("Tiempo ms", 110.0), ("Feedback", 0.1), ("Mezcla", 0.25)]),
             ("Negra a tempo", &[("Sincronía", 1.0), ("División", 2.0), ("Feedback", 0.35), ("Mezcla", 0.25)]),
             ("Corchea con puntillo", &[("Sincronía", 1.0), ("División", 3.0), ("Feedback", 0.45), ("Mezcla", 0.3)]),
@@ -83,6 +96,12 @@ fn lista(k: FxKind) -> &'static [Preset] {
             ("Cinta oscura", &[("Tiempo ms", 420.0), ("Feedback", 0.55), ("Mezcla", 0.3), ("Corte agudos", 2500.0), ("Corte graves", 200.0)]),
         ],
         Reverb => &[
+            ("Habitación chica", &[("Tamaño", 0.25), ("Amortiguación", 0.6), ("Mezcla", 0.2), ("Pre-delay ms", 5.0)]),
+            ("Placa de voz", &[("Tamaño", 0.55), ("Amortiguación", 0.3), ("Mezcla", 0.22), ("Pre-delay ms", 40.0), ("Corte graves", 200.0)]),
+            ("Sala de conciertos", &[("Tamaño", 0.85), ("Amortiguación", 0.35), ("Mezcla", 0.3), ("Pre-delay ms", 25.0)]),
+            ("Catedral", &[("Tamaño", 1.0), ("Amortiguación", 0.2), ("Mezcla", 0.35), ("Pre-delay ms", 60.0)]),
+            ("Batería: ambiente", &[("Tamaño", 0.35), ("Amortiguación", 0.5), ("Mezcla", 0.18), ("Pre-delay ms", 0.0)]),
+            ("Pad etéreo", &[("Tamaño", 0.95), ("Amortiguación", 0.15), ("Mezcla", 0.5), ("Pre-delay ms", 80.0), ("Anchura", 1.0)]),
             ("Habitación", &[("Tamaño", 0.3), ("Amortiguación", 0.5), ("Mezcla", 0.18), ("Pre-delay ms", 5.0)]),
             ("Sala", &[("Tamaño", 0.6), ("Amortiguación", 0.4), ("Mezcla", 0.25), ("Pre-delay ms", 15.0)]),
             ("Catedral", &[("Tamaño", 0.95), ("Amortiguación", 0.25), ("Mezcla", 0.35), ("Pre-delay ms", 40.0)]),
@@ -90,6 +109,10 @@ fn lista(k: FxKind) -> &'static [Preset] {
             ("Ambiente de batería", &[("Tamaño", 0.25), ("Amortiguación", 0.6), ("Mezcla", 0.15), ("Corte graves", 300.0)]),
         ],
         Drive => &[
+            ("Calidez de cinta", &[("Drive dB", 6.0), ("Mezcla", 0.6), ("Tono", 12000.0)]),
+            ("Bajo saturado", &[("Drive dB", 14.0), ("Mezcla", 0.5), ("Tono", 6000.0), ("Salida dB", -4.0)]),
+            ("Voz de radio", &[("Drive dB", 18.0), ("Mezcla", 1.0), ("Tono", 4000.0), ("Salida dB", -6.0)]),
+            ("Fuzz", &[("Drive dB", 30.0), ("Mezcla", 1.0), ("Salida dB", -10.0), ("Modo", 2.0)]),
             ("Calidez", &[("Drive dB", 6.0), ("Mezcla", 0.6), ("Tono", 14000.0)]),
             ("Saturación de válvula", &[("Drive dB", 14.0), ("Mezcla", 1.0), ("Tono", 9000.0), ("Salida dB", -6.0)]),
             ("Distorsión", &[("Drive dB", 30.0), ("Mezcla", 1.0), ("Tono", 6000.0), ("Salida dB", -14.0), ("Modo", 2.0)]),
@@ -156,6 +179,22 @@ fn lista(k: FxKind) -> &'static [Preset] {
         VozAlFrente => &[
             ("Suave", &[("Quitar eco", 0.3), ("Presencia dB", 1.0)]),
             ("Podcast", &[("Quitar eco", 0.7), ("Presencia dB", 3.0), ("Suavidad", 0.6)]),
+        ],
+        FiltroDj => &[
+            ("Barrido de graves", &[("Filtro", -0.6), ("Resonancia", 0.5)]),
+            ("Solo agudos", &[("Filtro", 0.5), ("Resonancia", 0.4)]),
+            ("Telón (casi cerrado)", &[("Filtro", -0.85), ("Resonancia", 0.7)]),
+        ],
+        PuertaRitmica => &[
+            ("Trance 1/16", &[("Patrón", 0.0), ("Profundidad", 1.0), ("Suavizado ms", 2.0)]),
+            ("Respiro suave", &[("Patrón", 1.0), ("Profundidad", 0.6), ("Suavizado ms", 10.0)]),
+            ("Sincopado", &[("Patrón", 3.0), ("Profundidad", 1.0)]),
+        ],
+        Utilidad => &[
+            ("Mono", &[("Mono", 1.0)]),
+            ("Más ancho", &[("Anchura", 1.5)]),
+            ("Bajar 6 dB", &[("Ganancia dB", -6.0)]),
+            ("Subir 6 dB", &[("Ganancia dB", 6.0)]),
         ],
         _ => &[],
     }

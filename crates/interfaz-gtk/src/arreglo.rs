@@ -2519,7 +2519,7 @@ impl Arreglo {
                 cr.rectangle(x, 12.0, 1.0, ALTO_COMPASES - 12.0);
                 let _ = cr.fill();
                 cr.set_source_rgba(0.85, 0.88, 0.92, 0.9);
-                texto(cr, x + 4.0, 20.0, &(k + 1).to_string(), 10.0, true);
+                texto(cr, x + 4.0, 20.0, &(k + 1).to_string(), 11.0, true);
             } else if compas * zoom >= 10.0 {
                 cr.set_source_rgba(1.0, 1.0, 1.0, 0.18);
                 cr.rectangle(x, 18.0, 1.0, ALTO_COMPASES - 18.0);
@@ -2625,7 +2625,7 @@ impl Arreglo {
                 let _ = cr.fill();
             }
             cr.set_source_rgba(0.6, 0.64, 0.7, 1.0);
-            texto(cr, 14.0, y + 26.0, &(k + 1).to_string(), 11.0, true);
+            texto(cr, 14.0, y + 26.0, &(k + 1).to_string(), 12.0, true);
             // Imagen de referencia (si tiene) y el nombre a su lado.
             let x_nombre = if p.icono.is_empty() {
                 34.0
@@ -2639,7 +2639,7 @@ impl Arreglo {
             if nombre.chars().count() > max {
                 nombre = nombre.chars().take(max - 1).collect::<String>() + "…";
             }
-            texto(cr, x_nombre, y + 26.0, &nombre, 12.0, true);
+            texto(cr, x_nombre, y + 26.0, &nombre, 13.0, true);
             let tipo = match p.tipo {
                 nucleo::pista::TipoPista::Instrumento => "Instrumento",
                 nucleo::pista::TipoPista::Video => "Video",
@@ -2647,7 +2647,7 @@ impl Arreglo {
             };
             if h >= 64.0 {
                 cr.set_source_rgba(0.55, 0.58, 0.64, 1.0);
-                texto(cr, 34.0, y + 41.0, tipo, 9.5, false);
+                texto(cr, 34.0, y + 41.0, tipo, 10.5, false);
                 // El nombre del grupo, en una cápsula de su color.
                 if let Some(gr) = grupo {
                     let ancho_tipo = cr.text_extents(tipo).map_or(50.0, |t| t.x_advance());

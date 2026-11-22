@@ -257,7 +257,7 @@ impl Mixer {
             let y = pos_y(engine::fader_pos(10f32.powf(db / 20.0)) as f64);
             cr.rectangle(fx - 8.0, y, 5.0, 1.0);
             let _ = cr.fill();
-            texto(cr, x0 + 4.0, y + 3.0, &format!("{}", db as i32), 7.5, false, false);
+            texto(cr, x0 + 4.0, y + 3.0, &format!("{}", db as i32), 8.5, false, false);
         }
         redondeado(cr, fx, f0 - 2.0, 4.0, f1 - f0 + 4.0, 2.0);
         cr.set_source_rgba(0.0, 0.0, 0.0, 0.7);
@@ -500,7 +500,7 @@ impl Mixer {
             corto = corto.chars().take(11).collect::<String>() + "…";
         }
         cr.set_source_rgb(0.9, 0.92, 0.95);
-        texto(cr, x0 + w / 2.0, 20.0, &corto, 10.5, true, true);
+        texto(cr, x0 + w / 2.0, 20.0, &corto, 11.5, true, true);
         // Panorama.
         let pan = p.pan.get() as f64;
         let (px0, pw, py) = (x0 + 10.0, w - 20.0, 36.0);
@@ -579,7 +579,7 @@ impl Mixer {
             let y = pos_y(engine::fader_pos(10f32.powf(db / 20.0)) as f64);
             cr.rectangle(fx - 8.0, y, 5.0, 1.0);
             let _ = cr.fill();
-            texto(cr, x0 + 4.0, y + 3.0, &format!("{}", db as i32), 7.5, false, false);
+            texto(cr, x0 + 4.0, y + 3.0, &format!("{}", db as i32), 8.5, false, false);
         }
         // Ranura del fader: hendidura oscura con un borde de luz abajo.
         redondeado(cr, fx, f0 - 2.0, 4.0, f1 - f0 + 4.0, 2.0);
@@ -612,7 +612,7 @@ impl Mixer {
         cr.rectangle(mx - 2.0, pos_y(engine::fader_pos(1.0) as f64), 10.0, 1.0);
         let _ = cr.fill();
         cr.set_source_rgb(0.9, 0.92, 0.95);
-        texto(cr, x0 + w / 2.0, h - 14.0, &format!("{} dB", db_txt(p.gain.get())), 10.0, true, true);
+        texto(cr, x0 + w / 2.0, h - 14.0, &format!("{} dB", db_txt(p.gain.get())), 11.5, true, true);
     }
 }
 

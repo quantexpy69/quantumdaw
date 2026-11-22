@@ -42,11 +42,11 @@ window.quantum {
     background: #24272d;
     color: #e6e9ef;
     font-family: "Noto Sans", sans-serif;
-    font-size: 11px;
+    font-size: 12px;
 }
 /* Base pareja para todos los controles: misma altura, mismo radio, misma letra. */
-button { min-height: 26px; border-radius: 7px; font-size: 11px; padding: 0 10px; }
-button.chico { min-height: 24px; padding: 0 8px; font-size: 10.5px; }
+button { min-height: 26px; border-radius: 7px; font-size: 12px; padding: 0 10px; }
+button.chico { min-height: 24px; padding: 0 8px; font-size: 11.5px; }
 dropdown > button { min-height: 26px; padding: 0 8px; }
 spinbutton { min-height: 26px; }
 spinbutton > button { min-height: 24px; min-width: 22px; padding: 0; }
@@ -105,7 +105,7 @@ popovermenubar > item:selected { background: rgba(255,255,255,0.08); color: whit
 }
 .valor { font-size: 15px; font-weight: 800; font-feature-settings: "tnum"; }
 .valor.sonando { color: #4cc38a; }
-.leyenda { font-size: 8px; font-weight: 700; letter-spacing: 1px; color: #6b7280; }
+.leyenda { font-size: 9.5px; font-weight: 700; letter-spacing: 1px; color: #7c8494; }
 /* Paneles pegados entre sí, separados por líneas finas (sin márgenes ni bordes redondeados). */
 .panel {
     background: #202227;
@@ -114,13 +114,13 @@ popovermenubar > item:selected { background: rgba(255,255,255,0.08); color: whit
     border-radius: 0;
     margin: 0;
 }
-.panel .titulo { font-size: 10px; font-weight: 800; letter-spacing: 1px; color: #8b93a3; margin: 10px 12px; }
+.panel .titulo { font-size: 11px; font-weight: 800; letter-spacing: 1px; color: #8b93a3; margin: 10px 12px; }
 .grande { font-size: 18px; font-weight: 800; }
 .centro .detalle { color: #8b93a3; }
 button.reciente { background: transparent; border: none; border-bottom: 1px solid rgba(255,255,255,0.11); border-radius: 0; padding: 4px 8px; min-height: 0; box-shadow: none; }
 button.reciente:hover { background: rgba(255,255,255,0.07); }
 .nombre { font-size: 11.5px; font-weight: 700; }
-.info { color: #8b93a3; font-size: 10px; }
+.info { color: #9aa2b1; font-size: 11px; }
 .fila-pista { background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.07); border-radius: 8px; padding: 6px 12px; min-width: 440px; }
 .fila-pista.elegida { background: rgba(59,111,224,0.22); border-color: rgba(59,111,224,0.7); }
 button.ms { min-width: 24px; min-height: 22px; padding: 0; border-radius: 6px; font-size: 10px; font-weight: 800; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.10); box-shadow: none; color: #c9ced8; }
@@ -138,7 +138,7 @@ button.ms.solo:checked { background: #3b6fe0; color: white; }
 .valor-fx { font-size: 10px; color: #c9d0dc; font-feature-settings: "tnum"; }
 button.chico { min-height: 0; padding: 1px 8px; font-size: 10px; border-radius: 5px; }
 .panel-efectos scale { min-height: 14px; padding: 0; }
-.dato-valor { font-size: 12px; font-weight: 800; font-feature-settings: "tnum"; }
+.dato-valor { font-size: 13px; font-weight: 800; font-feature-settings: "tnum"; }
 /* Inicio compacto: poco relleno, líneas finas y claras entre las partes. */
 .inicio-cabecera { padding: 14px 14px 10px; border-bottom: 1px solid rgba(255,255,255,0.13); }
 .inicio .grande { font-size: 20px; font-weight: 800; letter-spacing: 2px; }
@@ -147,10 +147,10 @@ button.chico { min-height: 0; padding: 1px 8px; font-size: 10px; border-radius: 
 .pestanas button:checked { background: rgba(59,111,224,0.9); color: white; }
 .pestanas-chicas button { padding: 2px 7px; font-size: 10.5px; min-width: 0; }
 .pestanas button:checked, .pestanas-chicas button:checked { background: rgba(59,111,224,0.9); color: white; }
-.rack-titulo { font-size: 10px; font-weight: 800; letter-spacing: 1px; color: #8b93a3; margin-top: 4px; }
+.rack-titulo { font-size: 11px; font-weight: 800; letter-spacing: 1px; color: #8b93a3; margin-top: 4px; }
 .fx-tarjeta { background: linear-gradient(180deg, #2c3038, #23262d); border: 1px solid rgba(255,255,255,0.09); border-radius: 10px; box-shadow: 0 2px 8px rgba(0,0,0,0.35); }
 .fx-cabecera { border-radius: 9px 9px 0 0; padding: 3px 4px; min-height: 28px; }
-.fx-nombre { font-weight: 800; font-size: 11.5px; color: white; text-shadow: 0 1px 1px rgba(0,0,0,0.4); }
+.fx-nombre { font-weight: 800; font-size: 12.5px; color: white; text-shadow: 0 1px 1px rgba(0,0,0,0.4); }
 .fx-formato { font-size: 8.5px; font-weight: 800; color: rgba(255,255,255,0.85); background: rgba(0,0,0,0.25); border-radius: 4px; padding: 0 4px; }
 button.fx-boton { min-width: 20px; min-height: 20px; padding: 1px; background: transparent; border: none; box-shadow: none; color: rgba(255,255,255,0.9); }
 button.fx-boton:hover { background: rgba(0,0,0,0.2); }

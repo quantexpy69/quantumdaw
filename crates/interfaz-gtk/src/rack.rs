@@ -17,16 +17,17 @@ use std::{
 /// Color de cada categoría (cabecera de la tarjeta y arco de las perillas).
 fn color_categoria(f: &engine::Fx) -> (f64, f64, f64) {
     if !nucleo::plugins::formato(f).is_empty() {
-        return (0.55, 0.56, 0.62);
+        return (0.56, 0.58, 0.63);
     }
     match nucleo::efectos::categoria(f.kind) {
-        "EQ" => (0.27, 0.62, 0.95),
-        "Dinámica" => (0.95, 0.6, 0.25),
-        "Espacio" => (0.55, 0.45, 0.95),
-        "Color" => (0.92, 0.38, 0.33),
-        "Modulación" => (0.3, 0.78, 0.7),
-        "Voz" => (0.9, 0.45, 0.72),
-        _ => (0.6, 0.66, 0.74),
+        // Tonos sobrios (de estudio), que no cansan la vista.
+        "EQ" => (0.42, 0.6, 0.8),
+        "Dinámica" => (0.8, 0.6, 0.38),
+        "Espacio" => (0.56, 0.52, 0.8),
+        "Color" => (0.78, 0.46, 0.42),
+        "Modulación" => (0.4, 0.7, 0.66),
+        "Voz" => (0.76, 0.52, 0.66),
+        _ => (0.58, 0.63, 0.7),
     }
 }
 
@@ -166,9 +167,10 @@ impl Rack {
         let (r, g, b) = color_categoria(f);
         let tarjeta = Caja::new(Orientation::Vertical, 0);
         tarjeta.add_css_class("fx-tarjeta");
-        let ancho = if f.kind == engine::FxKind::EqPro { 420 } else { 270 };
+        // Ancho fijo (no se estira a todo el panel); el alto es el del panel.
+        let ancho = if f.kind == engine::FxKind::EqPro { 380 } else { 250 };
         tarjeta.set_size_request(ancho, -1);
-        tarjeta.set_hexpand(true);
+        tarjeta.set_hexpand(false);
         tarjeta.set_vexpand(true);
         if f.bypass.load(Relaxed) {
             tarjeta.set_opacity(0.55);
@@ -178,8 +180,8 @@ impl Rack {
         cab.add_css_class("fx-cabecera");
         let prov = gtk::CssProvider::new();
         prov.load_from_string(&format!(
-            "box {{ background: linear-gradient(180deg, rgba({:.0},{:.0},{:.0},0.95), rgba({:.0},{:.0},{:.0},0.70)); }}",
-            r * 255.0, g * 255.0, b * 255.0, r * 200.0, g * 200.0, b * 200.0
+            "box {{ background: linear-gradient(180deg, rgba({:.0},{:.0},{:.0},0.55), rgba({:.0},{:.0},{:.0},0.35)); border-bottom: 2px solid rgba({:.0},{:.0},{:.0},0.9); }}",
+            r * 200.0, g * 200.0, b * 200.0, r * 150.0, g * 150.0, b * 150.0, r * 255.0, g * 255.0, b * 255.0
         ));
         #[allow(deprecated)]
         cab.style_context().add_provider(&prov, gtk::STYLE_PROVIDER_PRIORITY_USER);
@@ -304,13 +306,15 @@ impl Rack {
         if let Some(ed) = crate::editores::editor(f, sr, Rc::new(move || ec.cambios.set(true))) {
             // Más bajo que en el panel flotante: así entra la tarjeta en el panel de abajo.
             ed.set_content_height(if f.kind == engine::FxKind::EqPro { 150 } else { 110 });
+            // Del ancho de la tarjeta (el editor se adapta).
+            ed.set_content_width(ancho - 24);
             cuerpo.append(&ed);
         }
         // Parámetros: perillas (interruptores y listas para los que son de ese tipo).
         if f.kind != engine::FxKind::EqPro {
             let rejilla = gtk::FlowBox::new();
             rejilla.set_selection_mode(gtk::SelectionMode::None);
-            rejilla.set_max_children_per_line(if ancho > 300 { 6 } else { 4 });
+            rejilla.set_max_children_per_line(if ancho > 300 { 5 } else { 3 });
             rejilla.set_min_children_per_line(3);
             rejilla.set_row_spacing(4);
             rejilla.set_column_spacing(2);
@@ -446,8 +450,8 @@ fn perilla(f: &Arc<engine::Fx>, j: usize, nombre: &'static str, min: f32, max: f
         derecho.connect_pressed(move |_, _, x, y| menu_control(&e, &a2, x, y, &d));
         area.add_controller(derecho);
     }
-    area.set_content_width(66);
-    area.set_content_height(82);
+    area.set_content_width(72);
+    area.set_content_height(90);
     area.set_tooltip_text(Some(nombre));
     let poner = {
         let (f, e) = (f.clone(), e.clone());
@@ -510,10 +514,10 @@ fn perilla(f: &Arc<engine::Fx>, j: usize, nombre: &'static str, min: f32, max: f
             if n.chars().count() > 11 {
                 n = n.chars().take(10).collect::<String>() + "…";
             }
-            cr.set_source_rgba(0.72, 0.75, 0.81, 1.0);
-            texto(cr, cx, h - 18.0, &n, 9.0, false);
-            cr.set_source_rgb(0.93, 0.95, 0.98);
-            texto(cr, cx, h - 5.0, &nucleo::efectos::texto(nombre, v, min, max), 9.5, true);
+            cr.set_source_rgba(0.76, 0.79, 0.85, 1.0);
+            texto(cr, cx, h - 20.0, &n, 10.0, false);
+            cr.set_source_rgb(0.96, 0.97, 0.99);
+            texto(cr, cx, h - 5.0, &nucleo::efectos::texto(nombre, v, min, max), 11.0, true);
         });
     }
     // Arrastrar.
@@ -645,10 +649,11 @@ fn grafica(f: &Arc<engine::Fx>, color: (f64, f64, f64)) -> Option<gtk::DrawingAr
         _ => return None,
     };
     let area = gtk::DrawingArea::new();
-    area.set_content_height(96);
+    area.set_content_height(84);
     area.set_hexpand(true);
     let f = f.clone();
-    let (r, g, b) = color;
+    // En las gráficas, el color de la categoría más claro (se ve mejor sobre el fondo oscuro).
+    let (r, g, b) = (color.0 + (1.0 - color.0) * 0.35, color.1 + (1.0 - color.1) * 0.35, color.2 + (1.0 - color.2) * 0.35);
     area.set_draw_func(move |_, cr, w, h| {
         let (w, h) = (w as f64, h as f64);
         // Pantalla oscura con rejilla.
@@ -658,7 +663,7 @@ fn grafica(f: &Arc<engine::Fx>, color: (f64, f64, f64)) -> Option<gtk::DrawingAr
         cr.rectangle(0.0, 0.0, w, h);
         let _ = cr.set_source(&fondo);
         let _ = cr.fill();
-        cr.set_source_rgba(1.0, 1.0, 1.0, 0.05);
+        cr.set_source_rgba(1.0, 1.0, 1.0, 0.08);
         for k in 1..8 {
             cr.rectangle(w * k as f64 / 8.0, 0.0, 1.0, h);
         }
@@ -667,7 +672,7 @@ fn grafica(f: &Arc<engine::Fx>, color: (f64, f64, f64)) -> Option<gtk::DrawingAr
         }
         let _ = cr.fill();
         let v = |n: &str, d: f32| valor(&f, n).unwrap_or(d) as f64;
-        cr.set_line_width(1.8);
+        cr.set_line_width(2.4);
         cr.set_line_join(cairo::LineJoin::Round);
         // Dibuja una curva y(x) de 0 a 1 con relleno debajo.
         let curva = |cr: &cairo::Context, ys: &dyn Fn(f64) -> f64, base: f64| {
@@ -678,7 +683,7 @@ fn grafica(f: &Arc<engine::Fx>, color: (f64, f64, f64)) -> Option<gtk::DrawingAr
             }
             cr.line_to(w, base);
             cr.close_path();
-            cr.set_source_rgba(r, g, b, 0.18);
+            cr.set_source_rgba(r, g, b, 0.24);
             let _ = cr.fill_preserve();
             cr.new_path();
             for i in 0..=(w as i32) {
@@ -715,7 +720,7 @@ fn grafica(f: &Arc<engine::Fx>, color: (f64, f64, f64)) -> Option<gtk::DrawingAr
                     amp *= fb;
                     k += 1;
                 }
-                cr.set_source_rgba(0.85, 0.88, 0.95, 0.8);
+                cr.set_source_rgba(0.93, 0.95, 0.98, 0.95);
                 texto_izq(cr, 6.0, 12.0, &format!("{:.0} ms · {:.0} %", tiempo * 1000.0, fb * 100.0));
             }
             // Reverb: silencio hasta el pre-delay y la caída (más larga con más tamaño), con la
@@ -736,7 +741,7 @@ fn grafica(f: &Arc<engine::Fx>, color: (f64, f64, f64)) -> Option<gtk::DrawingAr
                 }
                 let _ = cr.fill();
                 curva(cr, &|t| h - 4.0 - env(t * total) * (h - 10.0), h - 4.0);
-                cr.set_source_rgba(0.85, 0.88, 0.95, 0.8);
+                cr.set_source_rgba(0.93, 0.95, 0.98, 0.95);
                 texto_izq(cr, 6.0, 12.0, &format!("caída {:.1} s · pre {:.0} ms", caida, pre * 1000.0));
             }
             // Respuesta en frecuencia (20 Hz – 20 kHz, ±18 dB).
@@ -780,7 +785,7 @@ fn grafica(f: &Arc<engine::Fx>, color: (f64, f64, f64)) -> Option<gtk::DrawingAr
                 cr.rectangle(0.0, h / 2.0, w, 1.0);
                 let _ = cr.fill();
                 curva(cr, &|t| y(db(fx(t))), h / 2.0);
-                cr.set_source_rgba(0.6, 0.64, 0.7, 0.9);
+                cr.set_source_rgba(0.75, 0.79, 0.85, 1.0);
                 for (hz, t) in [("100", 100.0f64), ("1k", 1000.0), ("10k", 10000.0)] {
                     texto_izq(cr, (t / 20.0).log10() / 3.0 * w + 3.0, h - 4.0, hz);
                 }
@@ -804,7 +809,7 @@ fn grafica(f: &Arc<engine::Fx>, color: (f64, f64, f64)) -> Option<gtk::DrawingAr
                 cr.set_source_rgb(r, g, b);
                 cr.set_line_width(2.2);
                 let _ = cr.stroke();
-                cr.set_source_rgba(0.85, 0.88, 0.95, 0.8);
+                cr.set_source_rgba(0.93, 0.95, 0.98, 0.95);
                 texto_izq(cr, 6.0, 12.0, &format!("drive {:+.0} dB", v("Drive", 12.0)));
             }
             // LFO: la onda que mueve el efecto (dos segundos).
@@ -821,7 +826,7 @@ fn grafica(f: &Arc<engine::Fx>, color: (f64, f64, f64)) -> Option<gtk::DrawingAr
                     }
                 };
                 curva(cr, &|t| h / 2.0 - onda(t) * prof * (h / 2.0 - 6.0), h / 2.0);
-                cr.set_source_rgba(0.85, 0.88, 0.95, 0.8);
+                cr.set_source_rgba(0.93, 0.95, 0.98, 0.95);
                 texto_izq(cr, 6.0, 12.0, &format!("{vel:.2} Hz · {:.0} %", prof * 100.0));
             }
             // Puerta rítmica: los 16 pasos del patrón.
@@ -857,7 +862,7 @@ fn grafica(f: &Arc<engine::Fx>, color: (f64, f64, f64)) -> Option<gtk::DrawingAr
                     let s = (tq * 4.0 * PI).sin();
                     h / 2.0 - (s * niveles).round() / niveles * (h / 2.0 - 6.0)
                 }, h / 2.0);
-                cr.set_source_rgba(0.85, 0.88, 0.95, 0.8);
+                cr.set_source_rgba(0.93, 0.95, 0.98, 0.95);
                 texto_izq(cr, 6.0, 12.0, &format!("{bits:.0} bits · ÷{red:.0}"));
             }
             // Campo estéreo: más ancho, más abierto.
@@ -880,7 +885,7 @@ fn grafica(f: &Arc<engine::Fx>, color: (f64, f64, f64)) -> Option<gtk::DrawingAr
                     cr.rectangle(x, y, 2.0, 2.0);
                     let _ = cr.fill();
                 }
-                cr.set_source_rgba(0.85, 0.88, 0.95, 0.8);
+                cr.set_source_rgba(0.93, 0.95, 0.98, 0.95);
                 texto_izq(cr, 6.0, 12.0, &format!("ancho {:.0} %", anchura * 100.0));
             }
         }
@@ -890,7 +895,7 @@ fn grafica(f: &Arc<engine::Fx>, color: (f64, f64, f64)) -> Option<gtk::DrawingAr
 
 fn texto_izq(cr: &cairo::Context, x: f64, y: f64, t: &str) {
     cr.select_font_face("Noto Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
-    cr.set_font_size(9.0);
+    cr.set_font_size(10.5);
     cr.move_to(x, y);
     let _ = cr.show_text(t);
 }

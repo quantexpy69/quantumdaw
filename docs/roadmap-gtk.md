@@ -656,3 +656,20 @@ Fuente: vandeta-audio.com (home y manual, este último leído en parte). Referen
 - **Panel de abajo:** sube sin tope (la página de inicio ya no le impone su alto mínimo al arreglo).
 - **Pendiente de lo pedido:** automatizar la ganancia de entrada (pre-gain) y marcar la pista de referencia necesitan cambios en el motor.
 - Capturas: `capturas-gtk/39-faders-vu.png` y `40-pistas-imagen.png`.
+
+### Avance: efectos más sobrios y legibles, más presets y letra más grande
+- **Vista de efectos:**
+  - Tarjetas de ancho fijo (250 px; el EQ, 380 px) en vez de estirarse a todo el panel; los editores propios toman el ancho de la tarjeta.
+  - Colores de categoría sobrios: cabecera translúcida con una línea de su color abajo.
+  - Gráficas más visibles: líneas más gruesas y claras, rejilla y rótulos más grandes.
+  - Perillas más grandes, con nombre de 10 px y valor de 11 px en negrita.
+- **Más presets:**
+  - Compresor: guitarra acústica, piano, bombo, caja, master suave.
+  - Delay: slapback, doblador, eco de voz, eco largo de guitarra, ping-pong ancho, dub.
+  - Reverb: habitación chica, placa de voz, sala de conciertos, catedral, ambiente de batería, pad etéreo.
+  - Drive: cinta, bajo saturado, voz de radio, fuzz.
+  - EQ: piano claro, caja con cuerpo.
+  - Nuevos: filtro DJ, puerta rítmica y utilidad.
+  - La prueba verifica que cada preset nombra parámetros reales.
+- **Letra más grande en todo el DAW:** base de 12 px; leyendas, información, botones, regla, cabeceras de pista y mixer, un punto más.
+- Captura: `capturas-gtk/41-efectos-sobrios.png`.
