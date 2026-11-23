@@ -55,6 +55,10 @@ pub fn mostrar(sobre: &impl IsA<gtk::Widget>, x: f64, y: f64, items: Vec<Item>) 
                 let b = gtk::Button::new();
                 b.set_child(Some(&fila));
                 b.add_css_class("menu-opcion");
+                // Lo que borra, en rojo.
+                if icono == "user-trash-symbolic" {
+                    b.add_css_class("menu-peligro");
+                }
                 let p = pop.clone();
                 let accion: Rc<dyn Fn()> = Rc::from(accion);
                 b.connect_clicked(move |_| {

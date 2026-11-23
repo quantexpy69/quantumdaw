@@ -2402,32 +2402,44 @@ impl Arreglo {
                 let silenciada = c.gain <= 0.0;
                 let elegida_r = self.e.region.get() == Some((k, j_region));
                 let alfa = if apagada || silenciada { 0.45 } else { 1.0 };
-                redondeado(cr, vx0, ry, (vx1 - vx0).max(3.0), rh, 5.0);
-                cr.set_source_rgba(r, g, b, 0.26 * alfa);
+                // Cuerpo de color pleno (un poco más claro arriba), borde más oscuro; la elegida, con
+                // borde blanco.
+                redondeado(cr, vx0, ry, (vx1 - vx0).max(3.0), rh, 4.0);
+                let cuerpo = cairo::LinearGradient::new(0.0, ry, 0.0, ry + rh);
+                cuerpo.add_color_stop_rgba(0.0, (r * 1.08).min(1.0), (g * 1.08).min(1.0), (b * 1.08).min(1.0), 0.92 * alfa);
+                cuerpo.add_color_stop_rgba(1.0, r * 0.88, g * 0.88, b * 0.88, 0.92 * alfa);
+                let _ = cr.set_source(&cuerpo);
                 let _ = cr.fill_preserve();
                 if elegida_r {
                     cr.set_source_rgba(1.0, 1.0, 1.0, 0.95);
                     cr.set_line_width(2.0);
                 } else {
-                    cr.set_source_rgba(r, g, b, 0.75 * alfa);
+                    cr.set_source_rgba(r * 0.5, g * 0.5, b * 0.5, 0.95 * alfa);
                     cr.set_line_width(1.0);
                 }
                 let _ = cr.stroke();
-                // Barra del título.
+                // Nombre en una etiqueta chica arriba a la izquierda.
                 let _ = cr.save();
-                redondeado(cr, vx0, ry, (vx1 - vx0).max(3.0), rh, 5.0);
+                redondeado(cr, vx0, ry, (vx1 - vx0).max(3.0), rh, 4.0);
                 cr.clip();
-                cr.set_source_rgba(r, g, b, 0.80 * alfa);
-                cr.rectangle(vx0, ry, vx1 - vx0, 15.0);
-                let _ = cr.fill();
                 let nombre = c.buf().map(|b| std::path::Path::new(&b.file).file_stem().map_or(b.file.clone(), |s| s.to_string_lossy().to_string())).unwrap_or_else(|| "MIDI".into());
-                cr.set_source_rgba(1.0, 1.0, 1.0, 0.95 * alfa);
-                texto(cr, x0.max(CABECERA) + 6.0, ry + 11.0, &if silenciada { format!("{nombre} · silenciada") } else { nombre }, 10.0, true);
+                let nombre = if silenciada { format!("{nombre} · silenciada") } else { nombre };
+                cr.select_font_face("Noto Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
+                cr.set_font_size(10.5);
+                let ancho_n = cr.text_extents(&nombre).map_or(40.0, |t| t.x_advance()).min((x1 - x0 - 8.0).max(0.0));
+                let lx = x0.max(CABECERA) + 3.0;
+                redondeado(cr, lx, ry + 2.0, ancho_n + 10.0, 14.0, 3.0);
+                cr.set_source_rgba(r * 0.45, g * 0.45, b * 0.45, 0.85 * alfa);
+                let _ = cr.fill();
+                cr.set_source_rgba(1.0, 1.0, 1.0, 0.97 * alfa);
+                texto(cr, lx + 5.0, ry + 12.5, &nombre, 10.5, true);
+                // Lo de adentro (onda, notas), en un tono oscuro del color de la pista.
+                let (or, og, ob) = (r * 0.28, g * 0.28, b * 0.28);
                 // Onda: el pico de cada columna de píxeles, desde los bloques precalculados.
                 if let Some(buf) = c.buf() {
                     let (medio, amp) = (ry + 15.0 + (rh - 15.0) / 2.0, (rh - 19.0) / 2.0);
                     let por_px = sr / zoom;
-                    cr.set_source_rgba((r * 1.3).min(1.0), (g * 1.3).min(1.0), (b * 1.3).min(1.0), 0.95 * alfa);
+                    cr.set_source_rgba(or, og, ob, 0.9 * alfa);
                     let (desde, hasta) = (vx0.max(CABECERA).floor() as i64, vx1.min(ancho).ceil() as i64);
                     for px in desde..hasta {
                         let t0 = (px as f64 - x0) * por_px;
@@ -2442,19 +2454,19 @@ impl Arreglo {
                     // Región MIDI: sus notas como barritas.
                     let (lo, hi) = notas.iter().fold((127u8, 0u8), |(l, h), n| (l.min(n.key), h.max(n.key)));
                     let rango = (hi.saturating_sub(lo) as f64 + 1.0).max(12.0);
-                    cr.set_source_rgba(1.0, 1.0, 1.0, 0.8 * alfa);
+                    cr.set_source_rgba(or, og, ob, 0.9 * alfa);
                     for n in notas.iter() {
                         let inicio = (c.start as f64 - c.offset as f64 + n.start as f64) / sr;
                         let nx = x_de(inicio);
                         let ny = ry + 17.0 + (rh - 21.0) * (1.0 - (n.key - lo) as f64 / rango);
-                        cr.rectangle(nx, ny, (n.len as f64 / sr * zoom).max(2.0), 2.5);
+                        cr.rectangle(nx, ny, (n.len as f64 / sr * zoom).max(2.0), 3.0);
                     }
                     let _ = cr.fill();
                 }
                 // Fundidos: la parte que se apaga, sombreada, con la línea y su tirador.
                 let (fi, fo) = (c.fade_in as f64 / sr * zoom, c.fade_out as f64 / sr * zoom);
                 let (arriba, abajo) = (ry + 15.0, ry + rh);
-                cr.set_source_rgba(0.0, 0.0, 0.0, 0.38);
+                cr.set_source_rgba(0.0, 0.0, 0.0, 0.32);
                 if fi > 0.5 {
                     cr.move_to(x0, arriba);
                     cr.line_to(x0 + fi, arriba);
@@ -2812,7 +2824,14 @@ impl Arreglo {
             texto(cr, 14.0, y + 26.0, &(k + 1).to_string(), 12.0, true);
             // Imagen de referencia (si tiene) y el nombre a su lado.
             let x_nombre = if p.icono.is_empty() {
-                34.0
+                // Sin imagen elegida: el ícono del tipo de pista, en gris.
+                let tipo_ic = match p.tipo {
+                    nucleo::pista::TipoPista::Instrumento => "teclado",
+                    nucleo::pista::TipoPista::Video => "video",
+                    nucleo::pista::TipoPista::Audio => if p.bus { "bus" } else { "audio" },
+                };
+                crate::iconos_pista::dibujar(cr, tipo_ic, 33.0, y + 13.0, 16.0, (0.62, 0.66, 0.73));
+                56.0
             } else {
                 crate::iconos_pista::dibujar(cr, &p.icono, 33.0, y + 12.0, 18.0, (r, g, b));
                 56.0
@@ -2862,13 +2881,17 @@ impl Arreglo {
             for (i, (t, activo, (ar, ag, ab))) in botones.into_iter().enumerate() {
                 let bx = BOTONES + i as f64 * 28.0;
                 let by = y + h - 30.0;
-                redondeado(cr, bx, by, 24.0, 20.0, 6.0);
+                redondeado(cr, bx, by, 24.0, 20.0, 5.0);
                 if activo {
                     cr.set_source_rgb(ar, ag, ab);
                 } else {
-                    cr.set_source_rgba(1.0, 1.0, 1.0, 0.06);
+                    cr.set_source_rgba(1.0, 1.0, 1.0, 0.07);
                 }
-                let _ = cr.fill();
+                let _ = cr.fill_preserve();
+                // Borde: botones bien distinguibles aunque estén apagados.
+                cr.set_source_rgba(1.0, 1.0, 1.0, if activo { 0.25 } else { 0.16 });
+                cr.set_line_width(1.0);
+                let _ = cr.stroke();
                 cr.set_source_rgba(1.0, 1.0, 1.0, if activo { 1.0 } else { 0.75 });
                 if t == "●" {
                     // Armar: un círculo dibujado (la fuente simple no trae el carácter).

@@ -697,3 +697,9 @@ Fuente: vandeta-audio.com (home y manual, este último leído en parte). Referen
   - Las pistas de video no muestran fader ni vúmetro.
 - El fader de las cabeceras aparece en las pistas de 84 px o más.
 - Captura: `capturas-gtk/43-video.png` (`QUANTUM_IMPORTAR_VIDEO=archivo`, sobre una copia de la canción).
+
+### Avance: pistas bien distinguibles
+- **Regiones de color pleno** (degradé suave) con borde más oscuro; el nombre va en una etiqueta chica arriba a la izquierda; la onda y las notas MIDI, en un tono oscuro del color de la pista.
+- **Cabeceras:** sin imagen elegida se ve el ícono del tipo de pista (onda: audio; teclado: instrumento; flechas: bus; película: video). Los botones tienen borde y se distinguen aunque estén apagados.
+- **Menú contextual:** lo que borra (eliminar, quitar) va en rojo.
+- Captura: `capturas-gtk/44-regiones-color.png`.

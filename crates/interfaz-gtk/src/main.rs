@@ -194,6 +194,9 @@ popover.menu-quantum > contents { padding: 6px; min-width: 250px; }
 button.menu-opcion { min-height: 30px; padding: 0 10px; border-radius: 7px; background: transparent; border: none; box-shadow: none; font-size: 12.5px; color: #e3e7ee; }
 button.menu-opcion:hover { background: rgba(59,111,224,0.28); color: white; }
 .menu-icono { color: #9cc0ff; }
+button.menu-peligro { color: #ff7a70; }
+button.menu-peligro .menu-icono { color: #ff7a70; }
+button.menu-peligro:hover { background: rgba(220,70,60,0.25); }
 .menu-atajo { font-size: 10.5px; color: #7a8291; }
 separator.menu-separador { margin: 4px 6px; background: rgba(255,255,255,0.08); min-height: 1px; }
 button.imagen-pista { padding: 6px; border-radius: 8px; background: transparent; border: 1px solid transparent; box-shadow: none; min-width: 64px; }

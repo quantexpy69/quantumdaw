@@ -142,6 +142,35 @@ pub fn dibujar(cr: &cairo::Context, clave: &str, x: f64, y: f64, t: f64, (r, g, 
             }
             let _ = cr.stroke();
         }
+        "audio" => {
+            // Onda: barras de distinto alto.
+            for (k, alto) in [3.0, 6.0, 9.0, 5.0, 8.0, 4.0].iter().enumerate() {
+                let x = 3.0 + k as f64 * 2.8;
+                cr.move_to(x, 10.0 - alto);
+                cr.line_to(x, 10.0 + alto);
+            }
+            let _ = cr.stroke();
+        }
+        "bus" => {
+            // Tres líneas que se juntan.
+            for y0 in [3.0, 10.0, 17.0] {
+                cr.move_to(2.0, y0);
+                cr.line_to(10.0, 10.0);
+            }
+            cr.line_to(18.0, 10.0);
+            let _ = cr.stroke();
+        }
+        "video" => {
+            // Película: rectángulo con perforaciones.
+            cr.rectangle(2.0, 4.0, 16.0, 12.0);
+            let _ = cr.stroke();
+            for k in 0..4 {
+                let x = 3.5 + k as f64 * 3.8;
+                cr.rectangle(x, 5.5, 1.8, 1.8);
+                cr.rectangle(x, 12.7, 1.8, 1.8);
+            }
+            let _ = cr.fill();
+        }
         _ => {
             // Efectos: una chispa.
             for k in 0..4 {
