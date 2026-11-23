@@ -199,7 +199,25 @@ impl Mixer {
                     crate::rack::menu_insert(&m.e, &m.area, x, y, cadena, ((y - INSERTS) / RANURA) as usize);
                     return;
                 }
-                _ => return,
+                _ => {
+                    // Resto de la tira de una pista o bus: su menú (eliminar, duplicar).
+                    let Some(k) = tira else { return };
+                    let nombre = m.e.pistas.borrow().get(k).map(|p| p.nombre.clone()).unwrap_or_default();
+                    m.e.elegida.set(Some(k));
+                    let (a1, a2) = (m.area.clone(), m.area.clone());
+                    crate::menu::mostrar(&m.area, x, y, vec![
+                        crate::menu::Item::Titulo(nombre.to_uppercase()),
+                        crate::menu::opcion("edit-copy-symbolic", "Duplicar", "", move || {
+                            let _ = a1.activate_action("app.duplicar", None);
+                        }),
+                        crate::menu::Item::Separador,
+                        crate::menu::opcion("user-trash-symbolic", "Eliminar pista", "", move || {
+                            let _ = a2.activate_action("app.eliminar", None);
+                        }),
+                    ]);
+                    m.area.queue_draw();
+                    return;
+                }
             };
             crate::rack::menu_control(&m.e, &m.area, x, y, &destino);
         });

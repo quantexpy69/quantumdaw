@@ -2762,6 +2762,11 @@ fn construir(app: &Application) {
                         if let Ok(id) = std::env::var("QUANTUM_PRUEBA_HERRAMIENTA") {
                             biblioteca::abrir_herramienta(&e, &id, Some(2));
                         }
+                        // QUANTUM_PRUEBA_ELIMINAR=k: elimina esa pista al abrir (pruebas).
+                        if let Some(k) = std::env::var("QUANTUM_PRUEBA_ELIMINAR").ok().and_then(|v| v.parse::<usize>().ok()) {
+                            e.elegida.set(Some(k));
+                            app.activate_action("eliminar", None);
+                        }
                         // QUANTUM_PRUEBA_ROLL: pista de instrumento con acordes en el piano roll, con
                         // notas elegidas y un rectángulo de selección (capturas).
                         if std::env::var_os("QUANTUM_PRUEBA_ARREGLO").is_some() {

@@ -103,6 +103,23 @@ pub fn llenar(e: &Rc<App>, k: Option<usize>, caja: &Caja) {
     cabecera.append(&punto);
     cabecera.append(&nombre_e);
     cabecera.append(&tipo_l);
+    let borrar = Button::from_icon_name("user-trash-symbolic");
+    borrar.add_css_class("flat");
+    borrar.add_css_class("menu-peligro");
+    borrar.set_tooltip_text(Some(if es_bus { "Eliminar este bus" } else { "Eliminar esta pista" }));
+    {
+        let e = e.clone();
+        borrar.connect_clicked(move |_| {
+            e.elegida.set(Some(k));
+            let v = e.ventana.borrow().clone();
+            if let Some(v) = v {
+                gtk::glib::idle_add_local_once(move || {
+                    let _ = v.activate_action("app.eliminar", None);
+                });
+            }
+        });
+    }
+    cabecera.append(&borrar);
     caja.append(&cabecera);
     // Color de la pista.
     let colores = gtk::FlowBox::new();
