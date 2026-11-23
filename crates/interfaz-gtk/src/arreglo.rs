@@ -23,6 +23,23 @@ enum Modo {
     FundidoSalida,
     /// Estirar o encoger en el tiempo sin cambiar el tono, desde la esquina de abajo a la derecha.
     Estirar,
+    /// Ganancia del clip: la línea de arriba, que se arrastra hacia arriba o abajo.
+    Ganancia,
+}
+
+/// Rango de la línea de ganancia de los clips (dB): abajo del todo y arriba del todo.
+const GAN_MIN: f64 = -48.0;
+const GAN_MAX: f64 = 12.0;
+
+/// Altura de la línea de ganancia de un clip (cuerpo desde `ry`, alto `rh`): 0 dB cerca de arriba.
+fn y_ganancia(ry: f64, rh: f64, gain: f32) -> f64 {
+    let db = if gain <= 0.0 { GAN_MIN } else { (20.0 * (gain as f64).log10()).clamp(GAN_MIN, GAN_MAX) };
+    let t = (db - GAN_MIN) / (GAN_MAX - GAN_MIN);
+    ry + rh - 5.0 - t * (rh - 24.0).max(4.0)
+}
+
+fn texto_db(gain: f32) -> String {
+    if gain <= 0.0 { "−∞ dB".into() } else { format!("{:+.1} dB", 20.0 * gain.log10()) }
 }
 
 /// Arrastre en curso: la región (pista e índice), qué se hace y cómo estaba al empezar.
@@ -305,6 +322,19 @@ impl Arreglo {
                 let _ = a.area.activate_action("app.abrir-editor", None);
                 return;
             }
+            // Doble clic en la línea de ganancia de un clip: 0 dB.
+            if n == 2 && x > CABECERA
+                && let Some((k, j, Modo::Ganancia)) = a.region_en(x, y)
+            {
+                a.e.paso(false);
+                if let Some(c) = a.e.pistas.borrow_mut().get_mut(k).and_then(|p| p.clips.get_mut(j)) {
+                    c.gain = 1.0;
+                }
+                a.e.cambios.set(true);
+                a.e.reconstruir();
+                a.area.queue_draw();
+                return;
+            }
             // Doble clic en la región de una pista de video: el visor.
             if n == 2 && x > CABECERA
                 && let Some((k, _, _)) = a.pista_en(y)
@@ -579,6 +609,7 @@ impl Arreglo {
             }
             let nombre = match (a.e.herramienta.get(), bajo) {
                 (0, Some((_, _, Modo::Estirar))) => "se-resize",
+                (0, Some((_, _, Modo::Ganancia))) => "ns-resize",
                 (0, Some((_, _, Modo::FundidoEntrada | Modo::FundidoSalida))) => "e-resize",
                 (0, Some((_, _, m))) if m != Modo::Mover => "col-resize",
                 (0, Some(_)) => "default",
@@ -835,6 +866,8 @@ impl Arreglo {
                     Modo::FundidoSalida
                 } else if x1 - x <= 10.0 && y >= ry + rh - 10.0 && x1 - x0 > 30.0 {
                     Modo::Estirar
+                } else if (y - y_ganancia(ry, rh, c.gain)).abs() <= 4.0 && x - x0 > borde && x1 - x > borde && rh >= 30.0 {
+                    Modo::Ganancia
                 } else if x - x0 <= borde {
                     Modo::Inicio
                 } else if x1 - x <= borde {
@@ -1047,6 +1080,14 @@ impl Arreglo {
         let destino = self.pista_en(a.y0 + dy).map_or(-1.0, |(k, _, _)| k as f64);
         let mut pistas = self.e.pistas.borrow_mut();
         match a.modo {
+            Modo::Ganancia => {
+                // Arriba sube, abajo baja (0.15 dB por píxel); en −48 dB queda en silencio.
+                let db0 = if o.gain <= 0.0 { GAN_MIN } else { 20.0 * (o.gain as f64).log10() };
+                let db = (db0 - dy * 0.15).clamp(GAN_MIN, GAN_MAX);
+                if let Some(c) = pistas[a.pista].clips.get_mut(a.region) {
+                    c.gain = if db <= GAN_MIN + 0.05 { 0.0 } else { 10f64.powf(db / 20.0) as f32 };
+                }
+            }
             Modo::Estirar => {
                 // Solo se muestra el largo nuevo; el audio se procesa al soltar.
                 let fin = (self.ajustar((o.start + o.len) as f64 / sr + dx / zoom) * sr).round() as i64;
@@ -1122,6 +1163,7 @@ impl Arreglo {
                     }
                     Modo::FundidoEntrada => d.fade_in = c.fade_in.min(d.len.saturating_sub(d.fade_out)),
                     Modo::FundidoSalida => d.fade_out = c.fade_out.min(d.len.saturating_sub(d.fade_in)),
+                    Modo::Ganancia => d.gain = c.gain,
                     Modo::Estirar => {}
                 }
             }
@@ -1428,6 +1470,9 @@ impl Arreglo {
         *self.e.acordes.borrow_mut() = ["Am", "F", "C", "G"].iter().enumerate().map(|(i, n)| nucleo::acordes::Acorde { inicio: i as f64 * 2.0 * c, fin: (i as f64 + 1.0) * 2.0 * c, nombre: n.to_string() }).collect();
         self.rango.set(Some((2.0 * c, 5.0 * c, 1, 2)));
         self.hover.set(Some((0, 0)));
+        if let Some(c) = self.e.pistas.borrow_mut().get_mut(0).and_then(|p| p.clips.get_mut(0)) {
+            c.gain = 0.5;
+        }
         nucleo::pista::agrupar(&mut self.e.pistas.borrow_mut(), &mut self.e.grupos.borrow_mut(), &[0, 1]);
         *self.e.marcadores.borrow_mut() = vec![(0.0, "Intro".into()), (4.0 * c, "Estrofa".into()), (6.0 * c, "Coro".into())];
         for (k, icono) in ["bateria", "percusion", "bajo", "teclado"].iter().enumerate() {
@@ -2253,6 +2298,10 @@ impl Arreglo {
             (_, _, Modo::FundidoEntrada) => Some("Fundido de entrada: arrastra".into()),
             (_, _, Modo::FundidoSalida) => Some("Fundido de salida: arrastra".into()),
             (_, _, Modo::Estirar) => Some("Estirar o encoger sin cambiar el tono".into()),
+            (k, j, Modo::Ganancia) => {
+                let g = self.e.pistas.borrow().get(k).and_then(|p| p.clips.get(j)).map_or(1.0, |c| c.gain);
+                Some(format!("Ganancia del clip: {} · arrastra arriba o abajo · doble clic: 0 dB", texto_db(g)))
+            }
             (_, _, Modo::Inicio) => Some("Recortar el inicio".into()),
             (_, _, Modo::Fin) => Some("Recortar el final".into()),
             _ => None,
@@ -2462,6 +2511,27 @@ impl Arreglo {
                         cr.rectangle(nx, ny, (n.len as f64 / sr * zoom).max(2.0), 3.0);
                     }
                     let _ = cr.fill();
+                }
+                // Línea de ganancia del clip, con su tirador al centro de lo visible (y los dB al pasar
+                // el mouse o mientras se arrastra).
+                if rh >= 30.0 {
+                    let yg = y_ganancia(ry, rh, c.gain);
+                    let activa = self.hover.get() == Some((k, j_region)) || self.arrastre.borrow().as_ref().is_some_and(|ar| ar.modo == Modo::Ganancia && ar.pista == k && ar.region == j_region);
+                    cr.set_source_rgba(1.0, 1.0, 1.0, if activa { 0.85 } else { 0.4 });
+                    cr.rectangle(vx0.max(CABECERA), yg - 0.6, vx1.min(ancho) - vx0.max(CABECERA), 1.2);
+                    let _ = cr.fill();
+                    if activa {
+                        let cx = (vx0.max(CABECERA) + vx1.min(ancho)) / 2.0;
+                        redondeado(cr, cx - 5.0, yg - 4.0, 10.0, 8.0, 2.0);
+                        cr.set_source_rgb(1.0, 1.0, 1.0);
+                        let _ = cr.fill();
+                        let t = texto_db(c.gain);
+                        redondeado(cr, cx + 9.0, yg - 8.0, 56.0, 15.0, 3.0);
+                        cr.set_source_rgba(0.08, 0.09, 0.11, 0.9);
+                        let _ = cr.fill();
+                        cr.set_source_rgb(1.0, 1.0, 1.0);
+                        texto(cr, cx + 14.0, yg + 3.0, &t, 10.0, true);
+                    }
                 }
                 // Fundidos: la parte que se apaga, sombreada, con la línea y su tirador.
                 let (fi, fo) = (c.fade_in as f64 / sr * zoom, c.fade_out as f64 / sr * zoom);

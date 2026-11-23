@@ -703,3 +703,9 @@ Fuente: vandeta-audio.com (home y manual, este último leído en parte). Referen
 - **Cabeceras:** sin imagen elegida se ve el ícono del tipo de pista (onda: audio; teclado: instrumento; flechas: bus; película: video). Los botones tienen borde y se distinguen aunque estén apagados.
 - **Menú contextual:** lo que borra (eliminar, quitar) va en rojo.
 - Captura: `capturas-gtk/44-regiones-color.png`.
+
+### Avance: ganancia de cada clip
+- **Línea de ganancia** en la parte de arriba de cada clip (0 dB cerca del borde de arriba, −48 dB abajo), tenue siempre y marcada con su tirador y los dB al pasar el mouse o arrastrar.
+- Arrastrar arriba o abajo cambia la ganancia del clip (0.15 dB por píxel, de −48 a +12 dB; en −48 queda en silencio). La onda crece o se achica. Doble clic: 0 dB. Cursor ↕ y ayuda con el valor.
+- En un grupo con edición vinculada, las regiones que empiezan juntas cambian igual. Se deshace y se guarda (la ganancia de la región ya era parte del formato).
+- Captura: `capturas-gtk/45-ganancia-clip.png`.
