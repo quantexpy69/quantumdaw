@@ -23,6 +23,7 @@ mod editores;
 mod editor_audio;
 mod master;
 mod region_ui;
+mod separar_ui;
 
 use gtk::prelude::*;
 use gtk::{Align, Application, ApplicationWindow, Box as Caja, Button, CssProvider, Image, Label, Orientation, ToggleButton, gdk, gio, glib};
@@ -2633,6 +2634,10 @@ fn construir(app: &Application) {
                             let t = e.importar_video(PathBuf::from(v));
                             println!("{t}");
                         }
+                        // QUANTUM_PRUEBA_SEPARAR=1: abre el separador con la región de la pista 3.
+                        if std::env::var_os("QUANTUM_PRUEBA_SEPARAR").is_some() {
+                            separar_ui::abrir(&e, 2, 0);
+                        }
                         // QUANTUM_INSPECTOR=1: abre el inspector (capturas).
                         if std::env::var_os("QUANTUM_INSPECTOR").is_some() {
                             app.activate_action("inspector", None);
@@ -2904,6 +2909,12 @@ fn capturar_si_se_pide(app: &Application, ventana: &gtk::Window) {
     glib::timeout_add_local_once(std::time::Duration::from_millis(espera), move || {
         // La foto se saca justo después de que GTK termina de dibujar un cuadro (si no, un cambio
         // de tamaño a mitad de camino la deja vacía).
+        // QUANTUM_CAPTURA_VENTANA=ultima: la última ventana abierta (un diálogo) en vez de la principal.
+        let ventana = if std::env::var("QUANTUM_CAPTURA_VENTANA").as_deref() == Ok("ultima") {
+            gtk::Window::list_toplevels().into_iter().filter_map(|w| w.downcast::<gtk::Window>().ok()).filter(|w| w.is_visible() && w != &ventana).last().unwrap_or(ventana)
+        } else {
+            ventana
+        };
         let Some(reloj) = ventana.frame_clock() else { return };
         let hecho = Rc::new(Cell::new(false));
         let (v2, app2, ruta2, hecho2) = (ventana.clone(), app.clone(), ruta.clone(), hecho.clone());

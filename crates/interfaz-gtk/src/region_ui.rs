@@ -3,7 +3,7 @@
 //! invertir, duplicar, dividir en el cursor, silenciar y borrar. Todo se deshace.
 use crate::App;
 use gtk::prelude::*;
-use gtk::{Box as Caja, Button, Label, Orientation, glib};
+use gtk::glib;
 use nucleo::edicion::{self, Proceso};
 use std::{rc::Rc, sync::mpsc};
 
@@ -146,66 +146,39 @@ pub fn borrar(e: &Rc<App>, k: usize, j: usize) {
 
 /// Menú de la región (clic derecho), apuntando a (x, y) de `sobre`.
 pub fn menu(e: &Rc<App>, k: usize, j: usize, sobre: &impl IsA<gtk::Widget>, x: f64, y: f64) {
-    let Some((c, _)) = region(e, k, j) else { return };
+    use crate::menu::{Item, mostrar, opcion};
+    let Some((c, nombre)) = region(e, k, j) else { return };
     let es_midi = c.notes().is_some();
-    let pop = gtk::Popover::new();
-    pop.set_parent(sobre);
-    pop.set_pointing_to(Some(&gtk::gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
-    pop.set_has_arrow(false);
-    pop.add_css_class("menu-region");
-    let caja = Caja::new(Orientation::Vertical, 1);
-    caja.set_margin_top(6);
-    caja.set_margin_bottom(6);
-    caja.set_margin_start(6);
-    caja.set_margin_end(6);
-    let seccion = |t: &str| {
-        let l = Label::new(Some(t));
-        l.add_css_class("leyenda");
-        l.set_xalign(0.0);
-        l.set_margin_top(4);
-        l.set_margin_start(6);
-        l
+    let con = |f: Box<dyn Fn(&Rc<App>)>| {
+        let e = e.clone();
+        move || f(&e)
     };
-    type Accion = Box<dyn Fn(&Rc<App>)>;
-    let mut items: Vec<(Option<&str>, &str, Accion)> = vec![];
+    let mut items = vec![Item::Titulo(nombre.to_uppercase())];
     if !es_midi {
-        items.push((Some("NIVEL"), "Normalizar a −1 dBFS (pico)", Box::new(move |e| normalizar(e, k, j, None))));
-        items.push((None, "Normalizar a −14 LUFS", Box::new(move |e| normalizar(e, k, j, Some(-14.0)))));
-        items.push((None, "Normalizar a −23 LUFS (broadcast)", Box::new(move |e| normalizar(e, k, j, Some(-23.0)))));
+        let s2: gtk::Widget = sobre.clone().upcast();
+        items.push(opcion("audio-x-generic-symbolic", "Abrir en el editor de audio", "", move || {
+            let _ = s2.activate_action("app.abrir-editor-audio", None);
+        }));
+        items.push(opcion("view-dual-symbolic", "Separar en pistas (IA)…", "", con(Box::new(move |e| crate::separar_ui::abrir(e, k, j)))));
+        items.push(Item::Separador);
+        items.push(opcion("audio-volume-high-symbolic", "Normalizar a −1 dBFS (pico)", "", con(Box::new(move |e| normalizar(e, k, j, None)))));
+        items.push(opcion("audio-volume-medium-symbolic", "Normalizar a −14 LUFS", "", con(Box::new(move |e| normalizar(e, k, j, Some(-14.0))))));
+        items.push(opcion("audio-volume-low-symbolic", "Normalizar a −23 LUFS (broadcast)", "", con(Box::new(move |e| normalizar(e, k, j, Some(-23.0))))));
     }
-    items.push((Some("TONO"), "Subir un semitono", Box::new(move |e| procesar(e, k, j, Proceso::Tono(1.0)))));
-    items.push((None, "Bajar un semitono", Box::new(move |e| procesar(e, k, j, Proceso::Tono(-1.0)))));
-    items.push((None, "Subir una octava", Box::new(move |e| procesar(e, k, j, Proceso::Tono(12.0)))));
-    items.push((None, "Bajar una octava", Box::new(move |e| procesar(e, k, j, Proceso::Tono(-12.0)))));
-    items.push((Some("VELOCIDAD (sin cambiar el tono)"), "Mitad de velocidad (50 %)", Box::new(move |e| procesar(e, k, j, Proceso::Velocidad(50.0)))));
-    items.push((None, "Doble de velocidad (200 %)", Box::new(move |e| procesar(e, k, j, Proceso::Velocidad(200.0)))));
-    items.push((Some("EDITAR"), "Duplicar", Box::new(move |e| duplicar(e, k, j))));
-    items.push((None, "Dividir en el cursor", Box::new(move |e| dividir(e, k, j))));
+    items.push(Item::Separador);
+    items.push(opcion("go-up-symbolic", "Subir un semitono", "", con(Box::new(move |e| procesar(e, k, j, Proceso::Tono(1.0))))));
+    items.push(opcion("go-down-symbolic", "Bajar un semitono", "", con(Box::new(move |e| procesar(e, k, j, Proceso::Tono(-1.0))))));
+    items.push(opcion("go-top-symbolic", "Subir una octava", "", con(Box::new(move |e| procesar(e, k, j, Proceso::Tono(12.0))))));
+    items.push(opcion("go-bottom-symbolic", "Bajar una octava", "", con(Box::new(move |e| procesar(e, k, j, Proceso::Tono(-12.0))))));
+    items.push(opcion("media-seek-backward-symbolic", "Mitad de velocidad (sin cambiar el tono)", "", con(Box::new(move |e| procesar(e, k, j, Proceso::Velocidad(50.0))))));
+    items.push(opcion("media-seek-forward-symbolic", "Doble de velocidad (sin cambiar el tono)", "", con(Box::new(move |e| procesar(e, k, j, Proceso::Velocidad(200.0))))));
+    items.push(Item::Separador);
+    items.push(opcion("edit-copy-symbolic", "Duplicar", "", con(Box::new(move |e| duplicar(e, k, j)))));
+    items.push(opcion("edit-cut-symbolic", "Dividir en el cursor", "", con(Box::new(move |e| dividir(e, k, j)))));
     if !es_midi {
-        items.push((None, "Invertir (al revés)", Box::new(move |e| procesar(e, k, j, Proceso::Invertir))));
+        items.push(opcion("object-flip-horizontal-symbolic", "Invertir (al revés)", "", con(Box::new(move |e| procesar(e, k, j, Proceso::Invertir)))));
     }
-    items.push((None, if c.gain > 0.0 { "Silenciar" } else { "Activar" }, Box::new(move |e| silenciar(e, k, j))));
-    items.push((None, "Borrar", Box::new(move |e| borrar(e, k, j))));
-    for (sec, t, f) in items {
-        if let Some(s) = sec {
-            caja.append(&seccion(s));
-        }
-        let b = Button::with_label(t);
-        b.add_css_class("fila-cancion");
-        if let Some(l) = b.child().and_downcast::<Label>() {
-            l.set_xalign(0.0);
-        }
-        let (e, pop2) = (e.clone(), pop.clone());
-        b.connect_clicked(move |_| {
-            pop2.popdown();
-            f(&e);
-        });
-        caja.append(&b);
-    }
-    pop.set_child(Some(&caja));
-    pop.connect_closed(|p| {
-        let p = p.clone();
-        glib::idle_add_local_once(move || p.unparent());
-    });
-    pop.popup();
+    items.push(opcion("audio-volume-muted-symbolic", if c.gain > 0.0 { "Silenciar" } else { "Activar" }, "", con(Box::new(move |e| silenciar(e, k, j)))));
+    items.push(opcion("user-trash-symbolic", "Borrar", "Supr", con(Box::new(move |e| borrar(e, k, j)))));
+    mostrar(sobre, x, y, items);
 }
