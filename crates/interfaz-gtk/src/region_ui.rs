@@ -159,6 +159,10 @@ pub fn menu(e: &Rc<App>, k: usize, j: usize, sobre: &impl IsA<gtk::Widget>, x: f
         items.push(opcion("audio-x-generic-symbolic", "Abrir en el editor de audio", "", move || {
             let _ = s2.activate_action("app.abrir-editor-audio", None);
         }));
+        let s3: gtk::Widget = sobre.clone().upcast();
+        items.push(opcion("audio-input-microphone-symbolic", "Afinar la voz…", "", move || {
+            let _ = s3.activate_action("app.abrir-afinacion", None);
+        }));
         items.push(opcion("view-dual-symbolic", "Separar en pistas (IA)…", "", con(Box::new(move |e| crate::separar_ui::abrir(e, k, j)))));
         items.push(Item::Separador);
         items.push(opcion("audio-volume-high-symbolic", "Normalizar a −1 dBFS (pico)", "", con(Box::new(move |e| normalizar(e, k, j, None)))));

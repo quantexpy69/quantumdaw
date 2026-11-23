@@ -24,6 +24,7 @@ mod editor_audio;
 mod master;
 mod region_ui;
 mod separar_ui;
+mod afinacion_ui;
 
 use gtk::prelude::*;
 use gtk::{Align, Application, ApplicationWindow, Box as Caja, Button, CssProvider, Image, Label, Orientation, ToggleButton, gdk, gio, glib};
@@ -1465,6 +1466,8 @@ fn construir(app: &Application) {
     abajo_pila.add_titled(&patron.raiz, Some("patron"), "Patrón");
     let ed_audio = editor_audio::EditorAudio::nuevo(&estado);
     abajo_pila.add_titled(&ed_audio.raiz, Some("audio"), "Audio");
+    let afinacion = afinacion_ui::Afinacion::nueva(&estado);
+    abajo_pila.add_titled(&afinacion.raiz, Some("afinacion"), "Afinación");
     let rack = rack::Rack::nuevo(&estado);
     abajo_pila.add_titled(&rack.raiz, Some("efectos"), "Efectos");
     let teclado = teclado::Teclado::nuevo(&estado);
@@ -2204,6 +2207,18 @@ fn construir(app: &Application) {
             }
         }));
     }
+    // Afinación de voz (panel de abajo): la región de audio elegida.
+    {
+        let (app2, ap) = (app.clone(), abajo_pila.clone());
+        accion("abrir-afinacion", Box::new(move || {
+            ap.set_visible_child_name("afinacion");
+            if let Some(a) = app2.lookup_action("panel").and_downcast::<gio::SimpleAction>()
+                && a.state().and_then(|s| s.get::<bool>()) == Some(false)
+            {
+                a.activate(None);
+            }
+        }));
+    }
     // Editor de audio (panel de abajo): la región de audio elegida.
     {
         let (app2, ap) = (app.clone(), abajo_pila.clone());
@@ -2663,10 +2678,21 @@ fn construir(app: &Application) {
                             }
                         }
                         e.region.set(None);
+                        // QUANTUM_REGION=k,j: deja elegida esa región (pruebas y capturas).
+                        if let Some((k, j)) = std::env::var("QUANTUM_REGION").ok().and_then(|v| {
+                            let (a, b) = v.split_once(',')?;
+                            Some((a.trim().parse().ok()?, b.trim().parse().ok()?))
+                        }) {
+                            e.region.set(Some((k, j)));
+                        }
                         // QUANTUM_PRUEBA_ROLL: pista de instrumento con acordes en el piano roll, con
                         // notas elegidas y un rectángulo de selección (capturas).
                         if std::env::var_os("QUANTUM_PRUEBA_ARREGLO").is_some() {
                             arr.prueba();
+                        }
+                        // QUANTUM_PRUEBA_AFINAR=1: sube dos semitonos las notas de la región elegida y aplica.
+                        if std::env::var_os("QUANTUM_PRUEBA_AFINAR").is_some() {
+                            afinacion.prueba();
                         }
                         if std::env::var_os("QUANTUM_PRUEBA_PATRON").is_some() {
                             patron.prueba();
@@ -2843,6 +2869,9 @@ fn construir(app: &Application) {
             }
             if ed_audio.raiz.is_mapped() {
                 ed_audio.tick();
+            }
+            if afinacion.raiz.is_mapped() {
+                afinacion.tick();
             }
             if patron.raiz.is_mapped() {
                 patron.tick();

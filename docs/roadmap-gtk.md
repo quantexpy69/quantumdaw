@@ -501,8 +501,8 @@ Referencia: lista de funciones de un DAW comercial, **sin usar nada de esa marca
 | Amplificadores de guitarra y bajo | Amplis vintage y modernos, gabinetes, pedales y presets propios | Efectos internos del motor |
 | Biblioteca de samples con tempo y tono | Loops y samples que se ajustan al tempo y la tonalidad de la canción al soltarlos | Biblioteca (preescucha), `engine::stretch` y `pitch_shift` |
 | Vistas generales | Vista general de canales y del arreglo completo para navegar la sesión | Mixer y arreglo |
-| Afinación de voz propia | Corrección transparente o con efecto, formantes, presets, modo de baja latencia y que siga la pista de acordes y tonalidad | Pista de acordes (nueva), Voz Limpia (pendiente) |
-| Separación en stems y audio a MIDI | Voz, batería, bajo, guitarra, piano y otros; convertir interpretaciones de audio a MIDI | Separador IA (CPU y GPU, pendiente en GTK) |
+| Afinación de voz propia | Corrección transparente o con efecto, formantes, presets, modo de baja latencia y que siga la pista de acordes y tonalidad | Pestaña «Afinación» (notas, escala, enderezar, vibrato), pista de acordes; Voz Limpia (pendiente) |
+| Separación en stems y audio a MIDI | Voz, batería, bajo, guitarra, piano y otros; convertir interpretaciones de audio a MIDI | Separador IA (CPU y GPU, ya en GTK) |
 | Más efectos e instrumentos | Más de 45 efectos y 9 instrumentos propios | Catálogo de efectos y sintetizador |
 | Herramientas de IA para la voz y acompañamientos | Aislar, transformar voces y generar acompañamientos según tempo y estilo | Separador IA |
 | Arrastrar y soltar en todo | Archivos, efectos, instrumentos y regiones | Archivos y regiones ya; faltan efectos e instrumentos sobre las pistas |
@@ -552,7 +552,7 @@ Fuente: vandeta-audio.com (home y manual, este último leído en parte). Referen
 | Grabación | Punch in/out, loop con reemplazar o guardar tomas, 32 pistas armadas, compensación de latencia de entrada | 🟡 grabación armada; faltan punch y tomas |
 | Comping | Versiones de pista, carriles y tomas | ⬜ |
 | Automatización | Moduladores: macros, LFO sincronizados, envolventes, MIDI learn | 🟡 automatización de volumen y panorama |
-| IA y audio | Separación en 4 o 6 stems, reverb inversa | ⬜ en GTK (el separador existe en el motor) |
+| IA y audio | Separación en 4 o 6 stems, reverb inversa | 🟡 separador en GTK; falta reverb inversa |
 | Lanzador | Clip launcher con escenas desde las secciones | ⬜ |
 | Exportar | Mezcla y stems a 44.1–96 kHz, 16/24/32 bits; exportar MIDI | 🟡 falta exportar MIDI |
 | Proyecto | Autoguardado con recuperación, plantillas, demos | 🟡 autoguardado; faltan plantillas y recuperación |
@@ -714,3 +714,17 @@ Fuente: vandeta-audio.com (home y manual, este último leído en parte). Referen
 - **Medido** mientras suena: el arreglo no se redibuja entero y el reloj de la interfaz tarda 0.06 ms por vuelta. Lo entrecortado era el cursor: avanzaba con un temporizador de 30 cuadros por segundo, desfasado del refresco de la pantalla, y se movía cambiando el margen de un widget (GTK recalculaba la disposición en cada salto).
 - **Cursor de reproducción** en una capa propia que se dibuja sola, movida con cada cuadro de la pantalla (reloj de cuadros de GTK, al ritmo del monitor), sin recalcular la disposición; con cabeza en la regla. El seguimiento de la vista también va con cada cuadro.
 - **Vista de efectos:** las perillas y gráficas solo se redibujan si cambió algún valor (antes, todas a 30 cuadros por segundo).
+
+### Avance: separar en pistas (IA)
+- **Ventana «Separar en pistas (IA)»** desde el menú de la región: voz, batería, bajo, guitarra, piano y otros (las que se elijan; lo demás puede ir junto en «Resto»), motor de procesador o de GPU NVIDIA con su instalación, avance y cancelar.
+- Las pistas nuevas se escriben como WAV en la canción, quedan alineadas con la región, con el color y el ícono de su instrumento, y la región original se silencia (Ctrl+Z lo deshace).
+- Los hilos del separador dependen del largo del audio (con audio corto y muchos hilos se caía). La lógica está en `nucleo::separar` y la usan las dos interfaces.
+- Captura: `capturas-gtk/46-separar.png`.
+
+### Avance: afinación de voz
+- **Pestaña «Afinación»** en el panel de abajo (también «Afinar la voz…» en el menú de la región): la región de audio elegida se analiza nota por nota en otro hilo.
+- Rejilla de tonos con teclado a la izquierda (las notas de la escala más marcadas), la curva de lo que se cantó y cada nota como una pieza: naranja si se cambió, con su lugar original punteado.
+- Arrastrar una nota la mueve de a semitono (Mayús: libre); Ctrl o Mayús al hacer clic eligen varias y se mueven juntas; doble clic la vuelve a su lugar.
+- «Corregir a la escala» con escala, tónica y fuerza; «Enderezar» y «Vibrato» para las notas elegidas (o todas); «Restablecer».
+- «Aplicar a la región» procesa en otro hilo (sin cambiar el largo ni el timbre), escribe un WAV nuevo en la canción y la región pasa a usarlo (Ctrl+Z la devuelve); después se vuelve a analizar.
+- Captura: `capturas-gtk/47-afinacion.png`.
