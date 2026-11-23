@@ -96,6 +96,10 @@ pub struct Arreglo {
     fader_arr: Cell<Option<(usize, f32)>>,
     /// Pico de cada vúmetro (cae despacio).
     picos: RefCell<Vec<f64>>,
+    /// Video que se arrastra: pista y segundo en que empezaba.
+    video_arr: Cell<Option<(usize, f64)>>,
+    /// Miniaturas de video ya cargadas (para la tira de fotogramas).
+    miniaturas: RefCell<std::collections::HashMap<std::path::PathBuf, cairo::ImageSurface>>,
     e: Rc<App>,
 }
 
@@ -151,7 +155,7 @@ impl Arreglo {
         vus.set_margin_bottom(14);
         vus.set_can_target(false);
         raiz.add_overlay(&vus);
-        let a = Rc::new(Self { raiz, area, cursor, vus, hadj, zoom: Cell::new(40.0), offy: Cell::new(0.0), mouse_x: Cell::new(0.0), mouse_y: Cell::new(0.0), arrastre: RefCell::new(None), auto: RefCell::new(None), regla: Cell::new(None), rango: Cell::new(None), rango_ini: Cell::new(None), acorde_arr: RefCell::new(None), estirado: Cell::new(None), hover: Cell::new(None), mods: Cell::new(gdk::ModifierType::empty()), marca_arr: Cell::new(None), fader_arr: Cell::new(None), picos: RefCell::new(vec![]), e });
+        let a = Rc::new(Self { raiz, area, cursor, vus, hadj, zoom: Cell::new(40.0), offy: Cell::new(0.0), mouse_x: Cell::new(0.0), mouse_y: Cell::new(0.0), arrastre: RefCell::new(None), auto: RefCell::new(None), regla: Cell::new(None), rango: Cell::new(None), rango_ini: Cell::new(None), acorde_arr: RefCell::new(None), estirado: Cell::new(None), hover: Cell::new(None), mods: Cell::new(gdk::ModifierType::empty()), marca_arr: Cell::new(None), fader_arr: Cell::new(None), picos: RefCell::new(vec![]), video_arr: Cell::new(None), miniaturas: RefCell::new(Default::default()), e });
         Self::conectar(&a);
         a
     }
@@ -299,6 +303,14 @@ impl Arreglo {
                 a.e.region.set(Some((k, j)));
                 a.area.queue_draw();
                 let _ = a.area.activate_action("app.abrir-editor", None);
+                return;
+            }
+            // Doble clic en la región de una pista de video: el visor.
+            if n == 2 && x > CABECERA
+                && let Some((k, _, _)) = a.pista_en(y)
+                && a.e.video_de(k).is_some()
+            {
+                a.e.abrir_visor();
                 return;
             }
             // Doble clic en una región de audio: el editor de audio.
@@ -456,6 +468,15 @@ impl Arreglo {
                     }
                     return;
                 }
+                if let Some((k, t0)) = a.video_arr.get() {
+                    let nuevo = a.ajustar((t0 + dx / a.zoom.get()).max(0.0));
+                    if let Some(o) = a.e.pistas.borrow_mut().get_mut(k).and_then(|p| p.original.as_mut()) {
+                        o.video_start = nuevo;
+                    }
+                    a.e.cambios.set(true);
+                    a.area.queue_draw();
+                    return;
+                }
                 if let Some((k, p0)) = a.fader_arr.get() {
                     let pos = (p0 + dx as f32 / (CABECERA - 56.0 - 34.0) as f32).clamp(0.0, 1.0);
                     let pistas = a.e.pistas.borrow();
@@ -497,6 +518,7 @@ impl Arreglo {
             let Some(a) = w.upgrade() else { return };
             a.regla.set(None);
             a.rango_ini.set(None);
+            a.video_arr.set(None);
             if a.fader_arr.take().is_some() {
                 let f = a.e.al_cambiar.borrow().clone();
                 if let Some(f) = f {
@@ -935,6 +957,17 @@ impl Arreglo {
         if self.presionar_auto(k, x, y, y0, h) {
             return;
         }
+        // Pista de video: arrastrar su región la mueve en el tiempo.
+        if let Some((rel, inicio)) = self.e.video_de(k)
+            && let Some(dur) = self.e.videos.borrow().get(&rel).map(|v| v.0.duracion)
+        {
+            let t = self.tiempo_en(x);
+            if t >= inicio && t <= inicio + dur {
+                self.e.paso(false);
+                self.video_arr.set(Some((k, inicio)));
+                return;
+            }
+        }
         let Some((k, j, modo)) = self.region_en(x, y) else {
             // Lugar vacío: con el puntero, arrastrar marca un rango.
             if self.e.herramienta.get() == 0 {
@@ -1295,6 +1328,10 @@ impl Arreglo {
             if h <= 0.0 || y0 + h < REGLA || y0 > alto || (!p.fijada && y0 + h - 34.0 < REGLA + fijo) {
                 continue;
             }
+            // Las pistas de video no tienen sonido propio: sin fader ni vúmetro.
+            if p.tipo == nucleo::pista::TipoPista::Video {
+                continue;
+            }
             match Self::riel_fader(y0, h) {
                 Some((x0, x1, fy)) => {
                     let ancho = x1 - x0;
@@ -1363,7 +1400,17 @@ impl Arreglo {
     pub fn tick(&self, segundos: f64, sonando: bool, seguir: bool) {
         let vista = (self.area.width() as f64 - CABECERA).max(1.0);
         let mut x = segundos * self.zoom.get() - self.hadj.value();
-        if sonando && seguir && (x > vista * 0.92 || x < 0.0) {
+        // Mientras se arrastra algo (región, fader, rango, loop…) la vista no se corre sola: si no,
+        // lo que se edita se mueve bajo el mouse.
+        let arrastrando = self.arrastre.borrow().is_some()
+            || self.auto.borrow().is_some()
+            || self.acorde_arr.borrow().is_some()
+            || self.fader_arr.get().is_some()
+            || self.rango_ini.get().is_some()
+            || self.regla.get().is_some()
+            || self.marca_arr.get().is_some()
+            || self.video_arr.get().is_some();
+        if sonando && seguir && !arrastrando && (x > vista * 0.92 || x < 0.0) {
             self.hadj.set_value((segundos * self.zoom.get() - vista * 0.08).max(0.0));
             x = segundos * self.zoom.get() - self.hadj.value();
         }
@@ -1513,6 +1560,8 @@ impl Arreglo {
                 let (e, area) = (e.clone(), area.clone());
                 opcion("list-add-symbolic", "Agregar pistas…", "", move || crate::agregar_pistas::abrir(&e, &area, x, y))
             },
+            Item::Separador,
+            opcion("video-x-generic-symbolic", "Importar video…", "", accion("app.importar-video")),
             Item::Separador,
             opcion("insert-link-symbolic", "Agrupar las pistas elegidas", "Ctrl+G", accion("app.agrupar")),
             opcion("folder-new-symbolic", "Poner las elegidas en una carpeta", "Ctrl+Mayús+F", accion("app.crear-carpeta")),
@@ -1733,7 +1782,7 @@ impl Arreglo {
     /// El fader de volumen de la cabecera de una pista de alto `h` que empieza en `y0`: desde, hasta
     /// (x) y la y de su riel. `None` si la pista es baja (no lleva fader).
     fn riel_fader(y0: f64, h: f64) -> Option<(f64, f64, f64)> {
-        (h >= 64.0).then_some((34.0, CABECERA - 56.0, y0 + h - 40.0))
+        (h >= 84.0).then_some((34.0, CABECERA - 56.0, y0 + h - 40.0))
     }
 
     /// ¿(x, y) cae en el fader de la cabecera de la pista `k`?
@@ -1742,8 +1791,88 @@ impl Arreglo {
             return None;
         }
         let (k, y0, h) = self.pista_en(y)?;
+        if self.e.pistas.borrow().get(k).is_some_and(|p| p.tipo == nucleo::pista::TipoPista::Video) {
+            return None;
+        }
         let (x0, x1, fy) = Self::riel_fader(y0, h)?;
         (x >= x0 - 6.0 && x <= x1 + 6.0 && (y - fy).abs() <= 8.0).then_some(k)
+    }
+
+    /// Una miniatura de video como superficie de Cairo (cargada una vez).
+    fn miniatura(&self, ruta: &std::path::Path) -> Option<cairo::ImageSurface> {
+        if let Some(s) = self.miniaturas.borrow().get(ruta) {
+            return Some(s.clone());
+        }
+        let tex = gdk::Texture::from_filename(ruta).ok()?;
+        let (w, h) = (tex.width(), tex.height());
+        let stride = w as usize * 4;
+        let mut datos = vec![0u8; stride * h as usize];
+        tex.download(&mut datos, stride);
+        let s = cairo::ImageSurface::create_for_data(datos, cairo::Format::ARgb32, w, h, stride as i32).ok()?;
+        let mut m = self.miniaturas.borrow_mut();
+        if m.len() > 600 {
+            m.clear();
+        }
+        m.insert(ruta.to_path_buf(), s.clone());
+        Some(s)
+    }
+
+    /// La región de una pista de video: barra del título y la tira de fotogramas (los del momento
+    /// que corresponde a cada lugar).
+    #[allow(clippy::too_many_arguments)]
+    fn dibujar_video(&self, cr: &cairo::Context, rel: &str, inicio: f64, y: f64, h: f64, ancho: f64, (r, g, b): (f64, f64, f64)) {
+        let datos = self.e.videos.borrow().get(rel).cloned();
+        let (zoom, offx) = (self.zoom.get(), self.hadj.value());
+        let x_de = |t: f64| CABECERA + t * zoom - offx;
+        let dur = datos.as_ref().map_or(10.0, |d| d.0.duracion);
+        let (x0, x1) = (x_de(inicio), x_de(inicio + dur));
+        if x1 < CABECERA || x0 > ancho {
+            return;
+        }
+        let (ry, rh) = (y + 4.0, h - 9.0);
+        let (vx0, vx1) = (x0.max(CABECERA - 8.0), x1.min(ancho + 8.0));
+        let _ = cr.save();
+        redondeado(cr, vx0, ry, vx1 - vx0, rh, 5.0);
+        cr.clip_preserve();
+        cr.set_source_rgb(0.06, 0.065, 0.08);
+        let _ = cr.fill();
+        // Fotogramas.
+        let alto_c = (rh - 16.0).max(10.0);
+        let aspecto = datos.as_ref().map_or(16.0 / 9.0, |d| d.0.ancho as f64 / d.0.alto.max(1) as f64);
+        let ancho_c = (alto_c * aspecto).max(12.0);
+        match &datos {
+            Some((_, carpeta, true)) => {
+                let mut px = x0 + ((vx0 - x0) / ancho_c).floor().max(0.0) * ancho_c;
+                while px < vx1 {
+                    let t = (px - x0) / zoom;
+                    if let Some(s) = self.miniatura(&nucleo::video::cuadro(carpeta, nucleo::video::indice(t))) {
+                        let _ = cr.save();
+                        cr.translate(px, ry + 16.0);
+                        cr.scale(ancho_c / s.width() as f64, alto_c / s.height() as f64);
+                        let _ = cr.set_source_surface(&s, 0.0, 0.0);
+                        let _ = cr.paint();
+                        let _ = cr.restore();
+                    }
+                    px += ancho_c;
+                }
+            }
+            _ => {
+                cr.set_source_rgba(0.75, 0.79, 0.85, 0.9);
+                texto(cr, x0.max(CABECERA) + 8.0, ry + 16.0 + alto_c / 2.0 + 4.0, "Preparando los fotogramas…", 10.0, true);
+            }
+        }
+        // Barra del título.
+        cr.set_source_rgba(r, g, b, 0.9);
+        cr.rectangle(vx0, ry, vx1 - vx0, 15.0);
+        let _ = cr.fill();
+        cr.set_source_rgb(1.0, 1.0, 1.0);
+        let nombre = std::path::Path::new(rel).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        texto(cr, x0.max(CABECERA) + 6.0, ry + 11.5, &format!("VIDEO · {nombre}"), 10.0, true);
+        let _ = cr.restore();
+        redondeado(cr, vx0, ry, vx1 - vx0, rh, 5.0);
+        cr.set_source_rgba(r, g, b, 0.85);
+        cr.set_line_width(1.0);
+        let _ = cr.stroke();
     }
 
     /// Segundos de un compás.
@@ -2390,6 +2519,10 @@ impl Arreglo {
                     cr.set_source_rgb(1.0, 1.0, 1.0);
                     texto(cr, xn - 144.0, ry + rh - 10.5, &t, 9.5, true);
                 }
+            }
+            // Pista de video: la región con la tira de fotogramas.
+            if let Some((rel, inicio)) = self.e.video_de(k) {
+                self.dibujar_video(cr, &rel, inicio, y, h, ancho, (r, g, b));
             }
             // Toma en curso: región roja con la onda que va entrando, en las pistas de audio armadas.
             if let Some(m) = self.e.motor.as_ref().map(|m| &m.motor)

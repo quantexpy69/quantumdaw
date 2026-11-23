@@ -24,6 +24,7 @@ pub mod acordes;
 pub mod asistente;
 pub mod sync_voces;
 pub mod tipos;
+pub mod video;
 
 /// Sin diálogos del sistema (pruebas y capturas): `QUANTUM_SIN_DIALOGOS`.
 pub fn sin_dialogos() -> bool {

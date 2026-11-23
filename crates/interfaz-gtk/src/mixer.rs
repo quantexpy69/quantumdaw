@@ -194,6 +194,11 @@ impl Mixer {
             let destino = match zona {
                 Zona::Fader => format!("vol:{i}"),
                 Zona::Pan => format!("pan:{i}"),
+                Zona::Inserts => {
+                    let cadena = tira.map_or(crate::efectos_ui::Cadena::Master, crate::efectos_ui::Cadena::Pista);
+                    crate::rack::menu_insert(&m.e, &m.area, x, y, cadena, ((y - INSERTS) / RANURA) as usize);
+                    return;
+                }
                 _ => return,
             };
             crate::rack::menu_control(&m.e, &m.area, x, y, &destino);
@@ -346,8 +351,20 @@ impl Mixer {
             Zona::Fader => *self.arrastre.borrow_mut() = Some(Arrastre { tira, fader: true, inicial: engine::fader_pos(gain), vca: None }),
             Zona::Pan => *self.arrastre.borrow_mut() = Some(Arrastre { tira, fader: false, inicial: pan, vca: None }),
             Zona::Inserts => {
+                // Un efecto: se edita aquí con barritas; un lugar libre (o «+N más»): la vista de
+                // efectos para agregar.
+                let cadena = tira.map_or(crate::efectos_ui::Cadena::Master, crate::efectos_ui::Cadena::Pista);
+                let n = match tira {
+                    Some(k) => self.e.pistas.borrow().get(k).map_or(0, |p| p.fx.len()),
+                    None => self.e.motor.as_ref().map_or(0, |m| m.motor.master_fx.load().len()),
+                };
+                let ranura = ((y - INSERTS) / RANURA) as usize;
                 self.area.queue_draw();
-                let _ = self.area.activate_action(if tira.is_some() { "app.abrir-efectos" } else { "app.abrir-efectos-master" }, None);
+                if ranura < n && !(ranura == 3 && n > 4) {
+                    crate::rack::editor_rapido(&self.e, &self.area, x, y, cadena, ranura);
+                } else {
+                    let _ = self.area.activate_action(if tira.is_some() { "app.abrir-efectos" } else { "app.abrir-efectos-master" }, None);
+                }
                 return;
             }
             Zona::Ruteo => {

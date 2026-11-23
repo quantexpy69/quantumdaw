@@ -413,6 +413,25 @@ pub fn llenar(e: &Rc<App>, k: Option<usize>, caja: &Caja) {
                 b.set_tooltip_text(Some("Abrir en la vista de efectos"));
                 b.connect_clicked(abrir);
                 fila_i.append(&b);
+                let quitar = Button::from_icon_name("window-close-symbolic");
+                quitar.add_css_class("insp-power");
+                quitar.set_tooltip_text(Some("Quitar este efecto"));
+                let (e3, cj) = (e.clone(), caja.clone());
+                quitar.connect_clicked(move |_| {
+                    e3.paso(false);
+                    crate::efectos_ui::cambiar(&e3, crate::efectos_ui::Cadena::Pista(k), |v| {
+                        if i < v.len() {
+                            v.remove(i);
+                        }
+                    });
+                    e3.cambios.set(true);
+                    let f = e3.al_cambiar.borrow().clone();
+                    if let Some(f) = f {
+                        f();
+                    }
+                    refrescar(&e3, k, &cj);
+                });
+                fila_i.append(&quitar);
             }
             None => {
                 let b = Button::with_label("Vacío");

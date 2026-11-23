@@ -938,3 +938,206 @@ pub fn menu_control(e: &Rc<App>, sobre: &impl IsA<gtk::Widget>, x: f64, y: f64, 
     pop.connect_closed(|p| p.unparent());
     pop.popup();
 }
+
+/// Los efectos de una cadena.
+fn cadena_de(e: &App, c: Cadena) -> Vec<Arc<engine::Fx>> {
+    match c {
+        Cadena::Pista(k) => e.pistas.borrow().get(k).map(|p| p.fx.clone()).unwrap_or_default(),
+        Cadena::Master => e.motor.as_ref().map(|m| (**m.motor.master_fx.load()).clone()).unwrap_or_default(),
+    }
+}
+
+/// Edición rápida de un efecto (desde el mixer): encendido, presets y una barrita por parámetro, sin
+/// abrir la vista de efectos.
+pub fn editor_rapido(e: &Rc<App>, sobre: &impl IsA<gtk::Widget>, x: f64, y: f64, c: Cadena, i: usize) {
+    let Some(f) = cadena_de(e, c).get(i).cloned() else { return };
+    let pop = gtk::Popover::new();
+    pop.set_parent(sobre);
+    pop.set_pointing_to(Some(&gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
+    pop.add_css_class("menu-quantum");
+    let caja = Caja::new(Orientation::Vertical, 4);
+    caja.set_size_request(300, -1);
+    let cab = Caja::new(Orientation::Horizontal, 6);
+    let on = gtk::Switch::new();
+    on.set_active(!f.bypass.load(Relaxed));
+    on.set_valign(Align::Center);
+    {
+        let (f, e) = (f.clone(), e.clone());
+        on.connect_state_set(move |_, v| {
+            f.bypass.store(!v, Relaxed);
+            e.cambios.set(true);
+            glib::Propagation::Proceed
+        });
+    }
+    let t = Label::new(Some(f.nombre()));
+    t.add_css_class("fx-nombre");
+    t.set_hexpand(true);
+    t.set_xalign(0.0);
+    cab.append(&on);
+    cab.append(&t);
+    let abrir = gtk::Button::from_icon_name("view-fullscreen-symbolic");
+    abrir.set_tooltip_text(Some("Abrir en la vista de efectos"));
+    abrir.add_css_class("flat");
+    {
+        let (e, pop2) = (e.clone(), pop.clone());
+        abrir.connect_clicked(move |b| {
+            if let Cadena::Pista(k) = c {
+                e.elegida.set(Some(k));
+            }
+            let _ = b.activate_action(if matches!(c, Cadena::Master) { "app.abrir-efectos-master" } else { "app.abrir-efectos" }, None);
+            pop2.popdown();
+        });
+    }
+    cab.append(&abrir);
+    caja.append(&cab);
+    // Presets.
+    let nombres = nucleo::presets::nombres(&f);
+    let barras: Rc<std::cell::RefCell<Vec<(gtk::Scale, usize)>>> = Rc::new(std::cell::RefCell::new(vec![]));
+    if !nombres.is_empty() {
+        let refs: Vec<&str> = std::iter::once("Presets…").chain(nombres.iter().map(String::as_str)).collect();
+        let lista = gtk::DropDown::from_strings(&refs);
+        let (f2, e2, barras2) = (f.clone(), e.clone(), barras.clone());
+        lista.connect_selected_notify(move |d| {
+            let Some(i) = (d.selected() as usize).checked_sub(1) else { return };
+            nucleo::presets::aplicar(&f2, i);
+            e2.cambios.set(true);
+            // Las barritas muestran los valores nuevos.
+            for (s, j) in barras2.borrow().iter() {
+                if let (Some(a), Some(&(_, min, max, _))) = (f2.params.get(*j), f2.defs().get(*j)) {
+                    s.set_value(nucleo::efectos::a_perilla(a.get(), min, max) as f64);
+                }
+            }
+        });
+        caja.append(&lista);
+    }
+    // Una barrita por parámetro (con su valor escrito); doble clic: valor por defecto.
+    let rejilla = gtk::Grid::new();
+    rejilla.set_row_spacing(2);
+    rejilla.set_column_spacing(8);
+    for (j, &(pn, min, max, defecto)) in f.defs().iter().enumerate() {
+        let Some(a) = f.params.get(j) else { continue };
+        let l = Label::new(Some(pn));
+        l.add_css_class("info");
+        l.set_xalign(0.0);
+        l.set_width_chars(13);
+        l.set_max_width_chars(13);
+        l.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        let s = gtk::Scale::with_range(Orientation::Horizontal, 0.0, 1.0, 0.001);
+        s.set_draw_value(false);
+        s.set_hexpand(true);
+        s.set_value(nucleo::efectos::a_perilla(a.get(), min, max) as f64);
+        let v = Label::new(Some(&nucleo::efectos::texto(pn, a.get(), min, max)));
+        v.add_css_class("valor-fx");
+        v.set_width_chars(9);
+        v.set_xalign(1.0);
+        {
+            let (f, v, e) = (f.clone(), v.clone(), e.clone());
+            s.connect_value_changed(move |s| {
+                let x = nucleo::efectos::de_perilla(s.value() as f32, min, max);
+                if let Some(a) = f.params.get(j) {
+                    a.set(x);
+                }
+                v.set_text(&nucleo::efectos::texto(pn, x, min, max));
+                e.cambios.set(true);
+            });
+        }
+        let doble = gtk::GestureClick::new();
+        {
+            let s2 = s.clone();
+            doble.connect_pressed(move |_, n, _, _| {
+                if n == 2 {
+                    s2.set_value(nucleo::efectos::a_perilla(defecto, min, max) as f64);
+                }
+            });
+        }
+        s.add_controller(doble);
+        rejilla.attach(&l, 0, j as i32, 1, 1);
+        rejilla.attach(&s, 1, j as i32, 1, 1);
+        rejilla.attach(&v, 2, j as i32, 1, 1);
+        barras.borrow_mut().push((s, j));
+    }
+    let desp = gtk::ScrolledWindow::new();
+    desp.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
+    desp.set_propagate_natural_height(true);
+    desp.set_max_content_height(420);
+    desp.set_child(Some(&rejilla));
+    caja.append(&desp);
+    pop.set_child(Some(&caja));
+    pop.connect_closed(|p| p.unparent());
+    pop.popup();
+}
+
+/// Menú de un insert (clic derecho en el mixer): editar aquí, abrir, copiar, pegar, encender o
+/// apagar, quitar.
+pub fn menu_insert(e: &Rc<App>, sobre: &gtk::DrawingArea, x: f64, y: f64, c: Cadena, i: usize) {
+    use crate::menu::{Item, mostrar, opcion};
+    let fx = cadena_de(e, c);
+    let mut items = vec![];
+    if let Some(f) = fx.get(i).cloned() {
+        items.push(Item::Titulo(f.nombre().to_uppercase()));
+        let (e2, s2) = (e.clone(), sobre.clone());
+        items.push(opcion("document-edit-symbolic", "Editar aquí", "", move || editor_rapido(&e2, &s2, x, y, c, i)));
+        let (e2, s2) = (e.clone(), sobre.clone());
+        items.push(opcion("view-fullscreen-symbolic", "Abrir en la vista de efectos", "", move || {
+            if let Cadena::Pista(k) = c {
+                e2.elegida.set(Some(k));
+            }
+            let _ = s2.activate_action(if matches!(c, Cadena::Master) { "app.abrir-efectos-master" } else { "app.abrir-efectos" }, None);
+        }));
+        let (e2, f2) = (e.clone(), f.clone());
+        items.push(opcion("edit-copy-symbolic", "Copiar el efecto (con su configuración)", "", move || {
+            *e2.fx_copiado.borrow_mut() = Some(nucleo::cancion::CopiaFx::de(&f2));
+            *e2.aviso.borrow_mut() = Some(format!("«{}» copiado: clic derecho en otro insert → Pegar", f2.nombre()));
+        }));
+        let (e2, f2, s2) = (e.clone(), f.clone(), sobre.clone());
+        let apagado = f.bypass.load(Relaxed);
+        items.push(opcion("system-shutdown-symbolic", if apagado { "Encender" } else { "Apagar" }, "", move || {
+            f2.bypass.store(!apagado, Relaxed);
+            e2.cambios.set(true);
+            s2.queue_draw();
+        }));
+    }
+    if let Some(copia) = e.fx_copiado.borrow().clone() {
+        let (e2, s2) = (e.clone(), sobre.clone());
+        items.push(opcion("edit-paste-symbolic", "Pegar el efecto copiado aquí", "", move || {
+            let sr = e2.motor.as_ref().map_or(48_000, |m| m.motor.sample_rate);
+            let Some(nuevo) = copia.crear(sr) else { return };
+            e2.paso(false);
+            crate::efectos_ui::cambiar(&e2, c, |v| {
+                let pos = i.min(v.len());
+                v.insert(pos, nuevo);
+            });
+            e2.cambios.set(true);
+            let f = e2.al_cambiar.borrow().clone();
+            if let Some(f) = f {
+                f();
+            }
+            s2.queue_draw();
+        }));
+    }
+    if fx.get(i).is_some() {
+        let (e2, s2) = (e.clone(), sobre.clone());
+        items.push(Item::Separador);
+        items.push(opcion("user-trash-symbolic", "Quitar el efecto", "", move || {
+            e2.paso(false);
+            crate::efectos_ui::cambiar(&e2, c, |v| {
+                if i < v.len() {
+                    v.remove(i);
+                }
+            });
+            e2.cambios.set(true);
+            let f = e2.al_cambiar.borrow().clone();
+            if let Some(f) = f {
+                f();
+            }
+            s2.queue_draw();
+        }));
+    }
+    if items.is_empty() {
+        let s2 = sobre.clone();
+        items.push(opcion("list-add-symbolic", "Agregar un efecto…", "", move || {
+            let _ = s2.activate_action(if matches!(c, Cadena::Master) { "app.abrir-efectos-master" } else { "app.abrir-efectos" }, None);
+        }));
+    }
+    mostrar(sobre, x, y, items);
+}

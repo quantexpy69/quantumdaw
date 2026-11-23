@@ -680,3 +680,20 @@ Fuente: vandeta-audio.com (home y manual, este último leído en parte). Referen
 - **Recuadro central del transporte** con su propio color (azul oscuro con borde).
 - **Clic derecho en la regla o sobre el rango elegido:** hacer loop con el rango, borrar lo que hay en el rango, encender o apagar el loop, quitar el loop. Al quitar el loop se apaga el botón Loop y se redibuja el arreglo.
 - `QUANTUM_PRUEBA_PREESCUCHA=archivo` (captura `capturas-gtk/42-reproductor.png`).
+
+### Avance: inserts editables desde el mixer, copiar efectos, acciones al reproducir y video
+- **Inspector:** cada insert cargado tiene su ✕ para quitarlo.
+- **Mixer:**
+  - Clic en un insert abre la **edición rápida**: encendido, presets y una barrita por parámetro con su valor (doble clic: valor por defecto), sin ir a la vista de efectos.
+  - Clic derecho en un insert: editar aquí, abrir en la vista de efectos, **copiar el efecto con su configuración**, **pegarlo en otro insert** (de cualquier pista o del Master), encender o apagar, quitar.
+- **Mientras suena:** la vista ya no sigue al cursor mientras se arrastra algo (región, fader, rango, loop, acorde, marcador, video), así mover, recortar o estirar no se corre bajo el mouse. Nota: si la pista tiene automatización de volumen, la automatización manda sobre el fader mientras suena.
+- **Video** (`nucleo::video`, con pruebas; necesita `ffmpeg` y `ffprobe`):
+  - Pista → «Importar video…», clic derecho en el arreglo o el tipo «Video» de «Agregar pistas».
+  - Copia el archivo a `Video/` de la canción, crea la pista de video en el cursor y una pista con su audio.
+  - Las miniaturas (4 por segundo, 320 px) se sacan en otro hilo, en `Video/.cuadros <nombre>/`.
+  - En el arreglo, la región de video es una tira de fotogramas y se arrastra para moverla (con imán).
+  - **Visor de video** (Ver → «Visor de video», o doble clic en la región): muestra el fotograma del cursor, sincronizado al reproducir.
+  - Se guarda con la canción (campos `video` y `video_start` del formato, que ya existían).
+  - Las pistas de video no muestran fader ni vúmetro.
+- El fader de las cabeceras aparece en las pistas de 84 px o más.
+- Captura: `capturas-gtk/43-video.png` (`QUANTUM_IMPORTAR_VIDEO=archivo`, sobre una copia de la canción).

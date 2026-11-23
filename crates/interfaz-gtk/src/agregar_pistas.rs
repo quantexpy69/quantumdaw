@@ -2,14 +2,15 @@
 //! (hasta 128), un nombre opcional y si van dentro de una carpeta nueva.
 use crate::App;
 use gtk::prelude::*;
-use gtk::{Align, Box as Caja, Label, Orientation, cairo, gdk};
+use gtk::{Align, Box as Caja, Label, Orientation, cairo, gdk, glib};
 use std::{cell::Cell, f64::consts::PI, rc::Rc};
 
 /// Tipos: (clave para `agregar_pistas`, título, explicación, color).
-const TIPOS: [(&str, &str, &str, (f64, f64, f64)); 3] = [
+const TIPOS: [(&str, &str, &str, (f64, f64, f64)); 4] = [
     ("audio", "Audio", "Voces, guitarras, micrófonos o archivos de audio", (0.36, 0.62, 0.98)),
     ("instrumento", "Instrumento / MIDI", "Notas MIDI con un sintetizador o un plugin de instrumento", (0.35, 0.82, 0.55)),
     ("bus", "Bus", "Junta pistas o recibe envíos para efectos compartidos", (0.68, 0.52, 0.98)),
+    ("video", "Video", "Importa un video completo: su pista de fotogramas y su audio", (0.95, 0.6, 0.35)),
 ];
 
 /// Ícono dibujado de cada tipo.
@@ -54,6 +55,17 @@ fn icono(i: usize, (r, g, b): (f64, f64, f64)) -> gtk::DrawingArea {
                 let _ = cr.stroke();
                 for k in [1.0, 2.0, 3.0] {
                     cr.rectangle(7.0 + k * (w - 14.0) / 4.0 - 2.0, 9.0, 4.0, 9.0);
+                }
+                let _ = cr.fill();
+            }
+            // Video: una claqueta (rectángulo con perforaciones).
+            3 => {
+                cr.rectangle(6.0, 9.0, w - 12.0, h - 18.0);
+                let _ = cr.stroke();
+                for k in 0..4 {
+                    let x = 8.0 + k as f64 * (w - 16.0) / 3.5;
+                    cr.rectangle(x, 11.0, 2.5, 2.5);
+                    cr.rectangle(x, h - 13.5, 2.5, 2.5);
                 }
                 let _ = cr.fill();
             }
@@ -157,8 +169,18 @@ pub fn abrir(e: &Rc<App>, sobre: &impl IsA<gtk::Widget>, x: f64, y: f64) {
     pop.set_child(Some(&caja));
     let hacer = {
         let (e, pop, elegido, cantidad, nombre, carpeta) = (e.clone(), pop.clone(), elegido.clone(), cantidad.clone(), nombre.clone(), carpeta.clone());
+        let sobre_v: gtk::Widget = sobre.clone().upcast();
         Rc::new(move || {
             let (clave, ..) = TIPOS[elegido.get()];
+            // Video: se elige el archivo (pista de video y su audio).
+            if clave == "video" {
+                pop.popdown();
+                let s = sobre_v.clone();
+                glib::idle_add_local_once(move || {
+                    let _ = s.activate_action("app.importar-video", None);
+                });
+                return;
+            }
             let n = cantidad.value() as usize;
             let antes = e.pistas.borrow().len();
             let mut aviso = e.agregar_pistas(clave, n);

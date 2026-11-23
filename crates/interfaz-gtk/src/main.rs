@@ -396,6 +396,12 @@ struct App {
     controles: RefCell<nucleo::controles::Controles>,
     /// La ventana (para preguntar antes de cerrar o cambiar de canción).
     ventana: RefCell<Option<gtk::Window>>,
+    /// Un efecto copiado (con su configuración) para pegar en otra pista.
+    fx_copiado: RefCell<Option<nucleo::cancion::CopiaFx>>,
+    /// Videos de la canción: datos, carpeta de miniaturas y si ya están listas.
+    videos: RefCell<std::collections::HashMap<String, (nucleo::video::Info, PathBuf, bool)>>,
+    /// Visor de video abierto: ventana, imagen y la última miniatura mostrada.
+    visor: RefCell<Option<(gtk::Window, gtk::Picture, RefCell<Option<PathBuf>>)>>,
 }
 
 impl App {
@@ -684,6 +690,139 @@ impl App {
         }
         if n == 1 { format!("Pista «{base}» agregada") } else { format!("{n} pistas de {} agregadas", base.to_lowercase()) }
     }
+    /// El video de la pista `k` (archivo dentro de la canción y segundo en que empieza).
+    fn video_de(&self, k: usize) -> Option<(String, f64)> {
+        let p = self.pistas.borrow();
+        let p = p.get(k)?;
+        (p.tipo == nucleo::pista::TipoPista::Video).then(|| p.original.as_ref().map(|o| (o.video.clone(), o.video_start))).flatten().filter(|(v, _)| !v.is_empty())
+    }
+    /// Datos y miniaturas de un video de la canción (las miniaturas, en otro hilo si faltan).
+    fn preparar_video(self: &Rc<Self>, rel: &str) {
+        let Some(dir) = self.dir.borrow().clone() else { return };
+        if self.videos.borrow().contains_key(rel) {
+            return;
+        }
+        let ruta = dir.join(rel);
+        let info = match nucleo::video::info(&ruta) {
+            Ok(i) => i,
+            Err(t) => {
+                *self.aviso.borrow_mut() = Some(format!("Video «{rel}»: {t}"));
+                return;
+            }
+        };
+        let carpeta = nucleo::video::carpeta_cuadros(&dir, rel);
+        let listo = nucleo::video::cuadros_listos(&carpeta);
+        self.videos.borrow_mut().insert(rel.to_string(), (info, carpeta.clone(), listo));
+        if listo {
+            return;
+        }
+        *self.aviso.borrow_mut() = Some("Preparando los fotogramas del video…".into());
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(nucleo::video::extraer_cuadros(&ruta, &carpeta));
+        });
+        let (e, rel) = (self.clone(), rel.to_string());
+        glib::timeout_add_local(std::time::Duration::from_millis(200), move || match rx.try_recv() {
+            Ok(r) => {
+                if let Some(v) = e.videos.borrow_mut().get_mut(&rel) {
+                    v.2 = r.is_ok();
+                }
+                *e.aviso.borrow_mut() = Some(match r {
+                    Ok(n) => format!("Video listo ({n} fotogramas de referencia)"),
+                    Err(t) => format!("No se pudieron sacar los fotogramas: {t}"),
+                });
+                let f = e.al_cambiar.borrow().clone();
+                if let Some(f) = f {
+                    f();
+                }
+                glib::ControlFlow::Break
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => glib::ControlFlow::Continue,
+            Err(_) => glib::ControlFlow::Break,
+        });
+    }
+    /// Importa un video: lo copia a la canción, crea su pista de video en el cursor (y una pista con
+    /// su audio) y abre el visor.
+    fn importar_video(self: &Rc<Self>, ruta: PathBuf) -> String {
+        let Some(dir) = self.dir.borrow().clone() else { return "Abre o crea una canción antes de importar un video".into() };
+        let carpeta = dir.join(project::VIDEO_DIR);
+        let _ = std::fs::create_dir_all(&carpeta);
+        let nombre = ruta.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "video.mp4".into());
+        let destino = carpeta.join(&nombre);
+        if destino != ruta
+            && let Err(e) = std::fs::copy(&ruta, &destino)
+        {
+            return format!("No se pudo copiar el video: {e}");
+        }
+        let rel = format!("{}/{nombre}", project::VIDEO_DIR);
+        let inicio = self.motor.as_ref().map_or(0.0, |m| m.motor.pos.load(Relaxed) as f64 / m.motor.sample_rate as f64);
+        self.paso(false);
+        {
+            let mut ps = self.pistas.borrow_mut();
+            let n = ps.len();
+            let base = std::path::Path::new(&nombre).file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+            let mut p = nucleo::pista::Pista::nueva(format!("Video · {base}"), nucleo::pista::COLORES[n % nucleo::pista::COLORES.len()], nucleo::pista::TipoPista::Video, vec![]);
+            p.alto = 80.0;
+            p.icono = "fx".into();
+            let mut ts = project::TrackState::default();
+            ts.kind = project::TrackKind::Video;
+            ts.video = rel.clone();
+            ts.video_start = inicio;
+            p.original = Some(ts);
+            ps.push(p);
+        }
+        self.cambios.set(true);
+        self.reconstruir();
+        self.preparar_video(&rel);
+        // El audio del video, en una pista aparte (si tiene).
+        let _ = self.importar(vec![destino], None, inicio);
+        let f = self.al_cambiar.borrow().clone();
+        if let Some(f) = f {
+            f();
+        }
+        self.abrir_visor();
+        format!("Video «{nombre}» importado (su audio va en una pista aparte)")
+    }
+    /// Abre (o muestra) el visor de video.
+    fn abrir_visor(&self) {
+        if let Some((v, _, _)) = self.visor.borrow().as_ref() {
+            v.present();
+            return;
+        }
+        let v = gtk::Window::builder().title("Visor de video").default_width(560).default_height(330).build();
+        v.set_transient_for(self.ventana.borrow().as_ref());
+        let pic = gtk::Picture::new();
+        pic.set_content_fit(gtk::ContentFit::Contain);
+        pic.add_css_class("visor-video");
+        v.set_child(Some(&pic));
+        v.set_hide_on_close(true);
+        v.present();
+        *self.visor.borrow_mut() = Some((v, pic, RefCell::new(None)));
+    }
+    /// El visor muestra el fotograma del cursor (el primer video que lo cubra).
+    fn actualizar_visor(&self) {
+        let visor = self.visor.borrow();
+        let Some((v, pic, ultimo)) = visor.as_ref() else { return };
+        if !v.is_visible() {
+            return;
+        }
+        let Some(m) = &self.motor else { return };
+        let t = m.motor.pos.load(Relaxed) as f64 / m.motor.sample_rate as f64;
+        let n = self.pistas.borrow().len();
+        let cuadro = (0..n).filter_map(|k| self.video_de(k)).find_map(|(rel, inicio)| {
+            let vids = self.videos.borrow();
+            let (info, carpeta, listo) = vids.get(&rel)?;
+            let rel_t = t - inicio;
+            (*listo && rel_t >= 0.0 && rel_t <= info.duracion).then(|| nucleo::video::cuadro(carpeta, nucleo::video::indice(rel_t)))
+        });
+        if *ultimo.borrow() != cuadro {
+            match &cuadro {
+                Some(c) if c.exists() => pic.set_filename(Some(c)),
+                _ => pic.set_paintable(None::<&gdk::Paintable>),
+            }
+            *ultimo.borrow_mut() = cuadro;
+        }
+    }
     /// Un bus nuevo con una reverb y un envío desde cada pista de `pistas` (−12 dB).
     fn enviar_a_efecto(self: &Rc<Self>, pistas: &[usize]) -> String {
         self.paso(false);
@@ -830,6 +969,7 @@ fn menus() -> gio::Menu {
         seccion(&[("Nueva pista de audio", "app.nueva-audio"), ("Nueva pista de instrumento", "app.nueva-instrumento"), ("Nueva pista de bus", "app.nueva-bus")]),
         seccion(&[("Cambiar nombre…", "app.renombrar"), ("Duplicar pista", "app.duplicar"), ("Eliminar pista", "app.eliminar")]),
         seccion(&[("Agrupar las pistas elegidas", "app.agrupar"), ("Desagrupar", "app.desagrupar"), ("Cambiar el nombre del grupo…", "app.renombrar-grupo")]),
+        seccion(&[("Importar video…", "app.importar-video"), ("Visor de video", "app.visor-video")]),
         seccion(&[("Crear VCA con las pistas elegidas", "app.crear-vca"), ("Quitar el VCA de la pista", "app.quitar-vca"), ("Fijar arriba / soltar", "app.fijar")]),
         seccion(&[("Poner las pistas elegidas en una carpeta", "app.crear-carpeta"), ("Plegar o desplegar la carpeta", "app.plegar-carpeta"), ("Quitar la carpeta (deja las pistas)", "app.quitar-carpeta")]),
         seccion(&[("Igualar el alto de las pistas", "app.igualar-alto"), ("Agregar marcador", "app.marcador")]),
@@ -837,7 +977,7 @@ fn menus() -> gio::Menu {
     ]));
     let ver = menu(&[
         seccion(&[("Arreglo", "app.vista::0"), ("Mixer", "app.vista::1"), ("Master", "app.vista::2")]),
-        seccion(&[("Inspector", "app.inspector"), ("Panel inferior", "app.panel"), ("Biblioteca", "app.biblioteca")]),
+        seccion(&[("Inspector", "app.inspector"), ("Panel inferior", "app.panel"), ("Biblioteca", "app.biblioteca"), ("Visor de video", "app.visor-video")]),
         seccion(&[("Acercar", "app.acercar"), ("Alejar", "app.alejar"), ("Ajustar a la rejilla", "app.iman")]),
     ]);
     ver.append_submenu(Some("Paso de la rejilla"), &seccion(&[("Compás", "app.rejilla::1"), ("1/2", "app.rejilla::2"), ("1/4", "app.rejilla::4"), ("1/8", "app.rejilla::8"), ("1/16", "app.rejilla::16")]));
@@ -1105,7 +1245,7 @@ fn construir(app: &Application) {
         Ok((motor, flujos)) => (Some(Motor { motor, _flujos: Box::new(flujos) }), String::new()),
         Err(e) => (None, format!(" · sin audio: {e:#}")),
     };
-    let estado = Rc::new(App { motor, bpm: Cell::new(120.0), metrica: Cell::new((4, 4)), cargando: RefCell::new(None), dir: RefCell::new(None), cambios: Cell::new(false), metronomo: Cell::new(false), looping: Cell::new(false), atras: RefCell::new(vec![]), adelante: RefCell::new(vec![]), ultimo_paso: Cell::new(None), pistas: RefCell::new(vec![]), elegida: Cell::new(None), importando: RefCell::new(None), seguir: Cell::new(true), herramienta: Cell::new(0), iman: Cell::new(true), rejilla: Cell::new(4), region: Cell::new(None), portapapeles: RefCell::new(None), midi: RefCell::new(None), midi_nombres: RefCell::new(vec![]), cuenta: Cell::new(false), cuenta_compases: Cell::new(1), al_cambiar: RefCell::new(None), niveles: RefCell::new(vec![]), nivel_master: Cell::new(0.0), grabacion: RefCell::new(Default::default()), ventanas: RefCell::new(Default::default()), cadena_copiada: RefCell::new(vec![]), autoguardado: Cell::new(std::time::Instant::now()), aviso: RefCell::new(None), acordes: RefCell::new(vec![]), grupos: RefCell::new(vec![]), marcadores: RefCell::new(vec![]), carpetas: RefCell::new(vec![]), vcas: RefCell::new(vec![]), controles: RefCell::new(Default::default()), ventana: RefCell::new(None) });
+    let estado = Rc::new(App { motor, bpm: Cell::new(120.0), metrica: Cell::new((4, 4)), cargando: RefCell::new(None), dir: RefCell::new(None), cambios: Cell::new(false), metronomo: Cell::new(false), looping: Cell::new(false), atras: RefCell::new(vec![]), adelante: RefCell::new(vec![]), ultimo_paso: Cell::new(None), pistas: RefCell::new(vec![]), elegida: Cell::new(None), importando: RefCell::new(None), seguir: Cell::new(true), herramienta: Cell::new(0), iman: Cell::new(true), rejilla: Cell::new(4), region: Cell::new(None), portapapeles: RefCell::new(None), midi: RefCell::new(None), midi_nombres: RefCell::new(vec![]), cuenta: Cell::new(false), cuenta_compases: Cell::new(1), al_cambiar: RefCell::new(None), niveles: RefCell::new(vec![]), nivel_master: Cell::new(0.0), grabacion: RefCell::new(Default::default()), ventanas: RefCell::new(Default::default()), cadena_copiada: RefCell::new(vec![]), autoguardado: Cell::new(std::time::Instant::now()), aviso: RefCell::new(None), acordes: RefCell::new(vec![]), grupos: RefCell::new(vec![]), marcadores: RefCell::new(vec![]), carpetas: RefCell::new(vec![]), vcas: RefCell::new(vec![]), controles: RefCell::new(Default::default()), ventana: RefCell::new(None), fx_copiado: RefCell::new(None), videos: RefCell::new(Default::default()), visor: RefCell::new(None) });
     // Plugins VST3, VST2 y LV2: se buscan en otro hilo; el catálogo de efectos los suma al terminar.
     nucleo::plugins::buscar(nucleo::plugins::carpetas(&nucleo::proyecto::Ajustes::cargar()));
     vigilar_plugins();
@@ -1743,6 +1883,31 @@ fn construir(app: &Application) {
             a.redibujar();
             avisar("Marcador agregado: doble clic sobre él para ponerle nombre");
         }));
+    }
+    // Video: importar (copia a la canción, pista de video y su audio) y visor.
+    {
+        let (e, v, avisar) = (estado.clone(), ventana.clone(), avisar.clone());
+        accion("importar-video", Box::new(move || {
+            let filtro = gtk::FileFilter::new();
+            filtro.set_name(Some("Videos"));
+            for x in nucleo::video::EXTENSIONES {
+                filtro.add_suffix(x);
+                filtro.add_suffix(&x.to_uppercase());
+            }
+            let filtros = gio::ListStore::new::<gtk::FileFilter>();
+            filtros.append(&filtro);
+            let d = gtk::FileDialog::builder().title("Importar un video").modal(true).filters(&filtros).build();
+            let (e, avisar) = (e.clone(), avisar.clone());
+            d.open(Some(&v), gio::Cancellable::NONE, move |r| {
+                if let Some(p) = r.ok().and_then(|f| f.path()) {
+                    avisar(&e.importar_video(p));
+                }
+            });
+        }));
+    }
+    {
+        let e = estado.clone();
+        accion("visor-video", Box::new(move || e.abrir_visor()));
     }
     // VCA: con las pistas elegidas; quitar el de la pista elegida.
     {
@@ -2424,7 +2589,12 @@ fn construir(app: &Application) {
                 match r {
                     Ok(c) => {
                         e.poner_cancion(&c);
+                        e.videos.borrow_mut().clear();
+                        let rels: Vec<String> = c.pistas.iter().filter(|p| p.tipo == nucleo::pista::TipoPista::Video).filter_map(|p| p.original.as_ref().map(|o| o.video.clone())).filter(|v| !v.is_empty()).collect();
                         *e.dir.borrow_mut() = Some(dir.clone());
+                        for rel in &rels {
+                            e.preparar_video(rel);
+                        }
                         // QUANTUM_IMPORTAR=archivo: lo importa al abrir (pruebas).
                         if let Some(a) = std::env::var_os("QUANTUM_IMPORTAR") {
                             // QUANTUM_IMPORTAR_EN=pista:segundo (desde 0), como al soltar sobre esa pista.
@@ -2455,6 +2625,11 @@ fn construir(app: &Application) {
                             app.activate_action("vista", Some(&v.to_variant()));
                         }
                         // QUANTUM_PANEL=mixer|editor: abre el panel de abajo en esa pestaña (pruebas y capturas).
+                        // QUANTUM_IMPORTAR_VIDEO=archivo: lo importa al abrir (pruebas).
+                        if let Some(v) = std::env::var_os("QUANTUM_IMPORTAR_VIDEO") {
+                            let t = e.importar_video(PathBuf::from(v));
+                            println!("{t}");
+                        }
                         // QUANTUM_INSPECTOR=1: abre el inspector (capturas).
                         if std::env::var_os("QUANTUM_INSPECTOR").is_some() {
                             app.activate_action("inspector", None);
@@ -2518,6 +2693,7 @@ fn construir(app: &Application) {
                     drop(pistas);
                     e.ventanas.borrow_mut().atender(en_uso.iter());
                 }
+                e.actualizar_visor();
                 // Perillas del teclado MIDI asignadas: mueven lo suyo (y se redibuja).
                 if e.atender_controles() {
                     let f = e.al_cambiar.borrow().clone();
