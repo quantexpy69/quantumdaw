@@ -42,6 +42,8 @@ pub struct Rack {
     objetivo: Cell<Option<Cadena>>,
     firma: RefCell<Firma>,
     perillas: RefCell<Vec<gtk::DrawingArea>>,
+    /// Los valores de los parámetros la última vez que se dibujaron (para no redibujar en vano).
+    valores: RefCell<Vec<f32>>,
     e: Rc<App>,
 }
 
@@ -69,7 +71,7 @@ impl Rack {
         desplazar.set_policy(gtk::PolicyType::Automatic, gtk::PolicyType::Never);
         desplazar.set_child(Some(&fila));
         raiz.append(&desplazar);
-        let r = Rc::new(Self { raiz, fila, titulo, objetivo: Cell::new(None), firma: RefCell::new((None, vec![usize::MAX])), perillas: RefCell::new(vec![]), e: e.clone() });
+        let r = Rc::new(Self { raiz, fila, titulo, objetivo: Cell::new(None), firma: RefCell::new((None, vec![usize::MAX])), perillas: RefCell::new(vec![]), valores: RefCell::new(vec![]), e: e.clone() });
         // Copiar y pegar la cadena entera.
         for (texto, ayuda, copiar) in [("Copiar cadena", "Copia todos los efectos (con sus ajustes)", true), ("Pegar", "Agrega al final la cadena copiada", false)] {
             let b = gtk::Button::with_label(texto);
@@ -133,8 +135,13 @@ impl Rack {
         let fx = c.map(|c| self.efectos(c)).unwrap_or_default();
         let firma: Firma = (c, fx.iter().map(|f| Arc::as_ptr(f) as usize).collect());
         if *self.firma.borrow() == firma {
-            for p in self.perillas.borrow().iter() {
-                p.queue_draw();
+            // Solo si cambió algún valor (automatización, perilla MIDI, preset): si no, nada.
+            let ahora: Vec<f32> = fx.iter().flat_map(|f| f.params.iter().map(|p| p.get())).collect();
+            if *self.valores.borrow() != ahora {
+                *self.valores.borrow_mut() = ahora;
+                for p in self.perillas.borrow().iter() {
+                    p.queue_draw();
+                }
             }
             return;
         }

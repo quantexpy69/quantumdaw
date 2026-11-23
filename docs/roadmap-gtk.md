@@ -709,3 +709,8 @@ Fuente: vandeta-audio.com (home y manual, este último leído en parte). Referen
 - Arrastrar arriba o abajo cambia la ganancia del clip (0.15 dB por píxel, de −48 a +12 dB; en −48 queda en silencio). La onda crece o se achica. Doble clic: 0 dB. Cursor ↕ y ayuda con el valor.
 - En un grupo con edición vinculada, las regiones que empiezan juntas cambian igual. Se deshace y se guarda (la ganancia de la región ya era parte del formato).
 - Captura: `capturas-gtk/45-ganancia-clip.png`.
+
+### Avance: fluidez
+- **Medido** mientras suena: el arreglo no se redibuja entero y el reloj de la interfaz tarda 0.06 ms por vuelta. Lo entrecortado era el cursor: avanzaba con un temporizador de 30 cuadros por segundo, desfasado del refresco de la pantalla, y se movía cambiando el margen de un widget (GTK recalculaba la disposición en cada salto).
+- **Cursor de reproducción** en una capa propia que se dibuja sola, movida con cada cuadro de la pantalla (reloj de cuadros de GTK, al ritmo del monitor), sin recalcular la disposición; con cabeza en la regla. El seguimiento de la vista también va con cada cuadro.
+- **Vista de efectos:** las perillas y gráficas solo se redibujan si cambió algún valor (antes, todas a 30 cuadros por segundo).

@@ -2816,7 +2816,8 @@ fn construir(app: &Application) {
             }
             drop(titulo);
             let (pos, sonando, sr) = e.motor.as_ref().map_or((0, false, 48_000), |m| (m.motor.pos.load(Relaxed), m.motor.playing.load(Relaxed), m.motor.sample_rate));
-            arr.tick(pos as f64 / sr as f64, sonando, e.seguir.get());
+            // El cursor del arreglo se mueve solo, con cada cuadro de la pantalla (arreglo.rs).
+            let _ = (pos, sr, sonando);
             // Inspector: se vuelve a llenar cuando cambia la pista elegida o la cantidad de pistas.
             if inspector.is_visible() {
                 let ahora = (e.elegida.get(), e.pistas.borrow().len(), e.region.get());

@@ -83,7 +83,11 @@ struct AutoArrastre {
 pub struct Arreglo {
     pub raiz: gtk::Overlay,
     area: gtk::DrawingArea,
-    cursor: gtk::Box,
+    /// Capa del cursor de reproducción: una línea que se redibuja sola (sin rehacer el arreglo ni
+    /// recalcular la disposición), en cada cuadro de la pantalla.
+    cursor: gtk::DrawingArea,
+    /// X del cursor en la capa (negativo: no se ve).
+    cursor_x: Cell<f64>,
     /// Capa de los vúmetros de las pistas (se redibuja sola, sin repintar el arreglo).
     vus: gtk::DrawingArea,
     hadj: gtk::Adjustment,
@@ -156,11 +160,9 @@ impl Arreglo {
         let raiz = gtk::Overlay::new();
         raiz.set_child(Some(&columna));
         raiz.add_css_class("arreglo");
-        let cursor = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        cursor.add_css_class("cursor-reproduccion");
-        cursor.set_size_request(2, -1);
-        cursor.set_halign(gtk::Align::Start);
-        cursor.set_valign(gtk::Align::Fill);
+        let cursor = gtk::DrawingArea::new();
+        cursor.set_hexpand(true);
+        cursor.set_vexpand(true);
         cursor.set_can_target(false);
         cursor.set_margin_bottom(14);
         raiz.add_overlay(&cursor);
@@ -172,12 +174,43 @@ impl Arreglo {
         vus.set_margin_bottom(14);
         vus.set_can_target(false);
         raiz.add_overlay(&vus);
-        let a = Rc::new(Self { raiz, area, cursor, vus, hadj, zoom: Cell::new(40.0), offy: Cell::new(0.0), mouse_x: Cell::new(0.0), mouse_y: Cell::new(0.0), arrastre: RefCell::new(None), auto: RefCell::new(None), regla: Cell::new(None), rango: Cell::new(None), rango_ini: Cell::new(None), acorde_arr: RefCell::new(None), estirado: Cell::new(None), hover: Cell::new(None), mods: Cell::new(gdk::ModifierType::empty()), marca_arr: Cell::new(None), fader_arr: Cell::new(None), picos: RefCell::new(vec![]), video_arr: Cell::new(None), miniaturas: RefCell::new(Default::default()), e });
+        let a = Rc::new(Self { raiz, area, cursor, cursor_x: Cell::new(-1.0), vus, hadj, zoom: Cell::new(40.0), offy: Cell::new(0.0), mouse_x: Cell::new(0.0), mouse_y: Cell::new(0.0), arrastre: RefCell::new(None), auto: RefCell::new(None), regla: Cell::new(None), rango: Cell::new(None), rango_ini: Cell::new(None), acorde_arr: RefCell::new(None), estirado: Cell::new(None), hover: Cell::new(None), mods: Cell::new(gdk::ModifierType::empty()), marca_arr: Cell::new(None), fader_arr: Cell::new(None), picos: RefCell::new(vec![]), video_arr: Cell::new(None), miniaturas: RefCell::new(Default::default()), e });
         Self::conectar(&a);
         a
     }
 
     fn conectar(a: &Rc<Self>) {
+        // Cursor de reproducción: su capa se dibuja sola; se mueve con cada cuadro de la pantalla
+        // (fluido, al ritmo del monitor).
+        let w = Rc::downgrade(a);
+        a.cursor.set_draw_func(move |_, cr, _, alto| {
+            let Some(a) = w.upgrade() else { return };
+            let x = a.cursor_x.get();
+            if x < 0.0 {
+                return;
+            }
+            cr.set_source_rgba(0.0, 0.0, 0.0, 0.35);
+            cr.rectangle(x + 1.0, 0.0, 1.0, alto as f64);
+            let _ = cr.fill();
+            cr.set_source_rgb(0.97, 0.98, 1.0);
+            cr.rectangle(x - 0.5, 0.0, 1.6, alto as f64);
+            let _ = cr.fill();
+            // Cabeza en la regla.
+            cr.move_to(x - 5.0, 0.0);
+            cr.line_to(x + 5.5, 0.0);
+            cr.line_to(x + 0.3, 7.0);
+            cr.close_path();
+            let _ = cr.fill();
+        });
+        let w = Rc::downgrade(a);
+        a.area.add_tick_callback(move |_, _| {
+            let Some(a) = w.upgrade() else { return glib::ControlFlow::Break };
+            if let Some(m) = &a.e.motor {
+                let segundos = m.motor.pos.load(Relaxed) as f64 / m.motor.sample_rate as f64;
+                a.tick(segundos, m.motor.playing.load(Relaxed), a.e.seguir.get());
+            }
+            glib::ControlFlow::Continue
+        });
         let w = Rc::downgrade(a);
         a.area.set_draw_func(move |_, cr, ancho, alto| {
             if let Some(a) = w.upgrade() {
@@ -1456,10 +1489,11 @@ impl Arreglo {
             self.hadj.set_value((segundos * self.zoom.get() - vista * 0.08).max(0.0));
             x = segundos * self.zoom.get() - self.hadj.value();
         }
-        let visible = (0.0..=vista).contains(&x);
-        self.cursor.set_visible(visible);
-        if visible {
-            self.cursor.set_margin_start((CABECERA + x) as i32);
+        // Solo se redibuja la capa del cursor, y solo si se movió.
+        let nuevo = if (0.0..=vista).contains(&x) { CABECERA + x } else { -1.0 };
+        if (nuevo - self.cursor_x.get()).abs() >= 0.25 {
+            self.cursor_x.set(nuevo);
+            self.cursor.queue_draw();
         }
     }
 
