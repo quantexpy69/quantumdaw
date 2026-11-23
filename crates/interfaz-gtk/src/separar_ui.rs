@@ -86,6 +86,8 @@ pub fn abrir(e: &Rc<App>, k: usize, j: usize) {
     }
     motores.append(&cpu);
     motores.append(&gpu);
+    motores.add_css_class("eleccion");
+    motores.set_halign(Align::Start);
     caja.append(&motores);
     let estado = Label::new(Some(&estado_motores()));
     estado.add_css_class("info");

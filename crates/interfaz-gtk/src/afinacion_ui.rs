@@ -288,23 +288,9 @@ impl Afinacion {
     /// La región queda con el audio afinado (escrito como WAV en la canción).
     fn reemplazar(&self, (k, j): (usize, usize), audio: Vec<[f32; 2]>) {
         let e = &self.e;
-        let Some(c) = e.pistas.borrow().get(k).and_then(|p| p.clips.get(j)).cloned() else { return };
-        let nombre = c.buf().map(|b| std::path::Path::new(&b.file).file_stem().map_or("Voz".into(), |s| s.to_string_lossy().to_string())).unwrap_or_default();
-        let marca = glib::DateTime::now_local().ok().and_then(|d| d.format("%H%M%S").ok()).map(|s| s.to_string()).unwrap_or_default();
-        let rel = format!("{}/{nombre} afinada {marca}.wav", project::AUDIO_DIR);
-        if let Some(d) = e.dir.borrow().as_ref() {
-            let _ = std::fs::create_dir_all(d.join(project::AUDIO_DIR));
-            let muestras: Vec<f32> = audio.iter().flat_map(|f| [f[0], f[1]]).collect();
-            let _ = project::write_wav(&d.join(&rel), self.sr() as u32, 2, 24, &muestras);
-        }
         e.paso(false);
-        let largo = audio.len() as u64;
-        if let Some(r) = e.pistas.borrow_mut().get_mut(k).and_then(|p| p.clips.get_mut(j)) {
-            let mut nuevo = engine::Clip::audio(engine::AudioBuf::new(rel, audio), c.start);
-            nuevo.gain = c.gain;
-            nuevo.fade_in = c.fade_in.min(largo / 2);
-            nuevo.fade_out = c.fade_out.min(largo / 2);
-            *r = nuevo;
+        if !e.reemplazar_audio(k, j, audio, "afinada") {
+            return;
         }
         e.cambios.set(true);
         e.reconstruir();

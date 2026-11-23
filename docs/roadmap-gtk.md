@@ -728,3 +728,11 @@ Fuente: vandeta-audio.com (home y manual, este último leído en parte). Referen
 - «Corregir a la escala» con escala, tónica y fuerza; «Enderezar» y «Vibrato» para las notas elegidas (o todas); «Restablecer».
 - «Aplicar a la región» procesa en otro hilo (sin cambiar el largo ni el timbre), escribe un WAV nuevo en la canción y la región pasa a usarlo (Ctrl+Z la devuelve); después se vuelve a analizar.
 - Captura: `capturas-gtk/47-afinacion.png`.
+
+### Avance: QUANTUM Sync (igualar voces)
+- **Ventana de carriles:** uno por pista de audio con su onda en el tiempo, la guía arriba (con su insignia) y las demás debajo, con la guía tenue detrás para comparar. Regla en segundos, zoom (Ctrl+rueda, botones, «Ver todo») y desplazamiento (Mayús+rueda).
+- **Rango:** arrastrar sobre las ondas marca lo que se iguala (un clic lo quita); sin rango, toda la pista; o «Solo el loop».
+- **Antes y después:** «Igualar» calcula en otro hilo y muestra cada carril como «Antes», «Después» o «Los dos» (la original en contorno y la igualada encima). Cada carril se escucha antes o después (solo o con la guía de fondo), con cursor.
+- Ajustes de tiempo, tono, volumen y margen. «Aplicar a las pistas» reemplaza las regiones por WAV igualados en la canción (un solo Ctrl+Z); «Descartar» lo olvida.
+- Menú nuevo **Audio** en la barra: afinar la voz, QUANTUM Sync y separar con IA.
+- Captura: `capturas-gtk/48-sync.png`.

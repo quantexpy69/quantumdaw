@@ -24,6 +24,7 @@ mod editor_audio;
 mod master;
 mod region_ui;
 mod separar_ui;
+mod sync_ui;
 mod afinacion_ui;
 
 use gtk::prelude::*;
@@ -152,6 +153,24 @@ button.chico { min-height: 0; padding: 1px 8px; font-size: 10px; border-radius: 
 .inicio .detalle { font-size: 10px; }
 .pestanas button { padding: 2px 12px; min-height: 24px; border-radius: 6px; background: transparent; border: none; box-shadow: none; color: #b9bfca; font-weight: 700; font-size: 11px; }
 .pestanas button:checked { background: rgba(59,111,224,0.9); color: white; }
+checkbutton check:checked, checkbutton radio:checked { background: #3b6fe0; border-color: #3b6fe0; color: white; }
+scale highlight { background: #3b6fe0; border-color: #3b6fe0; box-shadow: none; }
+scale slider { background: #e9edf3; }
+progressbar progress { background: #3b6fe0; }
+.eleccion { background: rgba(255,255,255,0.05); border-radius: 8px; padding: 2px; }
+.eleccion > button { background: transparent; border: none; box-shadow: none; border-radius: 6px; color: #b9bfca; font-weight: 700; }
+.eleccion > button:checked { background: #3b6fe0; color: white; }
+.sync-barra { padding: 8px 12px; background: #1f2127; border-bottom: 1px solid rgba(255,255,255,0.07); }
+.sync-cabeceras { background: #1c1e23; border-right: 1px solid rgba(255,255,255,0.08); }
+.sync-regla { background: #1f2127; }
+.sync-cabecera { padding: 6px 10px; border-bottom: 1px solid rgba(255,255,255,0.08); }
+.sync-cabecera checkbutton label { font-size: 11.5px; }
+.sync-nombre { font-weight: 700; font-size: 12px; color: #e8ebf0; }
+.sync-insignia { background: #3b6fe0; color: white; font-size: 9.5px; font-weight: 800; padding: 1px 7px; border-radius: 5px; }
+.sync-abajo { padding: 10px 14px; background: #1f2127; border-top: 1px solid rgba(255,255,255,0.07); }
+.sync-valor { font-weight: 700; color: #e8ebf0; font-feature-settings: "tnum"; }
+.sync-estado { padding: 4px 14px 8px 14px; background: #1f2127; }
+button.azul { background: #3b6fe0; color: white; font-weight: 700; }
 .pestanas-chicas button { padding: 2px 7px; font-size: 10.5px; min-width: 0; }
 .pestanas button:checked, .pestanas-chicas button:checked { background: rgba(59,111,224,0.9); color: white; }
 .rack-titulo { font-size: 11px; font-weight: 800; letter-spacing: 1px; color: #8b93a3; margin-top: 4px; }
@@ -539,6 +558,34 @@ impl App {
         self.atras.borrow_mut().clear();
         self.adelante.borrow_mut().clear();
         self.cambios.set(false);
+    }
+    /// La región (k, j) pasa a usar `audio` (lo que antes iba de su `offset` a `offset + len`, ya
+    /// procesado): se escribe como WAV «<nombre> <sufijo> <hora>» en la canción y se conservan el
+    /// inicio, los fundidos, la ganancia y su línea. No guarda el paso para deshacer (lo hace quien
+    /// llama, una vez para todas las regiones) ni reconstruye el motor.
+    fn reemplazar_audio(&self, k: usize, j: usize, audio: Vec<[f32; 2]>, sufijo: &str) -> bool {
+        let sr = self.motor.as_ref().map_or(48_000, |m| m.motor.sample_rate);
+        let mut pistas = self.pistas.borrow_mut();
+        let Some(c) = pistas.get_mut(k).and_then(|p| p.clips.get_mut(j)) else { return false };
+        let Some(b) = c.buf() else { return false };
+        let nombre = std::path::Path::new(&b.file).file_stem().map_or("Audio".into(), |s| s.to_string_lossy().to_string());
+        // Sin repetir el sufijo si ya se procesó antes («Voz afinada afinada…»).
+        let nombre = nombre.split(&format!(" {sufijo} ")).next().unwrap_or(&nombre).to_string();
+        let marca = glib::DateTime::now_local().ok().and_then(|d| d.format("%H%M%S").ok()).map(|s| s.to_string()).unwrap_or_default();
+        let rel = format!("{}/{nombre} {sufijo} {marca}.wav", project::AUDIO_DIR);
+        if let Some(d) = self.dir.borrow().as_ref() {
+            let _ = std::fs::create_dir_all(d.join(project::AUDIO_DIR));
+            let muestras: Vec<f32> = audio.iter().flat_map(|f| [f[0], f[1]]).collect();
+            let _ = project::write_wav(&d.join(&rel), sr, 2, 24, &muestras);
+        }
+        let largo = audio.len() as u64;
+        let corrido = c.offset;
+        c.ganancia = c.ganancia.take().map(|g| std::sync::Arc::new(g.iter().filter(|(t, _)| *t >= corrido).map(|&(t, v)| (t - corrido, v)).collect()));
+        c.src = engine::Source::Audio(engine::AudioBuf::new(rel, audio));
+        c.offset = 0;
+        c.len = c.len.min(largo);
+        c.original = None;
+        true
     }
     /// Guarda el estado para deshacer (los cambios seguidos, en menos de 1 s, cuentan como uno).
     fn foto(&self) -> Foto {
@@ -979,6 +1026,10 @@ fn menus() -> gio::Menu {
         seccion(&[("Poner las pistas elegidas en una carpeta", "app.crear-carpeta"), ("Plegar o desplegar la carpeta", "app.plegar-carpeta"), ("Quitar la carpeta (deja las pistas)", "app.quitar-carpeta")]),
         seccion(&[("Igualar el alto de las pistas", "app.igualar-alto"), ("Agregar marcador", "app.marcador")]),
         seccion(&[("Cuantizar", "app.cuantizar"), ("Cuantizar inicio y final", "app.cuantizar-todo"), ("Teclado virtual", "app.teclado-virtual"), ("Editor de patrones", "app.abrir-patron")]),
+    ]));
+    barra.append_submenu(Some("Audio"), &menu(&[
+        seccion(&[("Afinar la voz (región elegida)", "app.abrir-afinacion"), ("QUANTUM Sync: igualar voces…", "app.sync")]),
+        seccion(&[("Separar en pistas con IA (región elegida)…", "app.separar")]),
     ]));
     let ver = menu(&[
         seccion(&[("Arreglo", "app.vista::0"), ("Mixer", "app.vista::1"), ("Master", "app.vista::2")]),
@@ -1771,6 +1822,17 @@ fn construir(app: &Application) {
     {
         let (e, v) = (estado.clone(), ventana.clone());
         accion("exportar", Box::new(move || exportar::abrir(&e, &v)));
+    }
+    {
+        let e = estado.clone();
+        accion("sync", Box::new(move || sync_ui::abrir(&e)));
+    }
+    {
+        let e = estado.clone();
+        accion("separar", Box::new(move || match e.region.get() {
+            Some((k, j)) => separar_ui::abrir(&e, k, j),
+            None => *e.aviso.borrow_mut() = Some("Elige una región de audio para separarla".into()),
+        }));
     }
     {
         // Ir al final de la canción (después de la última región).
@@ -2652,6 +2714,11 @@ fn construir(app: &Application) {
                         // QUANTUM_PRUEBA_SEPARAR=1: abre el separador con la región de la pista 3.
                         if std::env::var_os("QUANTUM_PRUEBA_SEPARAR").is_some() {
                             separar_ui::abrir(&e, 2, 0);
+                        }
+                        // QUANTUM_PRUEBA_SYNC=1|igualar: abre QUANTUM Sync con la pista 3 de guía.
+                        if std::env::var_os("QUANTUM_PRUEBA_SYNC").is_some() {
+                            e.elegida.set(Some(2));
+                            sync_ui::abrir(&e);
                         }
                         // QUANTUM_INSPECTOR=1: abre el inspector (capturas).
                         if std::env::var_os("QUANTUM_INSPECTOR").is_some() {
