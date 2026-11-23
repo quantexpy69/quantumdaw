@@ -736,3 +736,10 @@ Fuente: vandeta-audio.com (home y manual, este último leído en parte). Referen
 - Ajustes de tiempo, tono, volumen y margen. «Aplicar a las pistas» reemplaza las regiones por WAV igualados en la canción (un solo Ctrl+Z); «Descartar» lo olvida.
 - Menú nuevo **Audio** en la barra: afinar la voz, QUANTUM Sync y separar con IA.
 - Captura: `capturas-gtk/48-sync.png`.
+
+### Avance: apartado QUANTUM en la biblioteca
+- **Pestaña «QUANTUM»** (la primera del panel de la derecha): herramientas (Sync, afinación, separar con IA), efectos propios por categoría, el sintetizador y las librerías de instrumentos por categoría.
+- Doble clic o arrastrar: las herramientas se abren (soltadas sobre una pista, con su región); los efectos van a la pista; las librerías instaladas crean una pista (o se ponen en la pista de instrumento donde se sueltan); las que faltan se descargan.
+- En «Efectos» y en «Agregar efecto» de la vista de efectos, primero las herramientas y efectos de QUANTUM y después los plugins (VST3 · VST2 · LV2) bajo su propio título.
+- El sampler entiende `#include` y `#define` de SFZ (las librerías que los usan no cargaban).
+- Captura: `capturas-gtk/49-biblioteca-quantum.png`.

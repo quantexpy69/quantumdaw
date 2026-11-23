@@ -117,7 +117,8 @@ impl Sampler {
         let (regions, key_names) = if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("dspreset")) {
             (crate::dspreset::regiones(&text)?, vec![])
         } else {
-            leer_sfz(&text)
+            let dir = path.parent().unwrap_or(Path::new("."));
+            leer_sfz(&preprocesar(&text, dir, &mut HashMap::new(), 0))
         };
         Self::con_regiones(path, &regions, key_names, rate)
     }
@@ -188,6 +189,46 @@ impl Sampler {
         let name = path.file_stem().unwrap_or_default().to_string_lossy().to_string();
         Ok(Self { name, gain: AtomicF32::new(1.0), key_names, zones, state: Mutex::new(State { rng: 0x9E37_79B9, ..Default::default() }) })
     }
+}
+
+/// Resuelve `#include "archivo"` (relativo a la carpeta del .sfz principal, como hacen las
+/// librerías) y `#define $NOMBRE valor` (cambia `$NOMBRE` en lo que sigue).
+fn preprocesar(text: &str, dir: &Path, defs: &mut HashMap<String, String>, nivel: usize) -> String {
+    let mut out = String::with_capacity(text.len());
+    for linea in text.lines() {
+        let t = linea.trim_start();
+        if let Some(resto) = t.strip_prefix("#define") {
+            let mut partes = resto.split_whitespace();
+            if let (Some(k), Some(v)) = (partes.next(), partes.next()) {
+                defs.insert(k.to_string(), v.to_string());
+            }
+            continue;
+        }
+        if let Some(resto) = t.strip_prefix("#include") {
+            let nombre = resto.trim().trim_matches('"').replace('\\', "/");
+            if nivel < 16
+                && let Ok(sub) = std::fs::read_to_string(dir.join(&nombre))
+            {
+                out.push_str(&preprocesar(&sub, dir, defs, nivel + 1));
+                out.push('\n');
+            }
+            continue;
+        }
+        let mut l = linea.to_string();
+        if l.contains('$') {
+            // Los nombres más largos primero ($VEL10 antes que $VEL1).
+            let mut claves: Vec<&String> = defs.keys().collect();
+            claves.sort_by_key(|k| std::cmp::Reverse(k.len()));
+            for k in claves {
+                if l.contains(k.as_str()) {
+                    l = l.replace(k.as_str(), &defs[k]);
+                }
+            }
+        }
+        out.push_str(&l);
+        out.push('\n');
+    }
+    out
 }
 
 /// Regiones de un archivo SFZ (con lo heredado de `<global>`, `<group>`/`<master>` y `<control>`)

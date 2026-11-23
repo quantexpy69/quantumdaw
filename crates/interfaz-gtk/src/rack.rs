@@ -374,11 +374,42 @@ impl Rack {
         lista.add_css_class("biblioteca-lista");
         let todos = nucleo::efectos::Efecto::todos();
         let mut categoria = String::new();
+        // Herramientas de QUANTUM (se abren en su ventana o panel).
+        let cabeza = |t: &str| {
+            let l = Label::new(Some(t));
+            l.add_css_class("leyenda");
+            l.set_xalign(0.0);
+            let fila = gtk::ListBoxRow::new();
+            fila.set_child(Some(&l));
+            fila.set_selectable(false);
+            fila.set_activatable(false);
+            fila.set_widget_name(&t.to_lowercase());
+            fila
+        };
+        lista.append(&cabeza("QUANTUM · HERRAMIENTAS"));
+        for (id, nombre, ayuda, _) in nucleo::efectos::HERRAMIENTAS {
+            let l = Label::new(Some(nombre));
+            l.set_xalign(0.0);
+            let fila = gtk::ListBoxRow::new();
+            fila.set_child(Some(&l));
+            fila.set_tooltip_text(Some(ayuda));
+            fila.set_widget_name(&format!("h:{id}|{}", nombre.to_lowercase()));
+            lista.append(&fila);
+        }
+        let mut con_plugins = false;
         for (i, ef) in todos.iter().enumerate() {
             if matches!(ef, nucleo::efectos::Efecto::Herramienta(_)) || ef.es_instrumento() {
                 continue;
             }
-            let cat = ef.detalle();
+            let interno = matches!(ef, nucleo::efectos::Efecto::Interno(_));
+            if !interno {
+                if !con_plugins {
+                    lista.append(&cabeza("PLUGINS (VST3 · VST2 · LV2)"));
+                    con_plugins = true;
+                }
+                categoria = String::from("plugins");
+            }
+            let cat = if interno { format!("QUANTUM · {}", ef.detalle()) } else { categoria.clone() };
             if cat != categoria {
                 let l = Label::new(Some(&cat.to_uppercase()));
                 l.add_css_class("leyenda");
@@ -415,6 +446,11 @@ impl Rack {
         b.set_popover(Some(&pop));
         let (e, pop2) = (self.e.clone(), pop.clone());
         lista.connect_row_activated(move |_, f| {
+            if let Some(id) = f.widget_name().split('|').next().and_then(|n| n.strip_prefix("h:")) {
+                pop2.popdown();
+                crate::biblioteca::abrir_herramienta(&e, id, None);
+                return;
+            }
             let Some(i) = f.widget_name().split('|').next().and_then(|n| n.parse::<usize>().ok()) else { return };
             let Some(ef) = nucleo::efectos::Efecto::todos().into_iter().nth(i) else { return };
             let sr = e.motor.as_ref().map_or(48_000, |m| m.motor.sample_rate);

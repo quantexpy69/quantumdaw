@@ -2752,6 +2752,16 @@ fn construir(app: &Application) {
                         }) {
                             e.region.set(Some((k, j)));
                         }
+                        // QUANTUM_PRUEBA_LIBRERIA=id: pista nueva con esa librería (pruebas).
+                        if let Ok(id) = std::env::var("QUANTUM_PRUEBA_LIBRERIA")
+                            && let Some(k) = nucleo::librerias::CATALOGO.iter().position(|p| p.id == id)
+                        {
+                            biblioteca::usar_libreria(&e, k, None);
+                        }
+                        // QUANTUM_PRUEBA_HERRAMIENTA=id: la abre como desde la biblioteca (pruebas).
+                        if let Ok(id) = std::env::var("QUANTUM_PRUEBA_HERRAMIENTA") {
+                            biblioteca::abrir_herramienta(&e, &id, Some(2));
+                        }
                         // QUANTUM_PRUEBA_ROLL: pista de instrumento con acordes en el piano roll, con
                         // notas elegidas y un rectángulo de selección (capturas).
                         if std::env::var_os("QUANTUM_PRUEBA_ARREGLO").is_some() {

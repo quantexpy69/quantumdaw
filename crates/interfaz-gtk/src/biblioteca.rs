@@ -1,4 +1,7 @@
-//! La biblioteca (panel de la derecha), en tres pestañas:
+//! La biblioteca (panel de la derecha), en cuatro pestañas:
+//! - **QUANTUM:** todo lo propio de QUANTUM en un solo lugar: las herramientas (Sync, afinación,
+//!   separar con IA), los efectos por categoría, el sintetizador y las librerías de instrumentos
+//!   (las instaladas se usan con doble clic o arrastrándolas a una pista; las otras se descargan).
 //! - **Archivos:** carpetas y archivos de audio con accesos (la canción, Música, Inicio, Proyectos).
 //!   Un clic en un audio lo escucha (preescucha); doble clic lo importa en la pista elegida, en el
 //!   cursor; también se puede arrastrar al arreglo.
@@ -26,6 +29,9 @@ pub struct Biblioteca {
     archivos: gtk::ListBox,
     instrumentos: gtk::ListBox,
     efectos: gtk::ListBox,
+    quantum: gtk::ListBox,
+    /// Librerías descargándose (índice en el catálogo).
+    descargas: RefCell<Vec<(usize, Arc<std::sync::Mutex<nucleo::librerias::Descarga>>)>>,
     ruta: Label,
     carpeta: RefCell<PathBuf>,
     /// Cuántos plugins había la última vez que se llenaron instrumentos y efectos.
@@ -100,7 +106,7 @@ impl Biblioteca {
         pestanas.add_css_class("pestanas-chicas");
         pestanas.set_halign(Align::Center);
         let mut primera: Option<gtk::ToggleButton> = None;
-        for (nombre, texto, ayuda) in [("archivos", "Archivos", "Carpetas y audio: clic escucha, doble clic importa, o arrastra al arreglo"), ("instrumentos", "Instrumentos", "Doble clic: pista nueva con ese instrumento"), ("efectos", "Efectos", "Doble clic: agregar a la pista elegida (o al Master)")] {
+        for (nombre, texto, ayuda) in [("quantum", "QUANTUM", "Herramientas, efectos, instrumentos y librerías propios de QUANTUM"), ("archivos", "Archivos", "Carpetas y audio: clic escucha, doble clic importa, o arrastra al arreglo"), ("instrumentos", "Instrumentos", "Doble clic: pista nueva con ese instrumento"), ("efectos", "Efectos", "Doble clic: agregar a la pista elegida (o al Master)")] {
             let t = gtk::ToggleButton::with_label(texto);
             t.set_tooltip_text(Some(ayuda));
             t.set_group(primera.as_ref());
@@ -189,9 +195,12 @@ impl Biblioteca {
         pila.add_titled(&desp_inst, Some("instrumentos"), "Instrumentos");
         let (desp_fx, efectos) = lista();
         pila.add_titled(&desp_fx, Some("efectos"), "Efectos");
+        let (desp_q, quantum) = lista();
+        pila.add_titled(&desp_q, Some("quantum"), "QUANTUM");
+        pila.set_visible_child_name("quantum");
 
         let inicio = glib::user_special_dir(glib::UserDirectory::Music).filter(|p| p.is_dir()).unwrap_or_else(glib::home_dir);
-        let b = Rc::new(Self { raiz, buscar, pila, archivos, instrumentos, efectos, ruta, carpeta: RefCell::new(inicio), plugins: std::cell::Cell::new(usize::MAX), estado_plugins, onda: RefCell::new(None), area_onda, nombre_onda, e: e.clone() });
+        let b = Rc::new(Self { raiz, buscar, pila, archivos, instrumentos, efectos, quantum, descargas: RefCell::new(vec![]), ruta, carpeta: RefCell::new(inicio), plugins: std::cell::Cell::new(usize::MAX), estado_plugins, onda: RefCell::new(None), area_onda, nombre_onda, e: e.clone() });
         // Reproductor: botones, dibujo, clic para ir a un punto y redibujo mientras suena.
         {
             let w = Rc::downgrade(&b);
@@ -312,11 +321,17 @@ impl Biblioteca {
         let w = Rc::downgrade(&b);
         b.efectos.connect_row_activated(move |_, f| {
             if let Some(b) = w.upgrade() {
-                b.efecto(f.widget_name().parse().unwrap_or(usize::MAX));
+                b.activar(f.widget_name().as_str());
             }
         });
-        // El buscador filtra las tres listas por el texto de cada fila.
-        for l in [&b.archivos, &b.instrumentos, &b.efectos] {
+        let w = Rc::downgrade(&b);
+        b.quantum.connect_row_activated(move |_, f| {
+            if let Some(b) = w.upgrade() {
+                b.activar(f.widget_name().as_str());
+            }
+        });
+        // El buscador filtra las listas por el texto de cada fila.
+        for l in [&b.archivos, &b.instrumentos, &b.efectos, &b.quantum] {
             let s = b.buscar.clone();
             l.set_filter_func(move |f| {
                 let t = s.text().to_lowercase();
@@ -329,6 +344,7 @@ impl Biblioteca {
                 b.archivos.invalidate_filter();
                 b.instrumentos.invalidate_filter();
                 b.efectos.invalidate_filter();
+                b.quantum.invalidate_filter();
             }
         });
         // Los plugins se encuentran después de arrancar: se vuelven a listar al mirar la pestaña.
@@ -496,12 +512,27 @@ impl Biblioteca {
             Some((a, b, c)) => format!("Plugins: {a} VST3 · {b} VST2 · {c} LV2"),
             None => "Buscando plugins…".into(),
         });
+        // Descargas de librerías que terminaron: se avisa y se vuelve a llenar.
+        let mut termino = false;
+        self.descargas.borrow_mut().retain(|(k, d)| {
+            let Some(r) = d.lock().ok().and_then(|d| d.terminada.clone()) else { return true };
+            let nombre = nucleo::librerias::CATALOGO[*k].nombre;
+            avisar(&self.e, match r {
+                Ok(()) => format!("Librería «{nombre}» instalada: doble clic o arrástrala a una pista"),
+                Err(t) => format!("No se pudo instalar «{nombre}»: {t}"),
+            });
+            termino = true;
+            false
+        });
+        if termino {
+            self.plugins.set(usize::MAX);
+        }
         let todos = nucleo::efectos::Efecto::todos();
         if todos.len() == self.plugins.get() {
             return;
         }
         self.plugins.set(todos.len());
-        for l in [&self.instrumentos, &self.efectos] {
+        for l in [&self.instrumentos, &self.efectos, &self.quantum] {
             while let Some(f) = l.first_child() {
                 l.remove(&f);
             }
@@ -514,32 +545,116 @@ impl Biblioteca {
             arrastrable(&f, &format!("instrumento:{}", n + 1));
             self.instrumentos.append(&f);
         }
-        let mut categoria = String::new();
+        // Efectos: primero las herramientas de QUANTUM, sus efectos por categoría y los plugins.
+        let herramientas = |l: &gtk::ListBox| {
+            for (id, nombre, ayuda, detalle) in nucleo::efectos::HERRAMIENTAS {
+                let f = fila("emblem-system-symbolic", nombre.trim_start_matches("QUANTUM "), detalle.split(" · ").next().unwrap_or(""));
+                f.add_css_class("fila-quantum");
+                f.set_widget_name(&format!("herramienta:{id}"));
+                f.set_tooltip_text(Some(&format!("{nombre} — {ayuda}")));
+                arrastrable(&f, &format!("herramienta:{id}"));
+                l.append(&f);
+            }
+        };
+        let efectos_quantum = |l: &gtk::ListBox, prefijo: &str| {
+            let mut categoria = String::new();
+            for (i, ef) in todos.iter().enumerate() {
+                if !matches!(ef, nucleo::efectos::Efecto::Interno(_)) {
+                    continue;
+                }
+                let cat = ef.detalle();
+                if cat != categoria {
+                    l.append(&encabezado(&format!("{prefijo}{cat}")));
+                    categoria = cat;
+                }
+                let f = fila("applications-multimedia-symbolic", &ef.nombre(), "");
+                f.set_widget_name(&format!("efecto:{i}"));
+                f.set_tooltip_text(Some(&format!("{} — {} · Arrástralo a una pista o al mixer", ef.nombre(), ef.descripcion())));
+                arrastrable(&f, &format!("efecto:{i}"));
+                l.append(&f);
+            }
+        };
+        self.efectos.append(&encabezado("QUANTUM · HERRAMIENTAS"));
+        herramientas(&self.efectos);
+        efectos_quantum(&self.efectos, "QUANTUM · ");
+        let mut con_plugins = false;
         for (i, ef) in todos.iter().enumerate() {
-            if matches!(ef, nucleo::efectos::Efecto::Herramienta(_)) || ef.es_instrumento() {
+            if matches!(ef, nucleo::efectos::Efecto::Interno(_) | nucleo::efectos::Efecto::Herramienta(_)) || ef.es_instrumento() {
                 continue;
             }
-            let cat = ef.detalle();
-            if cat != categoria {
-                // Encabezado de categoría (no se elige).
-                let l = Label::new(Some(&cat.to_uppercase()));
-                l.add_css_class("leyenda");
-                l.set_xalign(0.0);
-                l.set_margin_start(8);
-                l.set_margin_top(6);
-                let f = gtk::ListBoxRow::new();
-                f.set_child(Some(&l));
-                f.set_selectable(false);
-                f.set_activatable(false);
-                f.set_tooltip_text(Some(&cat));
-                self.efectos.append(&f);
-                categoria = cat;
+            if !con_plugins {
+                self.efectos.append(&encabezado("PLUGINS (VST3 · VST2 · LV2)"));
+                con_plugins = true;
             }
-            let f = fila("applications-multimedia-symbolic", &ef.nombre(), &formato(ef));
-            f.set_widget_name(&i.to_string());
+            let f = fila("application-x-addon-symbolic", &ef.nombre(), &formato(ef));
+            f.set_widget_name(&format!("efecto:{i}"));
             f.set_tooltip_text(Some(&format!("{} — {} · Arrástralo a una pista o al mixer", ef.nombre(), ef.descripcion())));
             arrastrable(&f, &format!("efecto:{i}"));
             self.efectos.append(&f);
+        }
+        // QUANTUM: herramientas, efectos, instrumentos y librerías.
+        let q = &self.quantum;
+        q.append(&encabezado("HERRAMIENTAS"));
+        herramientas(q);
+        efectos_quantum(q, "EFECTOS · ");
+        q.append(&encabezado("INSTRUMENTOS"));
+        let synth = fila("audio-card-symbolic", "Sintetizador QUANTUM", "interno");
+        synth.set_widget_name("instrumento:0");
+        synth.set_tooltip_text(Some("Sintetizador QUANTUM — doble clic: pista nueva con él, o arrástralo a una pista de instrumento"));
+        arrastrable(&synth, "instrumento:0");
+        q.append(&synth);
+        let mut categoria = "";
+        let bajando: Vec<usize> = self.descargas.borrow().iter().map(|d| d.0).collect();
+        for (k, p) in nucleo::librerias::CATALOGO.iter().enumerate() {
+            if p.categoria != categoria {
+                q.append(&encabezado(&format!("LIBRERÍAS · {}", p.categoria)));
+                categoria = p.categoria;
+            }
+            let instalada = nucleo::librerias::instalada(p.id);
+            let detalle = if instalada {
+                "✓".to_string()
+            } else if bajando.contains(&k) {
+                "bajando…".to_string()
+            } else {
+                nucleo::librerias::tamano(p.bytes)
+            };
+            let f = fila(if instalada { "folder-music-symbolic" } else { "folder-download-symbolic" }, p.nombre, &detalle);
+            f.set_widget_name(&format!("libreria:{k}"));
+            let credito = if p.credito.is_empty() { String::new() } else { format!(" · {}", p.credito) };
+            f.set_tooltip_text(Some(&format!(
+                "{} — {} ({}, {}{credito}) · {}",
+                p.nombre,
+                p.descripcion,
+                p.autor,
+                p.licencia,
+                if instalada { "doble clic: pista nueva con esta librería, o arrástrala a una pista de instrumento" } else { "doble clic: descargarla e instalarla" }
+            )));
+            if instalada {
+                arrastrable(&f, &format!("libreria:{k}"));
+            }
+            q.append(&f);
+        }
+    }
+
+    /// Doble clic en una fila de efectos o de QUANTUM.
+    fn activar(&self, dato: &str) {
+        match dato.split_once(':') {
+            Some(("efecto", n)) => self.efecto(n.parse().unwrap_or(usize::MAX)),
+            Some(("instrumento", n)) => self.instrumento(n.parse().unwrap_or(0)),
+            Some(("herramienta", id)) => abrir_herramienta(&self.e, id, None),
+            Some(("libreria", n)) => {
+                let Ok(k) = n.parse::<usize>() else { return };
+                let Some(p) = nucleo::librerias::CATALOGO.get(k) else { return };
+                if nucleo::librerias::instalada(p.id) {
+                    usar_libreria(&self.e, k, None);
+                } else if !self.descargas.borrow().iter().any(|d| d.0 == k) {
+                    self.descargas.borrow_mut().push((k, nucleo::librerias::instalar(p)));
+                    avisar(&self.e, format!("Descargando «{}» ({})…", p.nombre, nucleo::librerias::tamano(p.bytes)));
+                    self.plugins.set(usize::MAX);
+                    self.llenar_catalogo();
+                }
+            }
+            _ => {}
         }
     }
 
@@ -557,6 +672,97 @@ impl Biblioteca {
             soltar_master(&self.e, &format!("efecto:{i}"));
         }
     }
+}
+
+/// Encabezado de una sección de la lista (no se elige).
+fn encabezado(t: &str) -> gtk::ListBoxRow {
+    let l = Label::new(Some(&t.to_uppercase()));
+    l.add_css_class("leyenda");
+    l.set_xalign(0.0);
+    l.set_margin_start(8);
+    l.set_margin_top(6);
+    l.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    let f = gtk::ListBoxRow::new();
+    f.set_child(Some(&l));
+    f.set_selectable(false);
+    f.set_activatable(false);
+    f.set_tooltip_text(Some(t));
+    f
+}
+
+/// Abre una herramienta de QUANTUM; `k`: la pista sobre la que se soltó (elige su primera región
+/// de audio si la región elegida no es de ella).
+pub fn abrir_herramienta(e: &Rc<App>, id: &str, k: Option<usize>) {
+    if let Some(k) = k.filter(|&k| k < e.pistas.borrow().len()) {
+        e.elegida.set(Some(k));
+        if e.region.get().is_none_or(|(p, _)| p != k)
+            && let Some(j) = e.pistas.borrow()[k].clips.iter().position(|c| c.buf().is_some())
+        {
+            e.region.set(Some((k, j)));
+        }
+    }
+    let accion = match id {
+        "sync" => "app.sync",
+        "afinacion" => "app.abrir-afinacion",
+        "separar" => "app.separar",
+        _ => return,
+    };
+    let v = e.ventana.borrow().clone();
+    if let Some(v) = v {
+        let a = accion.to_string();
+        glib::idle_add_local_once(move || {
+            let _ = v.activate_action(&a, None);
+        });
+    }
+}
+
+/// Usa la librería `n` del catálogo: en la pista de instrumento `destino` o en una pista nueva. El
+/// instrumento se carga en otro hilo.
+pub fn usar_libreria(e: &Rc<App>, n: usize, destino: Option<usize>) -> bool {
+    let Some(p) = nucleo::librerias::CATALOGO.get(n) else { return false };
+    let Some(sfz) = nucleo::librerias::sfz(p.id) else {
+        avisar(e, format!("La librería «{}» no está instalada: doble clic en ella para descargarla", p.nombre));
+        return false;
+    };
+    let sr = e.motor.as_ref().map_or(48_000, |m| m.motor.sample_rate);
+    e.paso(false);
+    let es_inst = destino.is_some_and(|k| e.pistas.borrow().get(k).is_some_and(|p| p.tipo == nucleo::pista::TipoPista::Instrumento));
+    let k = match destino.filter(|_| es_inst) {
+        Some(k) => k,
+        None => {
+            e.agregar_pistas("instrumento", 1);
+            let k = e.pistas.borrow().len() - 1;
+            if let Some(t) = e.pistas.borrow_mut().get_mut(k) {
+                t.nombre = p.nombre.to_string();
+            }
+            k
+        }
+    };
+    e.elegida.set(Some(k));
+    cambio(e);
+    avisar(e, format!("Cargando la librería «{}»…", p.nombre));
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(engine::Sampler::load(&sfz, sr).map_err(|err| err.to_string()));
+    });
+    let (e, id, nombre) = (e.clone(), p.id, p.nombre);
+    glib::timeout_add_local(std::time::Duration::from_millis(100), move || match rx.try_recv() {
+        Ok(Ok(s)) => {
+            crate::inspector::poner(&e, k, None, Some(Arc::new(s)), format!("libreria:{id}"));
+            if let Some(t) = e.pistas.borrow_mut().get_mut(k) {
+                t.libreria = Some(id.to_string());
+            }
+            avisar(&e, format!("Librería «{nombre}» en la pista"));
+            glib::ControlFlow::Break
+        }
+        Ok(Err(t)) => {
+            avisar(&e, format!("No se pudo cargar «{nombre}»: {t}"));
+            glib::ControlFlow::Break
+        }
+        Err(std::sync::mpsc::TryRecvError::Empty) => glib::ControlFlow::Continue,
+        Err(_) => glib::ControlFlow::Break,
+    });
+    true
 }
 
 /// La fila se puede arrastrar (lleva «efecto:N» o «instrumento:N»).
@@ -584,6 +790,13 @@ fn cambio(e: &App) {
 /// - «instrumento:N» se lo pone si es de instrumento; si no (o sin pista), crea una pista nueva con él.
 pub fn soltar(e: &Rc<App>, dato: &str, k: Option<usize>) -> bool {
     let Some((tipo, n)) = dato.split_once(':') else { return false };
+    if tipo == "herramienta" {
+        abrir_herramienta(e, n, k);
+        return true;
+    }
+    if tipo == "libreria" {
+        return n.parse().is_ok_and(|n| usar_libreria(e, n, k));
+    }
     let Ok(n) = n.parse::<usize>() else { return false };
     let sr = e.motor.as_ref().map_or(48_000, |m| m.motor.sample_rate);
     match tipo {
@@ -646,6 +859,10 @@ pub fn soltar(e: &Rc<App>, dato: &str, k: Option<usize>) -> bool {
 
 /// Suelta un efecto sobre el Master.
 pub fn soltar_master(e: &Rc<App>, dato: &str) -> bool {
+    if let Some(id) = dato.strip_prefix("herramienta:") {
+        abrir_herramienta(e, id, None);
+        return true;
+    }
     let Some(n) = dato.strip_prefix("efecto:").and_then(|n| n.parse::<usize>().ok()) else { return false };
     let sr = e.motor.as_ref().map_or(48_000, |m| m.motor.sample_rate);
     let Some(ef) = nucleo::efectos::Efecto::todos().into_iter().nth(n) else { return false };

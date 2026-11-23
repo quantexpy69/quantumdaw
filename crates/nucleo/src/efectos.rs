@@ -81,6 +81,18 @@ pub enum Efecto {
     Herramienta(&'static str),
 }
 
+/// Herramientas de QUANTUM que trabajan en su propia ventana o panel (no van en la cadena):
+/// (clave, nombre, qué hace, detalle).
+pub const HERRAMIENTAS: [(&str, &str, &str, &str); 3] = [
+    ("sync", "QUANTUM Sync (igualar voces)", "Iguala dobles y coros a una voz guía: los mueve para que canten a tiempo y copien su afinación (las armonías conservan su nota). Toda la pista, un rango marcado o el loop, con las ondas antes y después. Se abre en su ventana (no va en la cadena de efectos).", "Voz · ventana"),
+    ("afinacion", "QUANTUM Afinación de voz", "Corrige la afinación de la región de audio elegida nota por nota: mover notas, llevarlas a la escala, enderezar la deriva y ajustar el vibrato, sin cambiar el timbre. Se abre en el panel de abajo.", "Voz · panel"),
+    ("separar", "QUANTUM Separar en pistas (IA)", "Separa la región de audio elegida en voz, batería, bajo, guitarra, piano y otros, cada uno en su pista. Se abre en su ventana.", "IA · ventana"),
+];
+
+pub fn herramienta(id: &str) -> Option<&'static (&'static str, &'static str, &'static str, &'static str)> {
+    HERRAMIENTAS.iter().find(|h| h.0 == id)
+}
+
 impl Efecto {
     pub fn nombre(&self) -> String {
         match self {
@@ -88,7 +100,7 @@ impl Efecto {
             Self::Vst3(i) => i.nombre.clone(),
             Self::Vst2(i) => i.nombre.clone(),
             Self::Lv2(i) => i.nombre.clone(),
-            Self::Herramienta(_) => "QUANTUM Sync (igualar voces)".to_string(),
+            Self::Herramienta(id) => herramienta(id).map_or("QUANTUM", |h| h.1).to_string(),
         }
     }
     /// Qué hace (los plugins: su tipo, formato y marca).
@@ -103,7 +115,7 @@ impl Efecto {
             Self::Vst3(i) => plug(&i.nombre, i.categoria, "VST3", &i.marca, i.instrumento),
             Self::Vst2(i) => plug(&i.nombre, i.categoria, "VST2", &i.marca, i.instrumento),
             Self::Lv2(i) => plug(&i.nombre, i.categoria, "LV2", "", i.instrumento),
-            Self::Herramienta(_) => "Iguala dobles y coros a una voz guía: los mueve para que canten a tiempo y copien su afinación (las armonías conservan su nota). Toda la pista, una parte marcada o el loop, con las ondas antes y después. Se abre en su ventana (no va en la cadena de efectos).".to_string(),
+            Self::Herramienta(id) => herramienta(id).map_or("", |h| h.2).to_string(),
         }
     }
     /// «Dinámica», o «Reverb · VST3 · LSP» para un plugin.
@@ -117,7 +129,7 @@ impl Efecto {
             Self::Vst3(i) => plug(i.categoria, "VST3", &i.marca, i.instrumento),
             Self::Vst2(i) => plug(i.categoria, "VST2", &i.marca, i.instrumento),
             Self::Lv2(i) => plug(i.categoria, "LV2", "", i.instrumento),
-            Self::Herramienta(_) => "Voz · ventana".to_string(),
+            Self::Herramienta(id) => herramienta(id).map_or("Voz · ventana", |h| h.3).to_string(),
         }
     }
     /// Abre el efecto o el plugin.
