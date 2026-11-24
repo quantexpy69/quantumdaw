@@ -3159,8 +3159,9 @@ fn capturar_si_se_pide(app: &Application, ventana: &gtk::Window) {
 }
 
 fn main() -> glib::ExitCode {
-    // La captura corre siempre aparte (si no, GTK le pasa el pedido a la ventana ya abierta).
-    let flags = if std::env::var_os("QUANTUM_CAPTURA").is_some() { gio::ApplicationFlags::NON_UNIQUE } else { gio::ApplicationFlags::empty() };
+    // Cada vez que se abre QUANTUM arranca de verdad (si no, GTK le pasa el pedido a una ventana
+    // vieja que siga abierta, con la versión anterior del programa).
+    let flags = gio::ApplicationFlags::NON_UNIQUE;
     let app = Application::builder().application_id(ID).flags(flags).build();
     app.connect_activate(construir);
     app.run()
