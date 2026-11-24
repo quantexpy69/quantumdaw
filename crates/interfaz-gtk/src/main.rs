@@ -3072,7 +3072,9 @@ fn construir(app: &Application) {
         cerrar.set_tooltip_text(Some("Cerrar el inicio (Esc)"));
         marco.append(&cerrar);
         marco.append(&centro_desp_inicio);
-        ini.set_child(Some(&marco));
+        let asa = gtk::WindowHandle::new();
+        asa.set_child(Some(&marco));
+        ini.set_child(Some(&asa));
         // Cerrar el inicio deja ver el DAW.
         let (p, i) = (pila.clone(), ini.clone());
         let ocultar = Rc::new(move || {
