@@ -66,7 +66,7 @@ popover modelbutton:hover { background: rgba(255,255,255,0.07); }
 popovermenubar { background: transparent; padding: 0 6px; border-bottom: 1px solid rgba(255,255,255,0.05); }
 popovermenubar > item { padding: 4px 10px; border-radius: 6px; color: #c9ced8; }
 popovermenubar > item:selected { background: rgba(255,255,255,0.08); color: white; }
-.barra { padding: 0 6px; min-height: 48px; background: rgba(255,255,255,0.025); border-bottom: 1px solid rgba(255,255,255,0.08); }
+.barra { padding: 2px 8px; min-height: 56px; background: linear-gradient(180deg, #1c2638, #151c2a); border-bottom: 1px solid rgba(59,111,224,0.45); box-shadow: 0 2px 6px rgba(0,0,0,0.35); }
 .logo { font-size: 15px; font-weight: 800; letter-spacing: 1.5px; }
 .version { font-size: 9px; color: #6b7280; }
 /* Grupos de una franja continua: sin cajas propias, separados por una línea fina. */
@@ -131,7 +131,7 @@ button.ms.mute:checked { background: #d9a43a; color: #1a1205; }
 button.ms.solo:checked { background: #3b6fe0; color: white; }
 .cursor-reproduccion { background: white; }
 .arreglo { border-radius: 0; }
-.transporte-barra { padding: 0 6px; min-height: 50px; border-top: 1px solid rgba(255,255,255,0.08); background: rgba(255,255,255,0.025); }
+.transporte-barra { padding: 2px 8px; min-height: 60px; border-top: 1px solid rgba(59,111,224,0.45); background: linear-gradient(180deg, #151c2a, #1c2638); box-shadow: 0 -2px 6px rgba(0,0,0,0.35); }
 /* El grupo central (tiempo, transporte, loop) va en un recuadro de otro tono, como en la referencia. */
 .transporte-centro { background: linear-gradient(180deg, #27344a, #1f2a3c); border: 1px solid rgba(110,160,255,0.28); border-radius: 9px; margin: 5px 0; box-shadow: inset 0 1px rgba(255,255,255,0.06); }
 .capsula > button.play.sonando { background: #2fae6a; }
@@ -357,6 +357,7 @@ type Importacion = std::sync::mpsc::Receiver<(Option<usize>, f64, Vec<(String, S
 type Carga = std::sync::mpsc::Receiver<(PathBuf, Result<nucleo::cancion::Abierta, String>)>;
 
 struct App {
+    en_inicio: Cell<bool>,
     motor: Option<Motor>,
     bpm: Cell<f32>,
     metrica: Cell<(u32, u32)>,
@@ -1301,7 +1302,7 @@ fn construir(app: &Application) {
         Ok((motor, flujos)) => (Some(Motor { motor, _flujos: Box::new(flujos) }), String::new()),
         Err(e) => (None, format!(" · sin audio: {e:#}")),
     };
-    let estado = Rc::new(App { motor, bpm: Cell::new(120.0), metrica: Cell::new((4, 4)), cargando: RefCell::new(None), dir: RefCell::new(None), cambios: Cell::new(false), metronomo: Cell::new(false), looping: Cell::new(false), atras: RefCell::new(vec![]), adelante: RefCell::new(vec![]), ultimo_paso: Cell::new(None), pistas: RefCell::new(vec![]), elegida: Cell::new(None), importando: RefCell::new(None), seguir: Cell::new(true), herramienta: Cell::new(0), iman: Cell::new(true), rejilla: Cell::new(4), region: Cell::new(None), portapapeles: RefCell::new(None), midi: RefCell::new(None), midi_nombres: RefCell::new(vec![]), cuenta: Cell::new(false), cuenta_compases: Cell::new(1), al_cambiar: RefCell::new(None), niveles: RefCell::new(vec![]), nivel_master: Cell::new(0.0), grabacion: RefCell::new(Default::default()), ventanas: RefCell::new(Default::default()), cadena_copiada: RefCell::new(vec![]), autoguardado: Cell::new(std::time::Instant::now()), aviso: RefCell::new(None), acordes: RefCell::new(vec![]), grupos: RefCell::new(vec![]), marcadores: RefCell::new(vec![]), carpetas: RefCell::new(vec![]), vcas: RefCell::new(vec![]), controles: RefCell::new(Default::default()), ventana: RefCell::new(None), fx_copiado: RefCell::new(None), videos: RefCell::new(Default::default()), visor: RefCell::new(None) });
+    let estado = Rc::new(App { en_inicio: Cell::new(true), motor, bpm: Cell::new(120.0), metrica: Cell::new((4, 4)), cargando: RefCell::new(None), dir: RefCell::new(None), cambios: Cell::new(false), metronomo: Cell::new(false), looping: Cell::new(false), atras: RefCell::new(vec![]), adelante: RefCell::new(vec![]), ultimo_paso: Cell::new(None), pistas: RefCell::new(vec![]), elegida: Cell::new(None), importando: RefCell::new(None), seguir: Cell::new(true), herramienta: Cell::new(0), iman: Cell::new(true), rejilla: Cell::new(4), region: Cell::new(None), portapapeles: RefCell::new(None), midi: RefCell::new(None), midi_nombres: RefCell::new(vec![]), cuenta: Cell::new(false), cuenta_compases: Cell::new(1), al_cambiar: RefCell::new(None), niveles: RefCell::new(vec![]), nivel_master: Cell::new(0.0), grabacion: RefCell::new(Default::default()), ventanas: RefCell::new(Default::default()), cadena_copiada: RefCell::new(vec![]), autoguardado: Cell::new(std::time::Instant::now()), aviso: RefCell::new(None), acordes: RefCell::new(vec![]), grupos: RefCell::new(vec![]), marcadores: RefCell::new(vec![]), carpetas: RefCell::new(vec![]), vcas: RefCell::new(vec![]), controles: RefCell::new(Default::default()), ventana: RefCell::new(None), fx_copiado: RefCell::new(None), videos: RefCell::new(Default::default()), visor: RefCell::new(None) });
     // Plugins VST3, VST2 y LV2: se buscan en otro hilo; el catálogo de efectos los suma al terminar.
     nucleo::plugins::buscar(nucleo::plugins::carpetas(&nucleo::proyecto::Ajustes::cargar()));
     vigilar_plugins();
@@ -1766,6 +1767,37 @@ fn construir(app: &Application) {
     raiz.append(&medio);
     raiz.append(&abajo);
     raiz.append(&estado_txt);
+    // Mientras se ve la página de inicio, el DAW de fondo no responde: las herramientas y el
+    // transporte quedan apagados y los atajos sin Ctrl/Alt también (así se escribe tranquilo).
+    {
+        let guardados: Rc<RefCell<teclado::Atajos>> = Rc::new(RefCell::new(vec![]));
+        let (app, cb, db, ab, e) = (app.clone(), centro_b.clone(), der_b.clone(), abajo.clone(), estado.clone());
+        let ajustar = move |p: &gtk::Stack| {
+            let inicio = p.visible_child_name().as_deref() == Some("inicio");
+            e.en_inicio.set(inicio);
+            for w in [cb.upcast_ref::<gtk::Widget>(), db.upcast_ref(), ab.upcast_ref()] {
+                w.set_sensitive(!inicio);
+            }
+            let mut g = guardados.borrow_mut();
+            if inicio && g.is_empty() {
+                *g = app
+                    .list_action_descriptions()
+                    .iter()
+                    .filter_map(|a| {
+                        let t: Vec<String> = app.accels_for_action(a).iter().map(|s| s.to_string()).collect();
+                        let libre = t.iter().any(|t| gtk::accelerator_parse(t).is_some_and(|(_, m)| !m.intersects(gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK)));
+                        libre.then(|| (a.to_string(), t))
+                    })
+                    .collect();
+                teclado::apagar_atajos(&app, &g);
+            } else if !inicio && !g.is_empty() {
+                teclado::devolver_atajos(&app, &g);
+                g.clear();
+            }
+        };
+        ajustar(&pila);
+        pila.connect_visible_child_name_notify(ajustar);
+    }
     let ventana = ApplicationWindow::builder().application(app).title("QUANTUM").default_width(1440).default_height(880).child(&raiz).build();
     teclado::conectar(&teclado, app, &ventana);
     ventana.add_css_class("quantum");

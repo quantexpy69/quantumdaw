@@ -309,7 +309,7 @@ pub fn conectar(t: &Rc<Teclado>, app: &gtk::Application, ventana: &gtk::Applicat
         let Some(t) = w.upgrade() else { return glib::Propagation::Proceed };
         let libre = !estado.intersects(gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK | gdk::ModifierType::SUPER_MASK);
         // No mientras se escribe en un campo de texto.
-        let escribiendo = t.raiz.root().and_then(|r| r.focus()).is_some_and(|f| f.is::<gtk::Text>());
+        let escribiendo = t.e.en_inicio.get() || t.raiz.root().and_then(|r| r.focus()).is_some_and(|f| f.is::<gtk::Text>());
         if t.computadora.is_active() && libre && !escribiendo && t.tecla(tecla, true) { glib::Propagation::Stop } else { glib::Propagation::Proceed }
     });
     let w = Rc::downgrade(t);
