@@ -21,7 +21,7 @@ const MAPA: [(char, u8); 17] = [
 const OCTAVAS: u8 = 3;
 
 /// Atajos guardados: acción y sus teclas.
-type Atajos = Vec<(String, Vec<String>)>;
+pub type Atajos = Vec<(String, Vec<String>)>;
 
 pub struct Teclado {
     pub raiz: gtk::Box,

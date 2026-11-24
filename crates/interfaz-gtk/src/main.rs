@@ -1848,6 +1848,23 @@ fn construir(app: &Application) {
         // Cerrar con cambios sin guardar: preguntar (guardar / no guardar / cancelar).
         let e = estado.clone();
         *estado.ventana.borrow_mut() = Some(ventana.clone().upcast());
+        // Mientras se escribe en un campo de texto, los atajos de una sola tecla quedan apagados
+        // (si no, se comen las letras: no se podía escribir el título de una canción nueva).
+        {
+            let guardados: Rc<RefCell<teclado::Atajos>> = Rc::new(RefCell::new(vec![]));
+            let app = app.clone();
+            ventana.connect_focus_widget_notify(move |v| {
+                let escribiendo = gtk::prelude::GtkWindowExt::focus(v).is_some_and(|f| f.is::<gtk::Text>() || f.is::<gtk::TextView>());
+                let mut g = guardados.borrow_mut();
+                if escribiendo && g.is_empty() {
+                    *g = teclado::atajos_simples(&app);
+                    teclado::apagar_atajos(&app, &g);
+                } else if !escribiendo && !g.is_empty() {
+                    teclado::devolver_atajos(&app, &g);
+                    g.clear();
+                }
+            });
+        }
         ventana.connect_close_request(move |v| {
             if e.grabando() {
                 e.terminar_grabacion();
