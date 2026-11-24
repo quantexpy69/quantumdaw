@@ -105,6 +105,7 @@ pub fn abrir(e: &Rc<App>, sobre: &impl IsA<gtk::Widget>, x: f64, y: f64) {
     caja.append(&titulo);
     // Tipos, como fichas que se eligen.
     let elegido = Rc::new(Cell::new(0usize));
+    let visibles: Rc<std::cell::RefCell<Vec<gtk::Widget>>> = Default::default();
     let mut primero: Option<gtk::ToggleButton> = None;
     let mut botones = vec![];
     for (i, (_, nombre, ayuda, color)) in TIPOS.iter().enumerate() {
@@ -132,9 +133,13 @@ pub fn abrir(e: &Rc<App>, sobre: &impl IsA<gtk::Widget>, x: f64, y: f64) {
             primero = Some(b.clone());
         }
         let el = elegido.clone();
+        let vis = visibles.clone();
         b.connect_toggled(move |b| {
             if b.is_active() {
                 el.set(i);
+                for w in vis.borrow().iter() {
+                    w.set_visible(i == 0);
+                }
             }
         });
         caja.append(&b);
@@ -159,8 +164,21 @@ pub fn abrir(e: &Rc<App>, sobre: &impl IsA<gtk::Widget>, x: f64, y: f64) {
     nombre.set_hexpand(true);
     opciones.attach(&l2, 0, 1, 1, 1);
     opciones.attach(&nombre, 1, 1, 1, 1);
+    // Entrada (solo audio): con varias pistas, cada una toma la siguiente (Mono 1, Mono 2… o
+    // Estéreo 1+2, Estéreo 3+4…).
+    let l3 = Label::new(Some("Entrada"));
+    l3.add_css_class("info");
+    l3.set_xalign(0.0);
+    let canales = e.motor.as_ref().map_or(0, |m| m.motor.in_channels);
+    let entradas_l = crate::inspector::entradas(canales);
+    let nombres: Vec<&str> = entradas_l.iter().map(|(_, n)| n.as_str()).collect();
+    let entrada = gtk::DropDown::from_strings(&nombres);
+    entrada.set_selected(entradas_l.iter().position(|(o, _)| *o == nucleo::pista::EntradaAudio::Estereo(0)).unwrap_or(0) as u32);
+    visibles.borrow_mut().extend([l3.clone().upcast::<gtk::Widget>(), entrada.clone().upcast()]);
     let carpeta = gtk::CheckButton::with_label("Ponerlas dentro de una carpeta nueva");
-    opciones.attach(&carpeta, 0, 2, 2, 1);
+    opciones.attach(&l3, 0, 2, 1, 1);
+    opciones.attach(&entrada, 1, 2, 1, 1);
+    opciones.attach(&carpeta, 0, 3, 2, 1);
     caja.append(&opciones);
     let agregar = gtk::Button::with_label("Agregar");
     agregar.add_css_class("suggested-action");
@@ -168,7 +186,7 @@ pub fn abrir(e: &Rc<App>, sobre: &impl IsA<gtk::Widget>, x: f64, y: f64) {
     caja.append(&agregar);
     pop.set_child(Some(&caja));
     let hacer = {
-        let (e, pop, elegido, cantidad, nombre, carpeta) = (e.clone(), pop.clone(), elegido.clone(), cantidad.clone(), nombre.clone(), carpeta.clone());
+        let (e, pop, elegido, cantidad, nombre, carpeta, entrada) = (e.clone(), pop.clone(), elegido.clone(), cantidad.clone(), nombre.clone(), carpeta.clone(), entrada.clone());
         let sobre_v: gtk::Widget = sobre.clone().upcast();
         Rc::new(move || {
             let (clave, ..) = TIPOS[elegido.get()];
@@ -186,6 +204,19 @@ pub fn abrir(e: &Rc<App>, sobre: &impl IsA<gtk::Widget>, x: f64, y: f64) {
             let mut aviso = e.agregar_pistas(clave, n);
             let despues = e.pistas.borrow().len();
             if despues > antes {
+                if clave == "audio" {
+                    use nucleo::pista::EntradaAudio as E;
+                    let base_e = entradas_l.get(entrada.selected() as usize).map_or(E::Ninguna, |o| o.0);
+                    for (i, p) in e.pistas.borrow_mut().iter_mut().skip(antes).enumerate() {
+                        p.entrada = match base_e {
+                            E::Mono(c) if c + i < canales => E::Mono(c + i),
+                            E::Estereo(c) if c + 2 * i + 1 < canales => E::Estereo(c + 2 * i),
+                            E::Ninguna => E::Ninguna,
+                            otra => otra,
+                        };
+                    }
+                    e.reconstruir();
+                }
                 let base = nombre.text().trim().to_string();
                 if !base.is_empty() {
                     for (k, p) in e.pistas.borrow_mut().iter_mut().enumerate().skip(antes) {

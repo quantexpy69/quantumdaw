@@ -1688,8 +1688,19 @@ impl Arreglo {
             }
         };
         let w = Rc::downgrade(a);
-        let items = vec![
-            Item::Titulo(nombre),
+        let entrada = {
+            let p = &e.pistas.borrow()[k];
+            (p.tipo == nucleo::pista::TipoPista::Audio && !p.bus).then_some(p.entrada)
+        };
+        let mut items = vec![Item::Titulo(nombre)];
+        if let Some(en) = entrada {
+            let (e2, area) = (e.clone(), a.area.clone());
+            items.push(opcion("audio-input-microphone-symbolic", format!("Entrada: {}…", crate::inspector::nombre_entrada(&e, en)), "", move || {
+                let ks: Vec<usize> = e2.marcadas().into_iter().filter(|&i| e2.pistas.borrow().get(i).is_some_and(|p| p.tipo == nucleo::pista::TipoPista::Audio && !p.bus)).collect();
+                crate::inspector::menu_entrada(&e2, &area, x, y, ks);
+            }));
+        }
+        items.extend(vec![
             opcion("image-x-generic-symbolic", "Imagen de la pista…", "", move || {
                 if let Some(a) = w.upgrade() {
                     a.elegir_imagen(k, x, y);
@@ -1756,7 +1767,7 @@ impl Arreglo {
                 let e = e.clone();
                 opcion("input-keyboard-symbolic", "Controlar el volumen con una perilla MIDI", "", move || e.aprender(format!("vol:{k}")))
             },
-        ];
+        ]);
         mostrar(&a.area, x, y, items);
     }
 

@@ -38,7 +38,7 @@ fn avisar_cambio(e: &Rc<App>) {
 }
 
 /// Las entradas que se pueden elegir con `canales` canales en la interfaz de audio.
-fn entradas(canales: usize) -> Vec<(EntradaAudio, String)> {
+pub fn entradas(canales: usize) -> Vec<(EntradaAudio, String)> {
     let mut v = vec![(EntradaAudio::Ninguna, "Ninguna".to_string())];
     for c in (0..canales.saturating_sub(1)).step_by(2) {
         v.push((EntradaAudio::Estereo(c), format!("Estéreo {}+{}", c + 1, c + 2)));
@@ -796,4 +796,32 @@ pub fn abrir(e: &Rc<App>, k: usize, sobre: &impl IsA<gtk::Widget>, x: f64, y: f6
         gtk::glib::idle_add_local_once(move || p.unparent());
     });
     pop.popup();
+}
+
+/// Nombre de la entrada de una pista, para mostrarla en su menú.
+pub fn nombre_entrada(e: &Rc<App>, en: EntradaAudio) -> String {
+    let canales = e.motor.as_ref().map_or(0, |m| m.motor.in_channels);
+    entradas(canales).into_iter().find(|(o, _)| *o == en).map_or("Ninguna".into(), |(_, n)| n)
+}
+
+/// Menú para elegir la entrada de las pistas `ks` (desde la cabecera de la pista).
+pub fn menu_entrada(e: &Rc<App>, sobre: &impl IsA<gtk::Widget>, x: f64, y: f64, ks: Vec<usize>) {
+    use crate::menu::{Item, mostrar, opcion};
+    let canales = e.motor.as_ref().map_or(0, |m| m.motor.in_channels);
+    let actual = ks.first().and_then(|&k| e.pistas.borrow().get(k).map(|p| p.entrada));
+    let mut items = vec![Item::Titulo("Entrada de audio".into())];
+    for (o, n) in entradas(canales) {
+        let (e, ks) = (e.clone(), ks.clone());
+        let icono = if Some(o) == actual { "object-select-symbolic" } else { "audio-input-microphone-symbolic" };
+        items.push(opcion(icono, n, "", move || {
+            for &k in &ks {
+                if let Some(p) = e.pistas.borrow_mut().get_mut(k) {
+                    p.entrada = o;
+                }
+            }
+            e.reconstruir();
+            avisar_cambio(&e);
+        }));
+    }
+    mostrar(sobre, x, y, items);
 }
