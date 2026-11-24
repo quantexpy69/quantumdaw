@@ -41,6 +41,8 @@ const ID: &str = "app.quantum.daw.gtk";
 /// Colores de QUANTUM (los de `tema.slint`). Todo en la misma grilla: cápsulas de 36 px, botones de
 /// 28 px con radio de 7 px, íconos de 16 px.
 const TEMA: &str = r#"
+window.inicio-ventana { background: transparent; }
+.inicio-marco { background: #1b2130; border-radius: 22px; border: 1px solid rgba(59,111,224,0.5); margin: 10px; box-shadow: 0 8px 30px rgba(0,0,0,0.55); }
 window.quantum {
     background: #24272d;
     color: #e6e9ef;
@@ -1501,7 +1503,11 @@ fn construir(app: &Application) {
     // comparte la pila) cuando el panel de abajo sube.
     let centro_desp = gtk::ScrolledWindow::new();
     centro_desp.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
-    centro_desp.set_child(Some(&centro));
+    centro_desp.set_child(Some(&gtk::Box::new(Orientation::Vertical, 0)));
+    let centro_desp_inicio = gtk::ScrolledWindow::new();
+    centro_desp_inicio.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
+    centro_desp_inicio.set_vexpand(true);
+    centro_desp_inicio.set_child(Some(&centro));
     pila.add_named(&centro_desp, Some("inicio"));
     pila.add_named(&marco, Some("arreglo"));
     let mix = mixer::Mixer::new(estado.clone());
@@ -3050,7 +3056,35 @@ fn construir(app: &Application) {
         });
     }
 
-    ventana.present();
+    // El inicio es su propia ventana, un recuadro redondeado aparte; el DAW aparece al abrir una canción.
+    {
+        let ini = gtk::Window::builder().application(app).title("QUANTUM").decorated(false).resizable(false).default_width(1040).default_height(700).build();
+        ini.add_css_class("inicio-ventana");
+        let marco = Caja::new(Orientation::Vertical, 0);
+        marco.add_css_class("inicio-marco");
+        marco.append(&centro_desp_inicio);
+        ini.set_child(Some(&marco));
+        let (v, i) = (ventana.clone(), ini.clone());
+        pila.connect_visible_child_name_notify(move |p| {
+            if p.visible_child_name().as_deref() == Some("inicio") {
+                v.set_visible(false);
+                i.present();
+            } else {
+                i.set_visible(false);
+                v.present();
+            }
+        });
+        let v = ventana.clone();
+        ini.connect_close_request(move |_| {
+            v.close();
+            glib::Propagation::Proceed
+        });
+        if pila.visible_child_name().as_deref() == Some("inicio") {
+            ini.present();
+        } else {
+            ventana.present();
+        }
+    }
     // QUANTUM_EN_LINEA=1: abre «Plugins en línea» (y la captura es de esa ventana).
     if std::env::var_os("QUANTUM_EN_LINEA").is_some() {
         let w = en_linea::abrir(Some(ventana.upcast_ref()));
