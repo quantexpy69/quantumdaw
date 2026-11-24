@@ -1775,11 +1775,10 @@ fn construir(app: &Application) {
     raiz.append(&estado_txt);
     // Mientras se ve la página de inicio, el DAW de fondo no responde: las herramientas y el
     // transporte quedan apagados y los atajos sin Ctrl/Alt también (así se escribe tranquilo).
-    {
+    let ajustar_inicio: Rc<dyn Fn(bool)> = {
         let guardados: Rc<RefCell<teclado::Atajos>> = Rc::new(RefCell::new(vec![]));
         let (app, cb, db, ab, e) = (app.clone(), centro_b.clone(), der_b.clone(), abajo.clone(), estado.clone());
-        let ajustar = move |p: &gtk::Stack| {
-            let inicio = p.visible_child_name().as_deref() == Some("inicio");
+        Rc::new(move |inicio: bool| {
             e.en_inicio.set(inicio);
             for w in [cb.upcast_ref::<gtk::Widget>(), db.upcast_ref(), ab.upcast_ref()] {
                 w.set_sensitive(!inicio);
@@ -1800,10 +1799,8 @@ fn construir(app: &Application) {
                 teclado::devolver_atajos(&app, &g);
                 g.clear();
             }
-        };
-        ajustar(&pila);
-        pila.connect_visible_child_name_notify(ajustar);
-    }
+        })
+    };
     let ventana = ApplicationWindow::builder().application(app).title("QUANTUM").default_width(1440).default_height(880).child(&raiz).build();
     teclado::conectar(&teclado, app, &ventana);
     ventana.add_css_class("quantum");
@@ -3101,6 +3098,10 @@ fn construir(app: &Application) {
             }
         });
         ini.add_controller(teclas);
+        // Mientras el inicio está a la vista, el DAW de atrás no responde a nada (ni atajos).
+        let aj = ajustar_inicio.clone();
+        ini.connect_visible_notify(move |w| aj(w.is_visible()));
+        ajustar_inicio(false);
         let i = ini.clone();
         pila.connect_visible_child_name_notify(move |p| {
             if p.visible_child_name().as_deref() == Some("inicio") { i.present() } else { i.set_visible(false) }
