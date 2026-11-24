@@ -3056,33 +3056,55 @@ fn construir(app: &Application) {
         });
     }
 
-    // El inicio es su propia ventana, un recuadro redondeado aparte; el DAW aparece al abrir una canción.
+    // El inicio: un recuadro redondeado aparte, encima del DAW (que queda detrás).
     {
-        let ini = gtk::Window::builder().application(app).title("QUANTUM").decorated(false).resizable(false).default_width(1040).default_height(700).build();
+        ventana.present();
+        let ini = gtk::Window::builder().application(app).title("QUANTUM").decorated(false).modal(true).transient_for(&ventana).default_width(1040).default_height(700).build();
         ini.add_css_class("inicio-ventana");
         let marco = Caja::new(Orientation::Vertical, 0);
         marco.add_css_class("inicio-marco");
+        let cerrar = gtk::Button::from_icon_name("window-close-symbolic");
+        cerrar.add_css_class("flat");
+        cerrar.add_css_class("circular");
+        cerrar.set_halign(Align::End);
+        cerrar.set_margin_top(8);
+        cerrar.set_margin_end(8);
+        cerrar.set_tooltip_text(Some("Cerrar el inicio (Esc)"));
+        marco.append(&cerrar);
         marco.append(&centro_desp_inicio);
         ini.set_child(Some(&marco));
-        let (v, i) = (ventana.clone(), ini.clone());
-        pila.connect_visible_child_name_notify(move |p| {
+        // Cerrar el inicio deja ver el DAW.
+        let (p, i) = (pila.clone(), ini.clone());
+        let ocultar = Rc::new(move || {
+            i.set_visible(false);
             if p.visible_child_name().as_deref() == Some("inicio") {
-                v.set_visible(false);
-                i.present();
-            } else {
-                i.set_visible(false);
-                v.present();
+                p.set_visible_child_name("arreglo");
             }
         });
-        let v = ventana.clone();
+        let o = ocultar.clone();
+        cerrar.connect_clicked(move |_| o());
+        let o = ocultar.clone();
         ini.connect_close_request(move |_| {
-            v.close();
-            glib::Propagation::Proceed
+            o();
+            glib::Propagation::Stop
+        });
+        let teclas = gtk::EventControllerKey::new();
+        let o = ocultar.clone();
+        teclas.connect_key_pressed(move |_, k, _, _| {
+            if k == gdk::Key::Escape {
+                o();
+                glib::Propagation::Stop
+            } else {
+                glib::Propagation::Proceed
+            }
+        });
+        ini.add_controller(teclas);
+        let i = ini.clone();
+        pila.connect_visible_child_name_notify(move |p| {
+            if p.visible_child_name().as_deref() == Some("inicio") { i.present() } else { i.set_visible(false) }
         });
         if pila.visible_child_name().as_deref() == Some("inicio") {
             ini.present();
-        } else {
-            ventana.present();
         }
     }
     // QUANTUM_EN_LINEA=1: abre «Plugins en línea» (y la captura es de esa ventana).
