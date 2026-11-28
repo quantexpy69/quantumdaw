@@ -554,7 +554,7 @@ impl App {
         m.motor.pos.store(0, Relaxed);
         let ich = m.motor.in_channels;
         for p in &c.pistas {
-            p.params.auto_read.store(!p.auto_apagada && (!p.vol_auto.is_empty() || !p.pan_auto.is_empty()), Relaxed);
+            p.params.auto_read.store(!p.auto_apagada && p.tiene_auto(), Relaxed);
         }
         m.motor.graph.store(Arc::new(c.pistas.iter().map(|p| nucleo::pista::nodo(p, ich, None)).collect()));
         m.motor.master_fx.store(Arc::new(c.master_fx.clone()));
@@ -706,11 +706,16 @@ impl App {
     fn reconstruir(&self) {
         let Some(m) = &self.motor else { return };
         let ich = m.motor.in_channels;
+        // Las pistas de una carpeta con bus salen a él.
+        // (Si alguien tiene las pistas prestadas en este momento, se rutea en la próxima vez.)
+        if let (Ok(mut p), Ok(c)) = (self.pistas.try_borrow_mut(), self.carpetas.try_borrow()) {
+            nucleo::pista::rutear_carpetas(&mut p, &c);
+        }
         let pistas = self.pistas.borrow();
         self.aplicar_vcas_de(&pistas);
         // La automatización mueve fader y panorama si la pista tiene puntos.
         for p in pistas.iter() {
-            p.params.auto_read.store(!p.auto_apagada && (!p.vol_auto.is_empty() || !p.pan_auto.is_empty()), Relaxed);
+            p.params.auto_read.store(!p.auto_apagada && p.tiene_auto(), Relaxed);
         }
         m.motor.graph.store(Arc::new(pistas.iter().map(|p| nucleo::pista::nodo(p, ich, None)).collect()));
     }
@@ -1059,7 +1064,7 @@ fn menus() -> gio::Menu {
         seccion(&[("Agrupar las pistas elegidas", "app.agrupar"), ("Desagrupar", "app.desagrupar"), ("Cambiar el nombre del grupo…", "app.renombrar-grupo")]),
         seccion(&[("Importar video…", "app.importar-video"), ("Visor de video", "app.visor-video")]),
         seccion(&[("Crear VCA con las pistas elegidas", "app.crear-vca"), ("Quitar el VCA de la pista", "app.quitar-vca"), ("Fijar arriba / soltar", "app.fijar")]),
-        seccion(&[("Poner las pistas elegidas en una carpeta", "app.crear-carpeta"), ("Plegar o desplegar la carpeta", "app.plegar-carpeta"), ("Quitar la carpeta (deja las pistas)", "app.quitar-carpeta")]),
+        seccion(&[("Poner las pistas elegidas en una carpeta", "app.crear-carpeta"), ("Carpeta con bus con las elegidas", "app.crear-carpeta-bus"), ("Plegar o desplegar la carpeta", "app.plegar-carpeta"), ("Quitar la carpeta (deja las pistas)", "app.quitar-carpeta")]),
         seccion(&[("Igualar el alto de las pistas", "app.igualar-alto"), ("Agregar marcador", "app.marcador")]),
         seccion(&[("Cuantizar", "app.cuantizar"), ("Cuantizar inicio y final", "app.cuantizar-todo"), ("Teclado virtual", "app.teclado-virtual"), ("Editor de patrones", "app.abrir-patron")]),
     ]));
@@ -2156,6 +2161,31 @@ fn construir(app: &Application) {
             avisar(&format!("«{nombre}» con {} pistas: clic en la flecha para plegarla", hasta - desde + 1));
         }));
     }
+    {
+        // Carpeta con bus: las elegidas en una carpeta nueva, que además es un bus (fader, efectos y
+        // envíos en el mixer) al que salen todas sus pistas.
+        let (e, a, avisar) = (estado.clone(), arr.clone(), avisar.clone());
+        accion("crear-carpeta-bus", Box::new(move || {
+            let elegidas = e.marcadas();
+            let (Some(&desde), Some(&hasta)) = (elegidas.iter().min(), elegidas.iter().max()) else {
+                return avisar("Elige pistas con Ctrl+clic o Mayús+clic en sus cabeceras");
+            };
+            e.paso(false);
+            // Si la primera ya está en una carpeta, se le agrega el bus a esa.
+            let c = e.pistas.borrow()[desde].carpeta.filter(|_| desde == hasta).or_else(|| nucleo::pista::crear_carpeta(&mut e.pistas.borrow_mut(), &mut e.carpetas.borrow_mut(), desde, hasta));
+            let Some(c) = c else { return };
+            nucleo::pista::crear_bus_de_carpeta(&mut e.pistas.borrow_mut(), &e.carpetas.borrow(), c);
+            e.cambios.set(true);
+            e.reconstruir();
+            let f = e.al_cambiar.borrow().clone();
+            if let Some(f) = f {
+                f();
+            }
+            a.redibujar();
+            let nombre = e.carpetas.borrow().get(c).map(|c| c.nombre.clone()).unwrap_or_default();
+            avisar(&format!("«{nombre}» con bus: sus pistas salen a él (fader y efectos en el mixer)"));
+        }));
+    }
     for (nombre, quitar) in [("plegar-carpeta", false), ("quitar-carpeta", true)] {
         let (e, a, avisar) = (estado.clone(), arr.clone(), avisar.clone());
         accion(nombre, Box::new(move || {
@@ -2961,6 +2991,32 @@ fn construir(app: &Application) {
                         }
                         if std::env::var_os("QUANTUM_PRUEBA_PATRON").is_some() {
                             patron.prueba();
+                        }
+                        // QUANTUM_PRUEBA_MEZCLA: carpeta con bus (pistas 1 y 2), un envío pre fader
+                        // y otro apagado en la 3, y la mezcla de una reverb automatizada en la 4.
+                        if std::env::var_os("QUANTUM_PRUEBA_MEZCLA").is_some() {
+                            let sr = e.motor.as_ref().map_or(48_000, |m| m.motor.sample_rate);
+                            {
+                                let mut ps = e.pistas.borrow_mut();
+                                let mut cs = e.carpetas.borrow_mut();
+                                if ps.len() >= 4 {
+                                    if let Some(c) = nucleo::pista::crear_carpeta(&mut ps, &mut cs, 0, 1) {
+                                        nucleo::pista::crear_bus_de_carpeta(&mut ps, &cs, c);
+                                    }
+                                    let bus = ps.len() - 1;
+                                    ps[2].envios = vec![(bus, 0.5), (bus, 0.3)];
+                                    ps[2].envios_modo = vec![nucleo::pista::ENVIO_PRE, nucleo::pista::ENVIO_APAGADO];
+                                    let rv = std::sync::Arc::new(engine::Fx::new(engine::FxKind::Reverb, sr));
+                                    ps[3].fx.push(rv.clone());
+                                    let i = rv.defs().iter().position(|d| d.0 == "Mezcla").unwrap_or(0);
+                                    let carril = ps[3].carril_fx(&rv, i);
+                                    let f = sr as f64;
+                                    ps[3].puntos_auto_mut(carril).extend([(0, 0.1), ((4.0 * f) as u64, 0.8), ((8.0 * f) as u64, 0.3), ((12.0 * f) as u64, 0.9)]);
+                                    ps[3].auto_param = carril;
+                                    ps[3].auto_visible = true;
+                                }
+                            }
+                            e.reconstruir();
                         }
                         // QUANTUM_PRUEBA_TOMAS: tres tomas en la pista 1 (la del medio, usada en un
                         // tramo) y sus carriles a la vista (capturas).

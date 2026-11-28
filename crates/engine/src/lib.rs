@@ -391,6 +391,11 @@ pub struct Node {
     /// Envíos post-fader: (posición del destino en el grafo, ganancia). El grafo está ordenado
     /// topológicamente, así que el destino siempre se procesa después del origen.
     pub sends: Vec<(usize, f32)>,
+    /// Envíos antes del fader (después de los efectos): suenan aunque el fader esté abajo.
+    pub sends_pre: Vec<(usize, f32)>,
+    /// Automatización de parámetros de efectos: el efecto, cuál parámetro y los puntos (frame,
+    /// valor 0..1 sobre el rango del parámetro).
+    pub fx_auto: Vec<(Arc<Fx>, usize, Vec<(u64, f32)>)>,
     pub to_master: bool,
     /// Recibe envíos de otros canales (bus): sigue sonando aunque haya pistas en solo.
     pub bus: bool,
@@ -1033,7 +1038,7 @@ impl Engine {
                 }
                 let l = nivel[i];
                 // El grafo está en orden: los destinos van después del origen.
-                for &(t, _) in &node.sends {
+                for &(t, _) in node.sends.iter().chain(&node.sends_pre) {
                     if t < n && t > i {
                         nivel[t] = nivel[t].max(l + 1);
                     }
@@ -1112,6 +1117,15 @@ impl Engine {
                 if !audible && !p.mute.load(Relaxed) && any_solo && self.dim_solo.load(Relaxed) && only.is_none() {
                     audible = true;
                     ganancia *= fx::db(self.dim_db.get().clamp(-60.0, 0.0));
+                }
+                // Envíos antes del fader: lo que sale de los efectos, sin fader ni panorama (la pista
+                // en mute no manda nada).
+                if !p.mute.load(Relaxed) {
+                    for &(target, g) in &node.sends_pre {
+                        if let Some(mut recv) = graph.get(target).and_then(|t| t.recv.try_lock().ok()) {
+                            recv.iter_mut().zip(tmp.iter()).for_each(|(r, s)| *r = [r[0] + s[0] * g, r[1] + s[1] * g]);
+                        }
+                    }
                 }
                 if p.apply(tmp, ganancia, audible) {
                     if to_out {
@@ -1397,6 +1411,18 @@ impl Engine {
             if cx.offline && self.prefx.load(Relaxed) && prefx_elegida {
                 return false;
             }
+            // Automatización de los efectos (modo lectura): cada parámetro toma su valor en la mitad
+            // del bloque.
+            if cx.playing && p.auto_read.load(Relaxed) {
+                let medio = cx.pos + (cx.end - cx.pos) / 2;
+                for (fx, k, puntos) in &node.fx_auto {
+                    if let (Some(v), Some(&(_, min, max, _))) = (automation_at(puntos, medio), fx.defs().get(*k))
+                        && let Some(par) = fx.params.get(*k)
+                    {
+                        par.set(min + v.clamp(0.0, 1.0) * (max - min));
+                    }
+                }
+            }
             for fx in &node.fx {
                 // Sidechain: la señal de otra pista (ya procesada en este bloque) como clave.
                 let slot = fx.clave.load(Relaxed);
@@ -1662,6 +1688,8 @@ mod pruebas_paralelo {
             pan_auto: vec![],
             gain_auto: vec![],
             sends,
+            sends_pre: vec![],
+            fx_auto: vec![],
             to_master: true,
             bus,
             click: false,
@@ -1687,6 +1715,48 @@ mod pruebas_paralelo {
             todo.extend_from_slice(&out);
         }
         todo
+    }
+
+    #[test]
+    fn el_envio_pre_fader_suena_con_el_fader_abajo() {
+        let mut g = grafo();
+        g.truncate(6);
+        // Una sola pista con el fader abajo, que manda antes del fader a un bus.
+        let mut pista = g.remove(0);
+        pista.sends = vec![];
+        pista.sends_pre = vec![(1, 1.0)];
+        pista.params.gain.set(0.0);
+        let mut bus = g.remove(5 - 1);
+        bus.fx.clear();
+        bus.clips.clear();
+        bus.bus = true;
+        bus.sends.clear();
+        let m = Engine::sin_dispositivo(48_000, 1);
+        m.graph.store(Arc::new(vec![pista, bus]));
+        let mut out = vec![[0f32; 2]; 128];
+        let mut maximo = 0f32;
+        for b in 0..20 {
+            m.render(&mut out, b * 128, true, false, Live { audio: &[], midi: &[], origen: &[] }, None);
+            maximo = out.iter().fold(maximo, |x, s| x.max(s[0].abs()));
+        }
+        assert!(maximo > 0.01, "el bus no recibió nada: {maximo}");
+    }
+
+    #[test]
+    fn la_automatizacion_mueve_el_parametro_del_efecto() {
+        let mut g = grafo();
+        g.truncate(1);
+        let fx = g[0].fx[0].clone();
+        let (_, min, max, _) = fx.defs()[0];
+        // De 0 a 1 en 48 000 frames: a la mitad, el parámetro está a la mitad de su rango.
+        g[0].fx_auto = vec![(fx.clone(), 0, vec![(0, 0.0), (48_000, 1.0)])];
+        g[0].params.auto_read.store(true, Relaxed);
+        let m = Engine::sin_dispositivo(48_000, 1);
+        m.graph.store(Arc::new(g));
+        let mut out = vec![[0f32; 2]; 128];
+        m.render(&mut out, 24_000 - 64, true, false, Live { audio: &[], midi: &[], origen: &[] }, None);
+        let v = fx.params[0].get();
+        assert!((v - (min + 0.5 * (max - min))).abs() < (max - min) * 0.01, "quedó en {v}");
     }
 
     #[test]

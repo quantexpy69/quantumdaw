@@ -64,6 +64,8 @@ fn nodo(clips: Vec<Clip>, fx: Vec<Arc<Fx>>, synth: Option<Arc<Synth>>, sends: Ve
         pan_auto: vec![],
         gain_auto: vec![],
         sends,
+        sends_pre: vec![],
+        fx_auto: vec![],
         to_master: true,
         bus,
         click: false,

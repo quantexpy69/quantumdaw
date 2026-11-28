@@ -346,9 +346,9 @@ El estado sale de revisar el código (`crates/engine`, `crates/nucleo`, `crates/
 | 5 | Grabación con muchas entradas a la vez | 🟡 cada pista a su WAV mientras graba; falta reproducir desde el disco | B |
 | 6 | Punch-in y punch-out sobre un rango | ✅ (falta probarlo con una interfaz) | B |
 | 7 | Playlists de pista y comping de tomas (audio y MIDI) | ✅ (falta probarlo a mano) | B |
-| 8 | Mixer de estilo consola (10 inserts y 10 envíos) | 🟡 empezado en `mixer.rs` | C |
-| 9 | Automatización de volumen, panorama y parámetros de efectos | 🟡 volumen, panorama y tono | C |
-| 10 | Pistas carpeta con bus | 🟡 carpetas sin bus | C |
+| 8 | Mixer de estilo consola (10 inserts y 10 envíos) | ✅ envíos pre/post y encendido; faltan ganancia y filtro arriba y el ancho de tira | C |
+| 9 | Automatización de volumen, panorama y parámetros de efectos | ✅ con puntos; falta escribir en vivo y los modos Tocar/Mantener | C |
+| 10 | Pistas carpeta con bus | ✅ (faltan carpetas dentro de carpetas) | C |
 | 11 | Efectos MIDI: arpegiador, acordes y escalar la velocidad | ⬜ | D |
 | 12 | Estirar el tiempo del audio sin regrabar | 🟡 estirar la región entera | E |
 | 13 | Edición de afinación por nota | 🟡 pestaña «Afinación» (voz, una nota a la vez) | E |
@@ -518,7 +518,7 @@ Dentro de cada fase, las funciones se pueden hacer en cualquier orden.
 
 ### 9.4 Fase C — Mezcla
 
-**8. Mixer de estilo consola** 🟡
+**8. Mixer de estilo consola** ✅ — 28-11-2026 (ver «Avance: fase C»)
 
 - **Hay** (`crates/interfaz-gtk/src/mixer.rs`):
   - `MAX_INSERTS = 10` y `MAX_ENVIOS = 10`. El fader tiene un alto máximo (`FADER_MAX`), y el alto que
@@ -540,7 +540,7 @@ Dentro de cada fase, las funciones se pueden hacer en cualquier orden.
   - se guarda y se deshace;
   - con 64 tiras, el mixer se desplaza fluido.
 
-**9. Automatización** 🟡
+**9. Automatización** ✅ — 28-11-2026
 
 - **Hay:**
   - Carriles de volumen, panorama y tono (`vol_auto`, `pan_auto`, `tono_auto`), con puntos y lápiz.
@@ -559,7 +559,7 @@ Dentro de cada fase, las funciones se pueden hacer en cualquier orden.
   - suenan igual al exportar;
   - se guardan y se deshacen.
 
-**10. Pistas carpeta con bus** 🟡
+**10. Pistas carpeta con bus** ✅ — 28-11-2026
 
 - **Hay:**
   - Carpetas: plegar, M y S, resumen de las regiones, `FolderState`.
@@ -1157,4 +1157,23 @@ Fuente: vandeta-audio.com (home y manual, este último leído en parte). Referen
 - **Formato:** las tomas van en `takes` (el campo que ya existía), si se ven en `show_takes`, y las playlists en `playlist` y `playlists` (nuevos). Las canciones viejas se abren igual. Todo se deshace con Ctrl+Z.
 - **Pruebas:** pasadas con loop, latencia y punch; grabar encima guarda tomas; el WAV se escribe mientras se graba; usar un tramo o la toma entera; playlists; guardar y abrir tomas y playlists; entradas seguidas.
 - **Captura:** `capturas-gtk/51-tomas-comping.png`. No se grabó con una interfaz de verdad en esta sesión.
+
+### Avance: fase C, mezcla (28-11-2026)
+- **Envíos pre y post fader, encendido** (motor: `Node::sends_pre`; pista: `envios_modo` con `ENVIO_PRE` y `ENVIO_APAGADO`; formato: `sends_modo`).
+  - El envío pre fader sale después de los efectos y antes del fader y el panorama: suena aunque el fader esté abajo (prueba `el_envio_pre_fader_suena_con_el_fader_abajo`). Una pista en mute no manda nada.
+  - En la tira del mixer, cada envío muestra su destino y su nivel como barra (violeta post, verde agua pre con «PRE», gris apagado). Se arrastra de lado para cambiar el nivel; con clic derecho: antes o después del fader, encender o apagar, 0 dB, quitar.
+  - El inspector pasa de 8 a 10 lugares de insert, igual que el mixer.
+- **Automatizar cualquier parámetro de un efecto** (`Pista::fx_auto`, `AutoFx`; motor: `Node::fx_auto`; formato: `fx_auto` con el índice del efecto, el parámetro y los puntos).
+  - En el carril de automatización, la etiqueta de arriba («Volumen · cambiar») abre la lista: volumen, panorama, los carriles ya creados y cada parámetro de cada efecto de la pista. Al elegir uno se crea su carril, con un punto en el valor de ahora.
+  - El motor pone el valor en la mitad de cada bloque, antes de los efectos, en vivo y al exportar (prueba `la_automatizacion_mueve_el_parametro_del_efecto`).
+  - Los puntos se dibujan y se mueven como los de volumen (lápiz, puntero, goma) y todo se deshace.
+  - **Falta:** escribir en vivo moviendo la perilla, los modos Tocar y Mantener, copiar y pegar puntos, y el nivel de los envíos.
+- **Carpeta con bus** (`crear_bus_de_carpeta`, `rutear_carpetas`; formato: `bus_carpeta`).
+  - «Mover a una carpeta nueva con bus» (menú de la pista o Pista → Carpeta con bus) crea la carpeta y un bus con su nombre y color, al final de la lista (así se procesa después de sus pistas).
+  - El bus no se ve en el arreglo: la carpeta es su fila («2 pistas · con bus»). En el mixer es una tira con fader, inserts y envíos.
+  - Las pistas de la carpeta salen al bus y recuerdan su salida de antes: al sacarlas de la carpeta, vuelven a ella. Plegada sigue sonando.
+  - Si la carpeta se queda sin pistas, su bus queda como un bus común.
+  - **Falta:** carpetas dentro de carpetas.
+- **Pruebas:** envío pre fader, automatización de un efecto, guardar y abrir la automatización de efectos y los modos de envío, carpeta con bus (salidas, quitar una pista, carpeta vacía).
+- **Capturas:** `capturas-gtk/52-mixer-envios-carpeta-bus.png` y `capturas-gtk/53-automatizar-efecto.png`. No se probó con el mouse en esta sesión.
 

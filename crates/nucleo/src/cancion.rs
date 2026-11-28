@@ -348,6 +348,8 @@ pub fn pista_de(i: usize, ts: &TrackState, dir: &Path, sr: u32, cargados: &mut H
         pista.entrada = crate::pista::EntradaAudio::de_proyecto(ts.input, ts.kind != TrackKind::AudioMono);
         pista.teclado = (!ts.teclado.is_empty()).then(|| ts.teclado.clone());
         pista.envios = ts.sends.clone();
+        pista.envios_modo = ts.sends_modo.clone();
+        pista.bus_de = ts.bus_carpeta.filter(|_| ts.bus);
         pista.salida = ts.salida;
         pista.bus = ts.bus;
         // 76 era el alto por defecto de antes: esas pistas pasan al de ahora.
@@ -356,16 +358,23 @@ pub fn pista_de(i: usize, ts: &TrackState, dir: &Path, sr: u32, cargados: &mut H
         } else {
             ALTO_PISTA
         };
-        pista.fx = ts
+        // Cada efecto guardado y en qué lugar quedó (los plugins que faltan se quitan).
+        let cargados_fx: Vec<Option<Arc<Fx>>> = ts
             .fx
             .iter()
-            .filter_map(|f| {
+            .map(|f| {
                 let r = fx_de(f, sr);
                 if r.is_none() && es_plugin(&f.kind) {
                     avisos.push(format!("{}: el plugin «{}» no está instalado en esta computadora (se quitó de la cadena)", ts.name, nombre_plugin(&f.kind)));
                 }
                 r
             })
+            .collect();
+        pista.fx = cargados_fx.iter().flatten().cloned().collect();
+        pista.fx_auto = ts
+            .fx_auto
+            .iter()
+            .filter_map(|a| Some(crate::pista::AutoFx { fx: cargados_fx.get(a.fx)?.clone()?, param: a.param, puntos: a.points.iter().map(|&(t, v)| (frames(t), v)).collect() }))
             .collect();
         pista.vol_auto = ts.vol_auto.iter().map(|&(t, v)| (frames(t), v)).collect();
         pista.pan_auto = ts.pan_auto.iter().map(|&(t, v)| (frames(t), v)).collect();
@@ -612,6 +621,14 @@ pub fn guardar(dir: &Path, a: &Ajustes, pistas: &[Pista], sr: u32) -> anyhow::Re
             ts.mute = t.params.mute.load(Relaxed);
             ts.solo = t.params.solo.load(Relaxed);
             ts.sends = t.envios.clone();
+            ts.bus_carpeta = t.bus_de;
+            ts.fx_auto = t
+                .fx_auto
+                .iter()
+                .filter(|a| !a.puntos.is_empty())
+                .filter_map(|a| Some(project::FxAutoState { fx: t.fx.iter().position(|f| Arc::ptr_eq(f, &a.fx))?, param: a.param, points: a.puntos.iter().map(|&(f, v)| (f as f64 / sr as f64, v)).collect() }))
+                .collect();
+            ts.sends_modo = if t.envios_modo.iter().any(|&m| m != 0) { t.envios_modo.clone() } else { vec![] };
             ts.no_master = t.salida.is_some();
             ts.salida = t.salida;
             ts.bus = t.bus;
@@ -654,7 +671,10 @@ pub fn guardar(dir: &Path, a: &Ajustes, pistas: &[Pista], sr: u32) -> anyhow::Re
 /// Quita la pista `i` de los envíos y salidas de las demás y corre los índices (después de borrarla).
 pub fn quitar_referencias(pistas: &mut [Pista], i: usize) {
     for t in pistas.iter_mut() {
-        t.envios.retain(|(k, _)| *k != i);
+        let modos: Vec<u8> = (0..t.envios.len()).map(|j| t.modo_envio(j)).collect();
+        let quedan: Vec<((usize, f32), u8)> = t.envios.iter().copied().zip(modos).filter(|((k, _), _)| *k != i).collect();
+        t.envios = quedan.iter().map(|x| x.0).collect();
+        t.envios_modo = quedan.iter().map(|x| x.1).collect();
         for (k, _) in t.envios.iter_mut() {
             if *k > i {
                 *k -= 1;
@@ -792,6 +812,34 @@ mod pruebas_guardar {
         assert_eq!(q.playlist, "Coro B");
         assert_eq!(q.playlists[0].0, "Principal");
         assert_eq!(q.playlists[0].1[0].start, 48_000);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn automatizacion_de_efectos_y_envios_se_guardan() {
+        let dir = std::env::temp_dir().join(format!("quantum-prueba-fxauto-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        project::Project::default().save(&dir).unwrap();
+        let mut voz = Pista::nueva("Voz".into(), 0, TipoPista::Audio, vec![]);
+        voz.fx = vec![Arc::new(Fx::new(engine::FxKind::Eq, 48_000)), Arc::new(Fx::new(engine::FxKind::Reverb, 48_000))];
+        let reverb = voz.fx[1].clone();
+        let carril = voz.carril_fx(&reverb, 2);
+        voz.puntos_auto_mut(carril).extend([(0, 0.2), (48_000, 0.9)]);
+        voz.envios = vec![(1, 0.5), (1, 0.25)];
+        voz.envios_modo = vec![crate::pista::ENVIO_PRE, crate::pista::ENVIO_APAGADO];
+        let mut bus = Pista::nueva("Bus".into(), 0, TipoPista::Audio, vec![]);
+        bus.bus = true;
+        guardar(&dir, &Ajustes { bpm: 120.0, metrica: (4, 4), metronomo: false, looping: false, loop_secs: (0.0, 0.0), modo_edicion: 0 }, &[voz, bus], 48_000).unwrap();
+        let a = abrir(&dir, 48_000).unwrap();
+        let q = &a.pistas[0];
+        assert_eq!(q.fx_auto.len(), 1);
+        assert!(Arc::ptr_eq(&q.fx_auto[0].fx, &q.fx[1]) && q.fx_auto[0].param == 2);
+        assert_eq!(q.fx_auto[0].puntos, vec![(0, 0.2), (48_000, 0.9)]);
+        assert_eq!((q.modo_envio(0), q.modo_envio(1)), (crate::pista::ENVIO_PRE, crate::pista::ENVIO_APAGADO));
+        // En el motor: el pre va aparte y el apagado no manda nada.
+        let n = crate::pista::nodo(q, 0, None);
+        assert_eq!((n.sends_pre.len(), n.sends.len(), n.fx_auto.len()), (1, 0, 1));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

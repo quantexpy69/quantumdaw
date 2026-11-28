@@ -264,6 +264,16 @@ pub struct TrackState {
     pub height: f32,
     /// Ruteo: envíos (índice de pista destino, ganancia) y si la salida NO va al master.
     pub sends: Vec<(usize, f32)>,
+    /// Bus de una carpeta (índice en `Project::carpetas`): no se ve en el arreglo.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bus_carpeta: Option<usize>,
+    /// Automatización de parámetros de efectos: efecto (índice en `fx`), parámetro y puntos
+    /// (segundos, 0..1 sobre el rango del parámetro).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub fx_auto: Vec<FxAutoState>,
+    /// Cómo es cada envío (mismo orden que `sends`): 1 antes del fader, 2 apagado.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub sends_modo: Vec<u8>,
     pub no_master: bool,
     /// Salida a un bus (índice de la pista bus) en vez del master.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -338,6 +348,15 @@ pub struct ClipState {
     /// Línea de ganancia de la región: (segundos desde el inicio del material, dB).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ganancia: Vec<(f64, f32)>,
+}
+
+/// Automatización de un parámetro de un efecto de la pista.
+#[derive(Serialize, Deserialize, Clone, Default)]
+#[serde(default)]
+pub struct FxAutoState {
+    pub fx: usize,
+    pub param: usize,
+    pub points: Vec<(f64, f32)>,
 }
 
 /// Una playlist guardada: nombre y regiones.

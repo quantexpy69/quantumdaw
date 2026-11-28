@@ -928,24 +928,24 @@ impl Arreglo {
         if !p.auto_visible {
             return false;
         }
-        // La etiqueta de arriba a la izquierda cambia entre volumen y panorama.
-        if y < y0 + 17.0 && x < CABECERA + 114.0 {
-            p.auto_param = if p.auto_param == 1 { 0 } else { 1 };
+        // La etiqueta de arriba a la izquierda elige qué se automatiza (volumen, panorama o un
+        // parámetro de un efecto).
+        if y < y0 + 17.0 && x < CABECERA + 214.0 {
             drop(pistas);
-            self.area.queue_draw();
+            self.menu_param_auto(k, x, y);
             return true;
         }
         let param = p.auto_param;
         let t = (self.tiempo_en(x) * sr) as u64;
         let v = Self::valor_auto(param, y, y0, h);
-        let puntos = if param == 1 { &mut p.pan_auto } else { &mut p.vol_auto };
+        let puntos = p.puntos_auto_mut(param);
         let x_de = |f: u64| CABECERA + f as f64 / sr * zoom - offx;
         let cerca = puntos.iter().position(|&(f, val)| (x_de(f) - x).abs() <= 6.0 && (Self::y_auto(param, val, y0, h) - y).abs() <= 6.0);
         drop(pistas);
         self.e.paso(false);
         let mut pistas = self.e.pistas.borrow_mut();
         let p = &mut pistas[k];
-        let puntos = if param == 1 { &mut p.pan_auto } else { &mut p.vol_auto };
+        let puntos = p.puntos_auto_mut(param);
         match self.e.herramienta.get() {
             2 => {
                 if let Some(i) = cerca {
@@ -973,6 +973,60 @@ impl Arreglo {
         true
     }
 
+    /// Qué se automatiza en el carril de la pista `k`: volumen, panorama o cualquier parámetro de sus
+    /// efectos (el carril se crea al elegirlo, con un punto en el valor actual al principio).
+    fn menu_param_auto(&self, k: usize, x: f64, y: f64) {
+        use crate::menu::{Item, mostrar, opcion};
+        let (fx, carriles): (Vec<std::sync::Arc<engine::Fx>>, Vec<(u8, String, usize)>) = {
+            let pistas = self.e.pistas.borrow();
+            let Some(p) = pistas.get(k) else { return };
+            (p.fx.clone(), p.fx_auto.iter().enumerate().map(|(i, a)| ((i + 2) as u8, p.nombre_auto((i + 2) as u8), a.puntos.len())).collect())
+        };
+        let elegir = |param: u8| {
+            let (e, area) = (self.e.clone(), self.area.clone());
+            move || {
+                if let Some(p) = e.pistas.borrow_mut().get_mut(k) {
+                    p.auto_param = param;
+                }
+                area.queue_draw();
+            }
+        };
+        let mut items = vec![Item::Titulo("Automatizar".into()), opcion("audio-volume-high-symbolic", "Volumen", "", elegir(0)), opcion("object-flip-horizontal-symbolic", "Panorama", "", elegir(1))];
+        if !carriles.is_empty() {
+            items.push(Item::Separador);
+            for (param, nombre, n) in carriles {
+                items.push(opcion("document-edit-symbolic", format!("{nombre} · {n} puntos"), "", elegir(param)));
+            }
+        }
+        for f in fx {
+            items.push(Item::Titulo(f.nombre().to_string()));
+            for (i, d) in f.defs().iter().enumerate().take(24) {
+                let (e, area, f2) = (self.e.clone(), self.area.clone(), f.clone());
+                items.push(opcion("preferences-system-symbolic", d.0.to_string(), "", move || {
+                    let sr = e.motor.as_ref().map_or(48_000, |m| m.motor.sample_rate);
+                    e.paso(false);
+                    if let Some(p) = e.pistas.borrow_mut().get_mut(k) {
+                        let param = p.carril_fx(&f2, i);
+                        p.auto_param = param;
+                        p.auto_visible = true;
+                        // Un punto con el valor de ahora, para que el carril arranque donde está.
+                        let puntos = p.puntos_auto_mut(param);
+                        if puntos.is_empty()
+                            && let (Some(v), Some(&(_, min, max, _))) = (f2.params.get(i), f2.defs().get(i))
+                        {
+                            puntos.push((0, ((v.get() - min) / (max - min).max(1e-9)).clamp(0.0, 1.0)));
+                        }
+                        let _ = sr;
+                    }
+                    e.cambios.set(true);
+                    e.reconstruir();
+                    area.queue_draw();
+                }));
+            }
+        }
+        mostrar(&self.area, x, y, items);
+    }
+
     /// Arrastre sobre la automatización: el lápiz dibuja (reemplaza lo que pisa), el puntero mueve el
     /// punto.
     fn arrastrar_auto(&self, x: f64, y: f64) -> bool {
@@ -991,7 +1045,7 @@ impl Arreglo {
         let p = &mut pistas[k];
         let param = p.auto_param;
         let v = Self::valor_auto(param, y, y0, h);
-        let puntos = if param == 1 { &mut p.pan_auto } else { &mut p.vol_auto };
+        let puntos = p.puntos_auto_mut(param);
         match (a.punto, a.ultimo) {
             (Some(i), _) => {
                 if let Some(q) = puntos.get_mut(i) {
@@ -2244,6 +2298,7 @@ impl Arreglo {
             opcion("go-top-symbolic", if fijada { "Soltar (deja de estar fijada)" } else { "Fijar arriba" }, "", accion("app.fijar")),
             if grupo { opcion("edit-cut-symbolic", "Desagrupar", "Ctrl+Mayús+G", accion("app.desagrupar")) } else { opcion("insert-link-symbolic", "Agrupar las elegidas", "Ctrl+G", accion("app.agrupar")) },
             opcion("folder-new-symbolic", "Mover a una carpeta nueva", "Ctrl+Mayús+F", accion("app.crear-carpeta")),
+            opcion("folder-new-symbolic", "Mover a una carpeta nueva con bus", "", accion("app.crear-carpeta-bus")),
             opcion("folder-new-symbolic", "Mover a una carpeta nueva con grupo", "", con(Box::new(|e, ks| {
                 let (Some(&a0), Some(&b0)) = (ks.iter().min(), ks.iter().max()) else { return };
                 e.paso(false);
@@ -3237,7 +3292,7 @@ impl Arreglo {
                 cr.rectangle(CABECERA, y, ancho - CABECERA, h - 1.0);
                 let _ = cr.fill();
                 let param = p.auto_param;
-                let puntos = if param == 1 { &p.pan_auto } else { &p.vol_auto };
+                let puntos = p.puntos_auto(param);
                 if param == 1 {
                     cr.set_source_rgba(1.0, 1.0, 1.0, 0.15);
                     cr.rectangle(CABECERA, Self::y_auto(1, 0.0, y, h), ancho - CABECERA, 1.0);
@@ -3266,11 +3321,15 @@ impl Arreglo {
                         }
                     }
                 }
-                redondeado(cr, CABECERA + 4.0, y + 3.0, 110.0, 14.0, 4.0);
+                let etiqueta = format!("{} · cambiar", p.nombre_auto(param));
+                cr.select_font_face("Noto Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
+                cr.set_font_size(9.5);
+                let ancho_e = cr.text_extents(&etiqueta).map_or(100.0, |e| e.width()).min(200.0) + 12.0;
+                redondeado(cr, CABECERA + 4.0, y + 3.0, ancho_e, 14.0, 4.0);
                 cr.set_source_rgba(0.29, 0.2, 0.5, 0.9);
                 let _ = cr.fill();
                 cr.set_source_rgb(0.85, 0.78, 1.0);
-                texto(cr, CABECERA + 10.0, y + 13.5, if param == 1 { "Panorama · cambiar" } else { "Volumen · cambiar" }, 9.5, true);
+                texto(cr, CABECERA + 10.0, y + 13.5, &etiqueta, 9.5, true);
             }
             if p.desactivada {
                 cr.set_source_rgba(0.08, 0.085, 0.1, 0.6);
@@ -3622,7 +3681,8 @@ impl Arreglo {
             texto(cr, 30.0, y + 19.0, &nombre, 11.5, true);
             cr.set_source_rgba(0.75, 0.78, 0.84, 1.0);
             let ancho_n = cr.text_extents(&nombre).map_or(60.0, |t| t.x_advance());
-            texto(cr, 30.0 + ancho_n + 8.0, y + 19.0, &format!("{} pistas", miembros.len()), 9.0, false);
+            let con_bus = if nucleo::pista::bus_de_carpeta(&pistas, c).is_some() { " · con bus" } else { "" };
+            texto(cr, 30.0 + ancho_n + 8.0, y + 19.0, &format!("{} pistas{con_bus}", miembros.len()), 9.0, false);
             let todas = |f: &dyn Fn(&engine::Params) -> bool| !miembros.is_empty() && miembros.iter().all(|&k| f(&pistas[k].params));
             for (i, (t, activo, (ar, ag, ab))) in [("M", todas(&|p| p.mute.load(Relaxed)), (0.85, 0.64, 0.23)), ("S", todas(&|p| p.solo.load(Relaxed)), (0.23, 0.43, 0.88))].into_iter().enumerate() {
                 let bx = BOTONES + (4 + i) as f64 * 28.0;

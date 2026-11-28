@@ -23,6 +23,8 @@ struct Arrastre {
     inicial: f32,
     /// Si es el fader de un VCA (índice).
     vca: Option<usize>,
+    /// Si es el nivel de un envío (índice): se arrastra de lado.
+    envio: Option<usize>,
 }
 
 pub struct Mixer {
@@ -103,9 +105,9 @@ fn y_ruteo(h: f64) -> f64 {
     y_envios(h) + if env > 0 { (env + 1) as f64 * RANURA } else { 0.0 }
 }
 
-/// Envíos de la pista `k`: nombre del destino y nivel.
-fn envios_de(pistas: &[nucleo::pista::Pista], k: usize) -> Vec<(String, f32)> {
-    pistas[k].envios.iter().map(|&(d, nivel)| (pistas.get(d).map_or_else(|| "?".into(), |b| b.nombre.clone()), nivel)).collect()
+/// Envíos de la pista `k`: nombre del destino, nivel y modo (`ENVIO_PRE`, `ENVIO_APAGADO`).
+fn envios_de(pistas: &[nucleo::pista::Pista], k: usize) -> Vec<(String, f32, u8)> {
+    pistas[k].envios.iter().enumerate().map(|(i, &(d, nivel))| (pistas.get(d).map_or_else(|| "?".into(), |b| b.nombre.clone()), nivel, pistas[k].modo_envio(i))).collect()
 }
 
 /// Zona del fader en una tira de alto `h`: desde y hasta.
@@ -134,6 +136,43 @@ impl Mixer {
         let m = Rc::new(Self { raiz, area, hadj, arrastre: RefCell::new(None), e });
         Self::conectar(&m);
         m
+    }
+
+    /// Clic derecho en un envío: antes o después del fader, encender o apagar, quitar.
+    fn menu_envio(&self, k: usize, i: usize, x: f64, y: f64) {
+        use crate::menu::{Item, mostrar, opcion};
+        use nucleo::pista::{ENVIO_APAGADO, ENVIO_PRE};
+        let (nombre, nivel, modo) = {
+            let pistas = self.e.pistas.borrow();
+            let Some(p) = pistas.get(k) else { return };
+            let Some(&(d, g)) = p.envios.get(i) else { return };
+            (pistas.get(d).map_or_else(|| "?".into(), |b| b.nombre.clone()), g, p.modo_envio(i))
+        };
+        let hacer = |f: Box<dyn Fn(&mut nucleo::pista::Pista)>| {
+            let (e, area) = (self.e.clone(), self.area.clone());
+            move || {
+                e.paso(false);
+                if let Some(p) = e.pistas.borrow_mut().get_mut(k) {
+                    f(p);
+                }
+                e.reconstruir();
+                e.cambios.set(true);
+                area.queue_draw();
+            }
+        };
+        let items = vec![
+            Item::Titulo(format!("Envío a «{nombre}» · {} dB", db_txt(nivel))),
+            opcion("go-up-symbolic", if modo & ENVIO_PRE != 0 { "Pasar a después del fader" } else { "Pasar a antes del fader (pre)" }, "", hacer(Box::new(move |p| p.alternar_envio(i, ENVIO_PRE)))),
+            opcion(if modo & ENVIO_APAGADO != 0 { "media-playback-start-symbolic" } else { "media-playback-pause-symbolic" }, if modo & ENVIO_APAGADO != 0 { "Encender el envío" } else { "Apagar el envío" }, "", hacer(Box::new(move |p| p.alternar_envio(i, ENVIO_APAGADO)))),
+            opcion("view-refresh-symbolic", "Nivel a 0 dB", "", hacer(Box::new(move |p| {
+                if let Some(e) = p.envios.get_mut(i) {
+                    e.1 = 1.0;
+                }
+            }))),
+            Item::Separador,
+            opcion("user-trash-symbolic", "Quitar el envío", "", hacer(Box::new(move |p| p.quitar_envio(i)))),
+        ];
+        mostrar(&self.area, x, y, items);
     }
 
     fn conectar(m: &Rc<Self>) {
@@ -233,6 +272,11 @@ impl Mixer {
                 Zona::Inserts => {
                     let cadena = tira.map_or(crate::efectos_ui::Cadena::Master, crate::efectos_ui::Cadena::Pista);
                     crate::rack::menu_insert(&m.e, &m.area, x, y, cadena, ((y - INSERTS) / RANURA) as usize);
+                    return;
+                }
+                Zona::Envio(e_i) => {
+                    let Some(k) = tira else { return };
+                    m.menu_envio(k, e_i, x, y);
                     return;
                 }
                 _ => {
@@ -360,6 +404,12 @@ impl Mixer {
             if x < x0 + 10.0 + tercio { Zona::Monitor } else if x < x0 + 10.0 + 2.0 * tercio { Zona::Mute } else { Zona::Solo }
         } else if !compacto(h) && y >= INSERTS && y < INSERTS + ranuras(h).0 as f64 * RANURA {
             Zona::Inserts
+        } else if let Some(i) = tira.filter(|_| !compacto(h)).and_then(|k| {
+            let n = self.e.pistas.borrow().get(k).map_or(0, |p| p.envios.len());
+            let fila = ((y - y_envios(h)) / RANURA).floor() as i64 - 1;
+            (y >= y_envios(h) && fila >= 0 && (fila as usize) < n.min(ranuras(h).1)).then_some(fila as usize)
+        }) {
+            Zona::Envio(i)
         } else if !compacto(h) && y >= y_envios(h) && y < y_ruteo(h) + RANURA + 2.0 && tira.is_some() {
             // Envíos y ruteo: se editan en los ajustes de la pista.
             Zona::Ruteo
@@ -383,7 +433,7 @@ impl Mixer {
                 self.e.cambios.set(true);
             } else if y >= f0 - 8.0 && y <= f1 + 8.0 {
                 let g = self.e.vcas.borrow().get(i).map_or(1.0, |v| v.ganancia);
-                *self.arrastre.borrow_mut() = Some(Arrastre { tira: None, fader: true, inicial: engine::fader_pos(g), vca: Some(i) });
+                *self.arrastre.borrow_mut() = Some(Arrastre { tira: None, fader: true, inicial: engine::fader_pos(g), vca: Some(i), envio: None });
             }
             self.area.queue_draw();
             return;
@@ -403,8 +453,13 @@ impl Mixer {
             _ => return,
         };
         match zona {
-            Zona::Fader => *self.arrastre.borrow_mut() = Some(Arrastre { tira, fader: true, inicial: engine::fader_pos(gain), vca: None }),
-            Zona::Pan => *self.arrastre.borrow_mut() = Some(Arrastre { tira, fader: false, inicial: pan, vca: None }),
+            Zona::Fader => *self.arrastre.borrow_mut() = Some(Arrastre { tira, fader: true, inicial: engine::fader_pos(gain), vca: None, envio: None }),
+            Zona::Pan => *self.arrastre.borrow_mut() = Some(Arrastre { tira, fader: false, inicial: pan, vca: None, envio: None }),
+            Zona::Envio(i) => {
+                let nivel = tira.and_then(|k| self.e.pistas.borrow().get(k).and_then(|p| p.envios.get(i).map(|e| e.1))).unwrap_or(0.0);
+                self.e.paso(false);
+                *self.arrastre.borrow_mut() = Some(Arrastre { tira, fader: false, inicial: engine::fader_pos(nivel), vca: None, envio: Some(i) });
+            }
             Zona::Inserts => {
                 // Un efecto: se edita aquí con barritas; un lugar libre (o «+N más»): la vista de
                 // efectos para agregar.
@@ -464,6 +519,17 @@ impl Mixer {
                 v.ganancia = engine::fader_gain(pos);
             }
             self.e.aplicar_vcas();
+            self.e.cambios.set(true);
+            self.area.queue_draw();
+            return;
+        }
+        // Nivel de un envío: de lado, en la escala del fader (el motor lo toma al rehacer el grafo).
+        if let (Some(i), Some(k)) = (a.envio, a.tira) {
+            let pos = (a.inicial as f64 + dx / (ANCHO - 16.0) * if fino { 0.2 } else { 1.0 }).clamp(0.0, 1.0) as f32;
+            if let Some(e) = self.e.pistas.borrow_mut().get_mut(k).and_then(|p| p.envios.get_mut(i)) {
+                e.1 = engine::fader_gain(pos);
+            }
+            self.e.reconstruir();
             self.e.cambios.set(true);
             self.area.queue_draw();
             return;
@@ -553,7 +619,7 @@ impl Mixer {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn tira(&self, cr: &cairo::Context, x0: f64, w: f64, h: f64, nombre: &str, (r, g, b): (f64, f64, f64), p: &engine::Params, nivel: f32, elegida: bool, con_ms: bool, fx: Option<&[Arc<engine::Fx>]>, ruteo: Option<&str>, envios: &[(String, f32)]) {
+    fn tira(&self, cr: &cairo::Context, x0: f64, w: f64, h: f64, nombre: &str, (r, g, b): (f64, f64, f64), p: &engine::Params, nivel: f32, elegida: bool, con_ms: bool, fx: Option<&[Arc<engine::Fx>]>, ruteo: Option<&str>, envios: &[(String, f32, u8)]) {
         // Fondo, separador y el color arriba.
         cr.set_source_rgba(1.0, 1.0, 1.0, if elegida { 0.06 } else { 0.0 });
         cr.rectangle(x0, 0.0, w, h);
@@ -647,16 +713,26 @@ impl Mixer {
                 cr.set_source_rgba(0.0, 0.0, 0.0, 0.28);
                 let _ = cr.fill();
                 match envios.get(i) {
-                    Some((nombre, nivel)) => {
+                    Some((nombre, nivel, modo)) => {
+                        let apagado = modo & nucleo::pista::ENVIO_APAGADO != 0;
+                        let pre = modo & nucleo::pista::ENVIO_PRE != 0;
                         let ancho_n = (w - 16.0) * engine::fader_pos(*nivel).clamp(0.0, 1.0) as f64;
                         redondeado(cr, x0 + 8.0, y, ancho_n, RANURA - 2.0, 3.0);
-                        cr.set_source_rgba(0.55, 0.42, 0.9, 0.45);
+                        // Después del fader: violeta; antes (pre): verde agua; apagado: gris.
+                        match (apagado, pre) {
+                            (true, _) => cr.set_source_rgba(0.5, 0.5, 0.55, 0.25),
+                            (false, true) => cr.set_source_rgba(0.18, 0.62, 0.6, 0.55),
+                            _ => cr.set_source_rgba(0.55, 0.42, 0.9, 0.45),
+                        }
                         let _ = cr.fill();
                         let mut n = nombre.clone();
-                        if n.chars().count() > 11 {
-                            n = n.chars().take(10).collect::<String>() + "…";
+                        if n.chars().count() > 9 {
+                            n = n.chars().take(8).collect::<String>() + "…";
                         }
-                        cr.set_source_rgba(0.9, 0.92, 0.95, 0.95);
+                        if pre {
+                            n = format!("PRE {n}");
+                        }
+                        cr.set_source_rgba(0.9, 0.92, 0.95, if apagado { 0.4 } else { 0.95 });
                         texto(cr, x0 + w / 2.0, y + 11.0, &n, 8.5, false, true);
                     }
                     None if i == envios.len() => {
@@ -781,6 +857,8 @@ pub enum Zona {
     Solo,
     Inserts,
     Ruteo,
+    /// Un envío de la tira (índice en `Pista::envios`).
+    Envio(usize),
     Nada,
 }
 

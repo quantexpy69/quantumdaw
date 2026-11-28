@@ -73,6 +73,9 @@ pub struct Pista {
     /// Envíos (pista destino, ganancia lineal, después del fader), salida a un bus (o al master)
     /// y si es una pista bus.
     pub envios: Vec<(usize, f32)>,
+    /// Cómo es cada envío (mismo orden que `envios`; si falta, 0): `ENVIO_PRE` antes del fader,
+    /// `ENVIO_APAGADO` no manda nada.
+    pub envios_modo: Vec<u8>,
     pub salida: Option<usize>,
     pub bus: bool,
     pub nombre: String,
@@ -121,6 +124,13 @@ pub struct Pista {
     pub icono: String,
     /// Desactivada: no suena (queda en mute) y se ve apagada.
     pub desactivada: bool,
+    /// Automatización de parámetros de efectos de la pista.
+    pub fx_auto: Vec<AutoFx>,
+    /// Bus de una carpeta (índice de la carpeta): no se ve en el arreglo (la carpeta es su fila) y
+    /// las pistas de la carpeta salen a él.
+    pub bus_de: Option<usize>,
+    /// La salida que tenía antes de entrar a una carpeta con bus (para devolverla al salir).
+    pub salida_antes: Option<Option<usize>>,
     /// Tomas guardadas (cada una, sus regiones) y si se ven sus carriles bajo la pista.
     pub tomas: Vec<Vec<Clip>>,
     pub tomas_visibles: bool,
@@ -187,6 +197,85 @@ pub fn factor_vca(p: &Pista, vcas: &[Vca]) -> f32 {
         Some(v) if v.mute => 0.0,
         Some(v) => v.ganancia,
         None => 1.0,
+    }
+}
+
+/// Automatización de un parámetro de un efecto de la pista: puntos (frame, 0..1 sobre el rango del
+/// parámetro).
+#[derive(Clone)]
+pub struct AutoFx {
+    pub fx: Arc<Fx>,
+    pub param: usize,
+    pub puntos: Vec<(u64, f32)>,
+}
+
+impl Pista {
+    /// Los puntos del carril de automatización `param`: 0 volumen, 1 panorama, 2 en adelante los
+    /// parámetros de efectos (`fx_auto[param − 2]`).
+    pub fn puntos_auto(&self, param: u8) -> &Vec<(u64, f32)> {
+        match param {
+            0 => &self.vol_auto,
+            1 => &self.pan_auto,
+            n => self.fx_auto.get(n as usize - 2).map_or(&self.vol_auto, |a| &a.puntos),
+        }
+    }
+    pub fn puntos_auto_mut(&mut self, param: u8) -> &mut Vec<(u64, f32)> {
+        match param {
+            0 => &mut self.vol_auto,
+            1 => &mut self.pan_auto,
+            n if (n as usize - 2) < self.fx_auto.len() => &mut self.fx_auto[n as usize - 2].puntos,
+            _ => &mut self.vol_auto,
+        }
+    }
+    /// Nombre del carril de automatización `param` («Volumen», «EQ · Corte»…).
+    pub fn nombre_auto(&self, param: u8) -> String {
+        match param {
+            0 => "Volumen".into(),
+            1 => "Panorama".into(),
+            n => self.fx_auto.get(n as usize - 2).map_or("Volumen".into(), |a| format!("{} · {}", a.fx.nombre(), a.fx.defs().get(a.param).map_or("?", |d| d.0))),
+        }
+    }
+    /// El carril para el parámetro `param` del efecto `fx` (lo crea si no estaba, con un punto en el
+    /// valor actual al principio) y su número de carril.
+    pub fn carril_fx(&mut self, fx: &Arc<Fx>, param: usize) -> u8 {
+        if let Some(i) = self.fx_auto.iter().position(|a| Arc::ptr_eq(&a.fx, fx) && a.param == param) {
+            return (i + 2) as u8;
+        }
+        self.fx_auto.push(AutoFx { fx: fx.clone(), param, puntos: vec![] });
+        (self.fx_auto.len() + 1) as u8
+    }
+    /// ¿Tiene algo de automatización que leer?
+    pub fn tiene_auto(&self) -> bool {
+        !self.vol_auto.is_empty() || !self.pan_auto.is_empty() || self.fx_auto.iter().any(|a| !a.puntos.is_empty())
+    }
+}
+
+/// Envío antes del fader (bit de `Pista::envios_modo`).
+pub const ENVIO_PRE: u8 = 1;
+/// Envío apagado (bit de `Pista::envios_modo`).
+pub const ENVIO_APAGADO: u8 = 2;
+
+impl Pista {
+    /// Cómo es el envío `i` (`ENVIO_PRE`, `ENVIO_APAGADO`).
+    pub fn modo_envio(&self, i: usize) -> u8 {
+        self.envios_modo.get(i).copied().unwrap_or(0)
+    }
+    /// Cambia el bit `bit` del envío `i`.
+    pub fn alternar_envio(&mut self, i: usize, bit: u8) {
+        if i >= self.envios.len() {
+            return;
+        }
+        self.envios_modo.resize(self.envios.len(), 0);
+        self.envios_modo[i] ^= bit;
+    }
+    /// Quita el envío `i` (y su modo).
+    pub fn quitar_envio(&mut self, i: usize) {
+        if i < self.envios.len() {
+            self.envios.remove(i);
+            if i < self.envios_modo.len() {
+                self.envios_modo.remove(i);
+            }
+        }
     }
 }
 
@@ -275,7 +364,7 @@ pub fn disposicion(pistas: &[Pista], carpetas: &[Carpeta]) -> (Vec<(f64, f64)>, 
         }
         // Las fijadas van en su propia zona (ver `fijas`); las de una carpeta plegada no se ven.
         // El alto es el de la pista; sus carriles de tomas (si se ven) van debajo.
-        let oculta = p.fijada || p.carpeta.and_then(|c| carpetas.get(c)).is_some_and(|c| c.plegada);
+        let oculta = p.fijada || p.bus_de.is_some() || p.carpeta.and_then(|c| carpetas.get(c)).is_some_and(|c| c.plegada);
         filas.push((y, if oculta { 0.0 } else { p.alto as f64 }));
         y += if oculta { 0.0 } else { p.alto_fila() as f64 };
     }
@@ -347,8 +436,90 @@ pub fn limpiar_carpetas(pistas: &mut [Pista], carpetas: &mut Vec<Carpeta>) {
     }
     for p in pistas.iter_mut() {
         p.carpeta = p.carpeta.and_then(|c| nuevo.get(c).copied().flatten());
+        // El bus de una carpeta que ya no existe queda como un bus común.
+        p.bus_de = p.bus_de.and_then(|c| nuevo.get(c).copied().flatten());
     }
     *carpetas = quedan;
+}
+
+/// El bus de la carpeta `c` (índice de la pista), si tiene.
+pub fn bus_de_carpeta(pistas: &[Pista], c: usize) -> Option<usize> {
+    pistas.iter().position(|p| p.bus && p.bus_de == Some(c))
+}
+
+/// Le da a la carpeta `c` su bus: una pista bus al final de la lista (así se procesa después de las
+/// de la carpeta), con el nombre y el color de la carpeta. Devuelve su índice.
+pub fn crear_bus_de_carpeta(pistas: &mut Vec<Pista>, carpetas: &[Carpeta], c: usize) -> Option<usize> {
+    if let Some(b) = bus_de_carpeta(pistas, c) {
+        return Some(b);
+    }
+    let carpeta = carpetas.get(c)?;
+    let mut b = Pista::nueva(carpeta.nombre.clone(), carpeta.color, TipoPista::Audio, vec![]);
+    b.bus = true;
+    b.bus_de = Some(c);
+    b.entrada = EntradaAudio::Ninguna;
+    pistas.push(b);
+    let k = pistas.len() - 1;
+    rutear_carpetas(pistas, carpetas);
+    Some(k)
+}
+
+/// Las pistas de una carpeta con bus salen a él (guardando la salida que tenían); las que salieron
+/// de la carpeta vuelven a su salida de antes. El bus toma el nombre de su carpeta.
+pub fn rutear_carpetas(pistas: &mut [Pista], carpetas: &[Carpeta]) {
+    let buses: Vec<Option<usize>> = (0..carpetas.len()).map(|c| bus_de_carpeta(pistas, c)).collect();
+    for (c, b) in buses.iter().enumerate() {
+        if let (Some(b), Some(car)) = (b, carpetas.get(c)) {
+            pistas[*b].nombre = car.nombre.clone();
+        }
+    }
+    let es_bus_de_carpeta: Vec<bool> = pistas.iter().map(|p| p.bus_de.is_some()).collect();
+    for (i, p) in pistas.iter_mut().enumerate() {
+        if p.bus_de.is_some() {
+            continue;
+        }
+        match p.carpeta.and_then(|c| buses.get(c).copied().flatten()).filter(|&b| b != i) {
+            Some(b) => {
+                if p.salida != Some(b) {
+                    if p.salida_antes.is_none() {
+                        p.salida_antes = Some(p.salida);
+                    }
+                    p.salida = Some(b);
+                }
+            }
+            None => {
+                // Salía al bus de una carpeta en la que ya no está: vuelve a lo de antes.
+                if p.salida.is_some_and(|s| es_bus_de_carpeta.get(s).copied().unwrap_or(false)) {
+                    p.salida = p.salida_antes.take().flatten();
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod pruebas_carpeta_bus {
+    use super::*;
+
+    #[test]
+    fn las_pistas_de_la_carpeta_salen_a_su_bus_y_vuelven() {
+        let mut p: Vec<Pista> = (0..4).map(|i| Pista::nueva(format!("P{i}"), 0, TipoPista::Audio, vec![])).collect();
+        let mut c = vec![];
+        let car = crear_carpeta(&mut p, &mut c, 1, 2).unwrap();
+        let b = crear_bus_de_carpeta(&mut p, &c, car).unwrap();
+        assert_eq!(b, 4);
+        assert_eq!((p[0].salida, p[1].salida, p[2].salida, p[3].salida), (None, Some(4), Some(4), None));
+        // El bus no se ve en el arreglo (su fila es la de la carpeta).
+        assert_eq!(disposicion(&p, &c).0[4].1, 0.0);
+        // La pista 2 sale de la carpeta: vuelve al master.
+        p[2].carpeta = None;
+        rutear_carpetas(&mut p, &c);
+        assert_eq!((p[1].salida, p[2].salida), (Some(4), None));
+        // Sin pistas, la carpeta desaparece y su bus queda como un bus común.
+        p[1].carpeta = None;
+        limpiar_carpetas(&mut p, &mut c);
+        assert!(c.is_empty() && p[4].bus && p[4].bus_de.is_none());
+    }
 }
 
 /// Las pistas de la carpeta `c`.
@@ -440,6 +611,7 @@ impl Pista {
         let synth = (tipo == TipoPista::Instrumento).then(|| Arc::new(Synth::default()));
         Self {
             envios: vec![],
+            envios_modo: vec![],
             salida: None,
             bus: false,
             nombre,
@@ -470,6 +642,9 @@ impl Pista {
             fijada: false,
             icono: String::new(),
             desactivada: false,
+            fx_auto: vec![],
+            bus_de: None,
+            salida_antes: None,
             tomas: vec![],
             tomas_visibles: false,
             playlist: "Principal".into(),
@@ -505,8 +680,11 @@ pub fn nodo(p: &Pista, canales_entrada: usize, puerto: Option<u8>) -> Node {
         vol_auto: p.vol_auto.clone(),
         pan_auto: p.pan_auto.clone(),
         gain_auto: vec![],
-        // Envíos y, si sale a un bus, un envío más a 0 dB en lugar del master.
-        sends: p.envios.iter().copied().chain(p.salida.map(|b| (b, 1.0))).collect(),
+        // Envíos (los encendidos, después del fader) y, si sale a un bus, un envío más a 0 dB en
+        // lugar del master; los de antes del fader, aparte.
+        sends: p.envios.iter().enumerate().filter(|(i, _)| p.modo_envio(*i) & (ENVIO_PRE | ENVIO_APAGADO) == 0).map(|(_, e)| *e).chain(p.salida.map(|b| (b, 1.0))).collect(),
+        fx_auto: p.fx_auto.iter().filter(|a| !a.puntos.is_empty() && p.fx.iter().any(|f| Arc::ptr_eq(f, &a.fx))).map(|a| (a.fx.clone(), a.param, a.puntos.clone())).collect(),
+        sends_pre: p.envios.iter().enumerate().filter(|(i, _)| p.modo_envio(*i) & (ENVIO_PRE | ENVIO_APAGADO) == ENVIO_PRE).map(|(_, e)| *e).collect(),
         to_master: p.salida.is_none(),
         bus: p.bus,
         click: false,

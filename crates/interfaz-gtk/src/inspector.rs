@@ -302,10 +302,8 @@ pub fn llenar(e: &Rc<App>, k: Option<usize>, caja: &Caja) {
             let (e, c) = (e.clone(), caja.clone());
             quitar.connect_clicked(move |_| {
                 e.paso(false);
-                if let Some(p) = e.pistas.borrow_mut().get_mut(k)
-                    && i < p.envios.len()
-                {
-                    p.envios.remove(i);
+                if let Some(p) = e.pistas.borrow_mut().get_mut(k) {
+                    p.quitar_envio(i);
                 }
                 e.reconstruir();
                 avisar_cambio(&e);
@@ -388,12 +386,12 @@ pub fn llenar(e: &Rc<App>, k: Option<usize>, caja: &Caja) {
         botones_cc.append(&b);
     }
     caja.append(&botones_cc);
-    // Inserts: ocho lugares numerados; cada efecto con su encendido y su nombre (abre la vista de
+    // Inserts: diez lugares numerados (como en el mixer); cada efecto con su encendido y su nombre (abre la vista de
     // efectos del panel de abajo); los libres también la abren para agregar.
     let _ = n_fx;
     caja.append(&leyenda("INSERTS"));
     let cadena = e.pistas.borrow()[k].fx.clone();
-    for i in 0..cadena.len().max(8) {
+    for i in 0..cadena.len().max(10) {
         let fila_i = Caja::new(Orientation::Horizontal, 4);
         fila_i.add_css_class("insp-slot");
         let n = Label::new(Some(&(i + 1).to_string()));
