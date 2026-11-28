@@ -340,9 +340,9 @@ El estado sale de revisar el código (`crates/engine`, `crates/nucleo`, `crates/
 | # | Función | Estado | Fase |
 |---|---|---|---|
 | 1 | Uso de los núcleos con una canción pesada | 🟡 medido; buses en paralelo; faltan los 10 min sin cortes | A |
-| 2 | Modos de edición: libre, rejilla, shuffle y spot | 🟡 libre y rejilla | A |
-| 3 | Herramienta inteligente | 🟡 el puntero ya cambia según la zona | A |
-| 4 | Editor MIDI con velocidades | 🟡 velocidad con la rueda y como color | A |
+| 2 | Modos de edición: libre, rejilla, shuffle y spot | ✅ los cuatro (falta probarlos a mano) | A |
+| 3 | Herramienta inteligente | ✅ rango, mover y fundido cruzado (falta probarla a mano) | A |
+| 4 | Editor MIDI con velocidades | ✅ carril de velocidades (falta probarlo a mano) | A |
 | 5 | Grabación con muchas entradas a la vez | 🟡 graba varias pistas, todo en memoria | B |
 | 6 | Punch-in y punch-out sobre un rango | ⬜ | B |
 | 7 | Playlists de pista y comping de tomas (audio y MIDI) | ⬜ | B |
@@ -394,7 +394,7 @@ Dentro de cada fase, las funciones se pueden hacer en cualquier orden.
   - ningún hilo trabaja más del doble que el promedio;
   - el informe queda en «Avance», con los números de cada prueba.
 
-**2. Modos de edición** 🟡
+**2. Modos de edición** ✅ — hecho el 28-11-2026 (ver «Avance: fase A, edición»)
 
 - **Hay:**
   - Libre (imán apagado) y rejilla (imán, N), con `ajustar` en `arreglo.rs`.
@@ -412,7 +412,7 @@ Dentro de cada fase, las funciones se pueden hacer en cualquier orden.
   - en spot, la región queda en el lugar escrito, hasta la muestra;
   - todo se deshace con un solo Ctrl+Z y funciona con grupos de edición vinculada.
 
-**3. Herramienta inteligente** 🟡
+**3. Herramienta inteligente** ✅ — hecho el 28-11-2026
 
 - **Hay:** con el puntero, la acción ya depende de la zona de la región:
   - bordes de 5 px: recortar;
@@ -432,7 +432,7 @@ Dentro de cada fase, las funciones se pueden hacer en cualquier orden.
   - el cursor y la ayuda dicen la acción antes de hacer clic;
   - apagada, el puntero vuelve al comportamiento de hoy.
 
-**4. Editor MIDI con velocidades** 🟡
+**4. Editor MIDI con velocidades** ✅ — hecho el 28-11-2026
 
 - **Hay:**
   - En el piano roll, la velocidad es el color y una barra dentro de cada nota, y la rueda la cambia
@@ -1111,4 +1111,22 @@ Fuente: vandeta-audio.com (home y manual, este último leído en parte). Referen
   - repetir en un equipo de escritorio y con el gobernador `performance`;
   - probar 10 minutos con una canción realista (menos reverbs por pista, que es lo habitual);
   - ver si los hilos de rayon, que se duermen entre bloques, tardan en despertar en vivo (en el banco no se notan).
+
+### Avance: fase A, edición (28-11-2026)
+- **Modos de edición** (`nucleo::barajar`): botón en la barra de herramientas, junto al imán, con **Libre · Rejilla · Shuffle · Spot** (Alt+1…4). El modo se guarda con la canción (`modo_edicion` en `proyecto.json`; 0 = rejilla, así las canciones viejas no cambian). Libre y Rejilla son el imán apagado o prendido, y N cambia entre los dos.
+  - **Shuffle:** borrar una región (Supr, goma o menú) o un rango cierra el hueco. Recortarla por el inicio o el final la deja en su lugar y corre a las siguientes lo que cambió su largo. Moverla la saca de donde estaba y la mete donde se suelta: si cae sobre otra región, va justo antes de ella y corre a las que siguen. Las pistas del grupo con edición vinculada hacen lo mismo, y todo se deshace con un solo Ctrl+Z.
+  - **Spot:** al soltar una región, o con un clic, se abre un recuadro para escribir su inicio exacto: compás|tiempo|tick (960 por tiempo, sigue el mapa de tempo), min:seg.ms o muestras. Enter mueve (con las del grupo) y Esc la deja donde estaba.
+- **Herramienta inteligente** (botón junto a las herramientas, tecla Y; encendida por defecto). Con el puntero:
+  - en la mitad de arriba de una región, arrastrar marca un rango y un clic lleva el cursor;
+  - en la de abajo, mueve;
+  - en la parte de abajo de la unión de dos regiones de audio juntas, arrastrar hace un fundido cruzado: la izquierda se alarga, la derecha empieza antes, tanto como dé el material de cada una, y las dos quedan con fundidos de potencia constante;
+  - el cursor y la ayuda dicen qué va a pasar;
+  - apagada, el puntero mueve y recorta como antes.
+- **Carril de velocidades** en el piano roll (abajo, si el panel tiene más de 190 px):
+  - un palito por nota, con las elegidas en blanco y su valor (o el rango) arriba;
+  - arrastrar un palito lo cambia (si estaba elegido, todos los elegidos); en un acorde se toma el de punta más cercana al clic o los elegidos;
+  - arrastrar en un lugar vacío dibuja; con Mayús, una recta (rampa);
+  - doble clic escribe el valor exacto; clic derecho abre sumar, escalar %, comprimir % y al azar ±, para las elegidas o, si no hay, para todas (`nucleo::velocidad`).
+- **Pruebas:** `nucleo::barajar` (shuffle y spot, hasta la muestra) y `nucleo::velocidad`.
+- **Captura:** `capturas-gtk/50-carril-velocidades.png`. El arrastre con el mouse no se probó a mano: en esta sesión solo se sacaron capturas.
 

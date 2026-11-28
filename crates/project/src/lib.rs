@@ -101,6 +101,9 @@ pub struct Project {
     /// Controles MIDI asignados a las pistas (MIDI Learn): (número de control, destino).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub controles_midi: Vec<(u8, String)>,
+    /// Modo de edición del arreglo: 0 rejilla (el de siempre), 1 libre, 2 shuffle, 3 spot.
+    #[serde(skip_serializing_if = "es_cero_u8")]
+    pub modo_edicion: u8,
 }
 
 #[derive(Serialize, Deserialize, Clone, Default)]
@@ -172,6 +175,7 @@ impl Default for Project {
             controles_midi: vec![],
             carpetas: vec![],
             vcas: vec![],
+            modo_edicion: 0,
         }
     }
 }
@@ -190,6 +194,10 @@ pub enum TrackKind {
 
 fn es_cero(x: &f32) -> bool {
     *x == 0.0
+}
+
+fn es_cero_u8(x: &u8) -> bool {
+    *x == 0
 }
 
 fn es_cero_i(x: &i32) -> bool {

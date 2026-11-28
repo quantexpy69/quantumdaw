@@ -10,6 +10,10 @@
 //! - Doble clic o clic derecho sobre una nota: borrarla (o todas las elegidas). Rueda sobre una
 //!   nota: velocidad (de todas las elegidas).
 //! - Rueda: subir y bajar por el teclado; Mayús+rueda: de lado; Ctrl+rueda: zoom.
+//! - Carril de velocidades (abajo): un palito por nota. Arrastrar uno lo cambia (si estaba
+//!   elegida, todas las elegidas); en un acorde se toma el palito más cercano al clic (o los
+//!   elegidos). Arrastrar en un lugar vacío dibuja; Mayús+arrastrar hace una recta (rampa); doble
+//!   clic escribe el valor; clic derecho: sumar, escalar, comprimir o al azar las elegidas.
 //!   Todo se deshace (Ctrl+Z).
 use crate::App;
 use engine::{Note, Source};
@@ -25,6 +29,18 @@ use std::{
 const TECLADO: f64 = 52.0;
 const REGLA: f64 = 18.0;
 const ALTO_NOTA: f64 = 11.0;
+/// Alto del carril de velocidades (abajo), si el panel es lo bastante alto.
+const CARRIL_VEL: f64 = 84.0;
+
+/// Lo que se arrastra en el carril de velocidades.
+enum ArrVel {
+    /// Palitos tomados (índices de las notas) y sus velocidades al empezar.
+    Palitos { cuales: Vec<usize>, originales: Vec<u8> },
+    /// Dibujo a mano: el último punto (x, y).
+    Dibujo { ultimo: (f64, f64) },
+    /// Recta desde el punto donde empezó; las velocidades de antes, para rehacerla al moverse.
+    Recta { desde: (f64, f64), originales: Vec<u8> },
+}
 
 /// Qué se está arrastrando: las notas elegidas como empezaron (`movidas`), las demás (`fijas`), la
 /// nota que se tomó con el mouse (`ancla`), si es el borde (alargar) y la última tecla que sonó.
@@ -54,6 +70,11 @@ pub struct Roll {
     copia_desde: Cell<u64>,
     /// La región que se mostró la última vez (para redibujar al cambiar).
     previa: Cell<Option<(usize, usize)>>,
+    /// Carril de velocidades: lo que se arrastra y dónde empezó.
+    vel_arr: RefCell<Option<ArrVel>>,
+    vel_ini: Cell<(f64, f64)>,
+    /// Referencia a sí mismo, para los recuadros que se abren desde el carril.
+    yo: RefCell<std::rc::Weak<Self>>,
     e: Rc<App>,
 }
 
@@ -80,7 +101,8 @@ impl Roll {
         area.set_hexpand(true);
         area.set_focusable(true);
         raiz.append(&area);
-        let r = Rc::new(Self { raiz, area, titulo, zoom: Cell::new(120.0), offx: Cell::new(0.0), arriba: Cell::new(84.0), arrastre: RefCell::new(None), sel: RefCell::new(BTreeSet::new()), caja: Cell::new(None), copia: RefCell::new(Vec::new()), copia_desde: Cell::new(0), previa: Cell::new(None), e: e.clone() });
+        let r = Rc::new(Self { raiz, area, titulo, zoom: Cell::new(120.0), offx: Cell::new(0.0), arriba: Cell::new(84.0), arrastre: RefCell::new(None), sel: RefCell::new(BTreeSet::new()), caja: Cell::new(None), copia: RefCell::new(Vec::new()), copia_desde: Cell::new(0), previa: Cell::new(None), vel_arr: RefCell::new(None), vel_ini: Cell::new((0.0, 0.0)), yo: RefCell::new(std::rc::Weak::new()), e: e.clone() });
+        *r.yo.borrow_mut() = Rc::downgrade(&r);
         Self::conectar(&r);
         r
     }
@@ -119,6 +141,224 @@ impl Roll {
 
     fn y_de(&self, k: u8) -> f64 {
         REGLA + (self.arriba.get() - k as f64) * ALTO_NOTA
+    }
+
+    fn yo(&self) -> std::rc::Weak<Self> {
+        self.yo.borrow().clone()
+    }
+
+    /// Hasta dónde llegan las notas (el carril de velocidades va debajo, si hay lugar).
+    fn alto_notas(alto: f64) -> f64 {
+        if alto > 190.0 { alto - CARRIL_VEL } else { alto }
+    }
+    /// Zona de los palitos del carril de velocidades: de arriba (127) a abajo (0).
+    fn zona_vel(&self) -> Option<(f64, f64)> {
+        let alto = self.area.height() as f64;
+        let y0 = Self::alto_notas(alto);
+        (y0 < alto).then_some((y0 + 18.0, alto - 6.0))
+    }
+    fn y_de_vel(&self, v: u8) -> f64 {
+        let (a, b) = self.zona_vel().unwrap_or((0.0, 1.0));
+        b - v as f64 / 127.0 * (b - a)
+    }
+    fn vel_de_y(&self, y: f64) -> u8 {
+        let (a, b) = self.zona_vel().unwrap_or((0.0, 1.0));
+        ((b - y) / (b - a).max(1.0) * 127.0).round().clamp(1.0, 127.0) as u8
+    }
+
+    /// Cambia las velocidades (índice → valor) sin rehacer el grafo; `confirmar` al final.
+    fn poner_vel(&self, cambios: &[(usize, u8)]) {
+        let Some(mut v) = self.marcadas() else { return };
+        for &(i, vel) in cambios {
+            if let Some((n, _)) = v.get_mut(i) {
+                n.vel = vel.clamp(1, 127);
+            }
+        }
+        self.poner_con(v);
+    }
+
+    /// Clic en el carril de velocidades.
+    fn presionar_vel(&self, x: f64, y: f64, n_clics: i32, derecho: bool, mayus: bool) {
+        let Some(v) = self.marcadas() else { return };
+        self.vel_ini.set((x, y));
+        // Palitos bajo el clic (a 4 px de su x): si hay elegidos ahí, esos; si no, el de punta
+        // más cercana al clic (en un acorde, elige cuál).
+        let bajo: Vec<usize> = v.iter().enumerate().filter(|(_, (n, _))| (self.x_de(n.start as f64) - x).abs() <= 4.0).map(|(i, _)| i).collect();
+        if derecho {
+            self.menu_vel(x, y);
+            return;
+        }
+        if n_clics >= 2 && !bajo.is_empty() {
+            self.escribir_vel(&bajo, x, y);
+            return;
+        }
+        if mayus {
+            self.e.paso(false);
+            *self.vel_arr.borrow_mut() = Some(ArrVel::Recta { desde: (x, y), originales: v.iter().map(|(n, _)| n.vel).collect() });
+            return;
+        }
+        if bajo.is_empty() {
+            // Dibujar: la nota bajo el lápiz toma la altura.
+            self.e.paso(false);
+            self.dibujar_vel((x, y), (x, y));
+            *self.vel_arr.borrow_mut() = Some(ArrVel::Dibujo { ultimo: (x, y) });
+            return;
+        }
+        let elegidos_bajo: Vec<usize> = bajo.iter().copied().filter(|&i| v[i].1).collect();
+        let tomado = if elegidos_bajo.is_empty() {
+            let i = *bajo.iter().min_by(|&&a, &&b| (self.y_de_vel(v[a].0.vel) - y).abs().total_cmp(&(self.y_de_vel(v[b].0.vel) - y).abs())).unwrap();
+            // Si la tomada no estaba elegida, queda sola elegida.
+            let v2 = v.iter().enumerate().map(|(j, (n, _))| (*n, j == i)).collect();
+            self.poner_con(v2);
+            vec![i]
+        } else {
+            v.iter().enumerate().filter(|(_, (_, s))| *s).map(|(i, _)| i).collect()
+        };
+        let v = self.marcadas().unwrap_or_default();
+        self.e.paso(false);
+        let originales = tomado.iter().map(|&i| v[i].0.vel).collect();
+        *self.vel_arr.borrow_mut() = Some(ArrVel::Palitos { cuales: tomado, originales });
+    }
+
+    /// Las notas cuya x cae entre dos puntos del lápiz toman la altura de la línea entre ellos.
+    fn dibujar_vel(&self, (xa, ya): (f64, f64), (xb, yb): (f64, f64)) {
+        let Some(v) = self.marcadas() else { return };
+        let (x0, x1) = (xa.min(xb) - 2.0, xa.max(xb) + 2.0);
+        let (va, vb) = (self.vel_de_y(ya) as f64, self.vel_de_y(yb) as f64);
+        let cambios: Vec<(usize, u8)> = v.iter().enumerate().filter_map(|(i, (n, _))| {
+            let nx = self.x_de(n.start as f64);
+            (nx >= x0 && nx <= x1).then(|| (i, nucleo::velocidad::en_recta(nx, (xa, va), (xb, vb))))
+        }).collect();
+        self.poner_vel(&cambios);
+    }
+
+    fn arrastrar_vel(&self, dx: f64, dy: f64) -> bool {
+        let (x0, y0) = self.vel_ini.get();
+        let (x, y) = (x0 + dx, y0 + dy);
+        let mut ar = self.vel_arr.borrow_mut();
+        match ar.as_mut() {
+            None => return false,
+            Some(ArrVel::Palitos { cuales, originales }) => {
+                // Todas suben o bajan lo mismo que la tomada.
+                let (a, b) = self.zona_vel().unwrap_or((0.0, 1.0));
+                let d = (-dy / (b - a).max(1.0) * 127.0).round() as i32;
+                let cambios: Vec<(usize, u8)> = cuales.iter().zip(originales.iter()).map(|(&i, &o)| (i, (o as i32 + d).clamp(1, 127) as u8)).collect();
+                drop(ar);
+                self.poner_vel(&cambios);
+            }
+            Some(ArrVel::Dibujo { ultimo }) => {
+                let antes = *ultimo;
+                *ultimo = (x, y);
+                drop(ar);
+                self.dibujar_vel(antes, (x, y));
+            }
+            Some(ArrVel::Recta { desde, originales }) => {
+                let (desde, originales) = (*desde, originales.clone());
+                drop(ar);
+                let Some(v) = self.marcadas() else { return true };
+                let (xa, xb) = (desde.0.min(x), desde.0.max(x));
+                let (va, vb) = (self.vel_de_y(desde.1) as f64, self.vel_de_y(y) as f64);
+                let cambios: Vec<(usize, u8)> = v.iter().enumerate().map(|(i, (n, _))| {
+                    let nx = self.x_de(n.start as f64);
+                    let nueva = if nx >= xa && nx <= xb { nucleo::velocidad::en_recta(nx, (desde.0, va), (x, vb)) } else { originales.get(i).copied().unwrap_or(n.vel) };
+                    (i, nueva)
+                }).collect();
+                self.poner_vel(&cambios);
+            }
+        }
+        true
+    }
+
+    /// Escribir el valor exacto de los palitos `cuales` (doble clic).
+    fn escribir_vel(&self, cuales: &[usize], x: f64, y: f64) {
+        let Some(v) = self.marcadas() else { return };
+        let elegidos: Vec<usize> = cuales.iter().copied().filter(|&i| v[i].1).collect();
+        let cuales = if elegidos.is_empty() { cuales.to_vec() } else { elegidos };
+        let pop = gtk::Popover::new();
+        pop.set_parent(&self.area);
+        pop.set_pointing_to(Some(&gtk::gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
+        let caja = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        caja.append(&gtk::Label::new(Some("Velocidad")));
+        let valor = gtk::Entry::new();
+        valor.set_width_chars(5);
+        valor.set_text(&v[cuales[0]].0.vel.to_string());
+        caja.append(&valor);
+        pop.set_child(Some(&caja));
+        let w = self.yo();
+        let aplicar = {
+            let pop = pop.clone();
+            move |s: &gtk::Entry| {
+                let Ok(n) = s.text().trim().parse::<u8>() else { return };
+                if let Some(r) = w.upgrade() {
+                    r.e.paso(false);
+                    r.poner_vel(&cuales.iter().map(|&i| (i, n)).collect::<Vec<_>>());
+                    r.confirmar();
+                }
+                pop.popdown();
+            }
+        };
+        valor.connect_activate(aplicar);
+        pop.connect_closed(|p| {
+            let p = p.clone();
+            glib::idle_add_local_once(move || p.unparent());
+        });
+        pop.popup();
+        valor.grab_focus();
+        valor.select_region(0, -1);
+    }
+
+    /// Clic derecho en el carril: ajustes para las elegidas (o todas, si no hay elegidas).
+    fn menu_vel(&self, x: f64, y: f64) {
+        use nucleo::velocidad::Ajuste;
+        let pop = gtk::Popover::new();
+        pop.set_parent(&self.area);
+        pop.set_pointing_to(Some(&gtk::gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
+        let rejilla = gtk::Grid::new();
+        rejilla.set_row_spacing(4);
+        rejilla.set_column_spacing(6);
+        let titulo = gtk::Label::new(Some(if self.hay_seleccion() { "Velocidad de las notas elegidas" } else { "Velocidad de todas las notas" }));
+        titulo.set_xalign(0.0);
+        rejilla.attach(&titulo, 0, 0, 3, 1);
+        let filas: [(&str, f64, f64, f64, fn(f64) -> Ajuste); 4] = [
+            ("Sumar", -126.0, 126.0, 10.0, |v| Ajuste::Sumar(v as i32)),
+            ("Escalar %", 1.0, 400.0, 110.0, |v| Ajuste::Escalar(v as f32)),
+            ("Comprimir %", 0.0, 100.0, 50.0, |v| Ajuste::Comprimir(v as f32)),
+            ("Al azar ±", 1.0, 64.0, 8.0, |v| Ajuste::Azar(v as u8, glib::random_int())),
+        ];
+        for (k, (nombre, min, max, inicial, ajuste)) in filas.into_iter().enumerate() {
+            let fila = k as i32 + 1;
+            let l = gtk::Label::new(Some(nombre));
+            l.set_xalign(0.0);
+            rejilla.attach(&l, 0, fila, 1, 1);
+            let s = gtk::SpinButton::with_range(min, max, 1.0);
+            s.set_value(inicial);
+            rejilla.attach(&s, 1, fila, 1, 1);
+            let b = gtk::Button::with_label("Aplicar");
+            rejilla.attach(&b, 2, fila, 1, 1);
+            let w = self.yo();
+            b.connect_clicked(move |_| {
+                let Some(r) = w.upgrade() else { return };
+                let Some(mut v) = r.marcadas() else { return };
+                let todas = !v.iter().any(|(_, s)| *s);
+                let mut vels: Vec<u8> = v.iter().filter(|(_, s)| todas || *s).map(|(n, _)| n.vel).collect();
+                nucleo::velocidad::ajustar(&mut vels, ajuste(s.value()));
+                r.e.paso(false);
+                let mut nuevas = vels.into_iter();
+                for (n, s) in v.iter_mut() {
+                    if todas || *s {
+                        n.vel = nuevas.next().unwrap_or(n.vel);
+                    }
+                }
+                r.poner_con(v);
+                r.confirmar();
+            });
+        }
+        pop.set_child(Some(&rejilla));
+        pop.connect_closed(|p| {
+            let p = p.clone();
+            glib::idle_add_local_once(move || p.unparent());
+        });
+        pop.popup();
     }
 
     /// Las notas de la región (copia) y el origen de la región en frames de la canción.
@@ -207,9 +447,15 @@ impl Roll {
         });
     }
 
-    fn presionar(&self, x: f64, y: f64, n_clics: i32, derecho: bool, ctrl: bool) {
+    fn presionar(&self, x: f64, y: f64, n_clics: i32, derecho: bool, ctrl: bool, mayus: bool) {
         self.area.grab_focus();
         if y < REGLA {
+            return;
+        }
+        if y >= Self::alto_notas(self.area.height() as f64) {
+            if x >= TECLADO {
+                self.presionar_vel(x, y, n_clics, derecho, mayus);
+            }
             return;
         }
         if x < TECLADO {
@@ -280,6 +526,9 @@ impl Roll {
     }
 
     fn arrastrar(&self, dx: f64, dy: f64, fino: bool) {
+        if self.arrastrar_vel(dx, dy) {
+            return;
+        }
         if let Some((x0, y0, _, _)) = self.caja.get() {
             let (x1, y1) = (x0 + dx, y0 + dy);
             self.caja.set(Some((x0, y0, x1, y1)));
@@ -478,7 +727,7 @@ impl Roll {
             let texto = match r {
                 Some((k, _)) => {
                     let pistas = self.e.pistas.borrow();
-                    format!("PIANO ROLL · {} — clic: nota · Ctrl+arrastrar: elegir · arrastrar: mover/alargar · flechas: mover · Supr: borrar · rueda: velocidad", pistas[k].nombre)
+                    format!("PIANO ROLL · {} — clic: nota · Ctrl+arrastrar: elegir · arrastrar: mover/alargar · flechas: mover · Supr: borrar · rueda o carril de abajo: velocidad", pistas[k].nombre)
                 }
                 None => "Elige una región MIDI (doble clic) para editar sus notas.".into(),
             };
@@ -517,7 +766,7 @@ impl Roll {
             if r.caja.take().is_some() {
                 r.area.queue_draw();
             }
-            if r.arrastre.borrow_mut().take().is_some() {
+            if r.arrastre.borrow_mut().take().is_some() || r.vel_arr.borrow_mut().take().is_some() {
                 r.confirmar();
             }
         });
@@ -531,9 +780,11 @@ impl Roll {
             // Todos los clics pasan por aquí (el arrastre solo mueve lo que se tomó).
             let derecho = g.current_button() == 3;
             let ctrl = g.current_event_state().contains(gtk::gdk::ModifierType::CONTROL_MASK);
+            let mayus = g.current_event_state().contains(gtk::gdk::ModifierType::SHIFT_MASK);
             r.arrastre.borrow_mut().take();
+            r.vel_arr.borrow_mut().take();
             r.caja.set(None);
-            r.presionar(x, y, n, derecho, ctrl);
+            r.presionar(x, y, n, derecho, ctrl, mayus);
         });
         r.area.add_controller(clic);
         let teclas = gtk::EventControllerKey::new();
@@ -588,9 +839,13 @@ impl Roll {
         r.area.add_controller(rueda);
     }
 
-    fn dibujar(&self, cr: &cairo::Context, ancho: f64, alto: f64) {
+    fn dibujar(&self, cr: &cairo::Context, ancho: f64, alto_total: f64) {
         cr.set_source_rgb(0.125, 0.133, 0.153);
         let _ = cr.paint();
+        let alto = Self::alto_notas(alto_total);
+        let _ = cr.save();
+        cr.rectangle(0.0, 0.0, ancho, alto);
+        cr.clip();
         let datos = self.notas();
         let primera = self.arriba.get().floor() as i32;
         let filas = ((alto - REGLA) / ALTO_NOTA).ceil() as i32 + 1;
@@ -709,16 +964,68 @@ impl Roll {
         cr.set_source_rgba(1.0, 1.0, 1.0, 0.08);
         cr.rectangle(0.0, REGLA - 1.0, ancho, 1.0);
         let _ = cr.fill();
+        let _ = cr.restore();
+        if alto < alto_total {
+            self.dibujar_carril_vel(cr, ancho, alto, alto_total, datos.as_ref().map(|d| &d.0));
+        }
         // Cursor de reproducción (relativo a la región).
         if let (Some((_, origen, _, _)), Some(m)) = (&datos, &self.e.motor) {
             let pos = m.motor.pos.load(Relaxed) as i64 - origen;
             let x = self.x_de(pos as f64);
             if x > TECLADO && x < ancho {
                 cr.set_source_rgb(0.95, 0.96, 0.98);
-                cr.rectangle(x, 0.0, 1.5, alto);
+                cr.rectangle(x, 0.0, 1.5, alto_total);
                 let _ = cr.fill();
             }
         }
+    }
+
+    /// Carril de velocidades: fondo, líneas de 32/64/96/127, un palito por nota (las elegidas en
+    /// blanco) y el valor de las elegidas.
+    fn dibujar_carril_vel(&self, cr: &cairo::Context, ancho: f64, y0: f64, alto: f64, notas: Option<&Vec<Note>>) {
+        cr.set_source_rgb(0.105, 0.112, 0.13);
+        cr.rectangle(0.0, y0, ancho, alto - y0);
+        let _ = cr.fill();
+        cr.set_source_rgba(1.0, 1.0, 1.0, 0.12);
+        cr.rectangle(0.0, y0, ancho, 1.0);
+        let _ = cr.fill();
+        for v in [32u8, 64, 96, 127] {
+            let y = self.y_de_vel(v);
+            cr.set_source_rgba(1.0, 1.0, 1.0, if v == 64 { 0.08 } else { 0.04 });
+            cr.rectangle(TECLADO, y, ancho - TECLADO, 1.0);
+            let _ = cr.fill();
+            cr.set_source_rgba(0.6, 0.64, 0.7, 0.8);
+            texto(cr, TECLADO - 22.0, y + 3.0, &v.to_string(), 8.0);
+        }
+        let Some(notas) = notas else { return };
+        let sel = self.sel.borrow();
+        let base = self.y_de_vel(0);
+        for (i, n) in notas.iter().enumerate() {
+            let x = self.x_de(n.start as f64);
+            if x < TECLADO - 2.0 || x > ancho {
+                continue;
+            }
+            let y = self.y_de_vel(n.vel);
+            let v = n.vel as f64 / 127.0;
+            if sel.contains(&i) {
+                cr.set_source_rgb(1.0, 1.0, 1.0);
+            } else {
+                cr.set_source_rgb(0.30 + 0.62 * v, 0.50 + 0.12 * v, 0.95 - 0.68 * v);
+            }
+            cr.rectangle(x - 1.0, y, 2.0, base - y);
+            let _ = cr.fill();
+            cr.arc(x, y, 3.0, 0.0, std::f64::consts::TAU);
+            let _ = cr.fill();
+        }
+        // Título y valor de las elegidas.
+        let elegidas: Vec<u8> = notas.iter().enumerate().filter(|(i, _)| sel.contains(i)).map(|(_, n)| n.vel).collect();
+        let t = match (elegidas.iter().min(), elegidas.iter().max()) {
+            (Some(a), Some(b)) if a == b => format!("VELOCIDAD · {a}"),
+            (Some(a), Some(b)) => format!("VELOCIDAD · {a}–{b} ({} notas)", elegidas.len()),
+            _ => "VELOCIDAD · arrastra un palito · dibuja · Mayús: recta · doble clic: valor · clic derecho: más".into(),
+        };
+        cr.set_source_rgba(0.75, 0.78, 0.84, 1.0);
+        texto(cr, TECLADO + 6.0, y0 + 13.0, &t, 9.0);
     }
 
     /// Para capturas (`QUANTUM_PRUEBA_ROLL`): agrega una pista de instrumento con cuatro acordes,

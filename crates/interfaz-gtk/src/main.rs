@@ -260,6 +260,7 @@ fn icono(nombre: &str) -> Image {
         "silenciar" => include_bytes!("../../interfaz/ui/iconos/silenciar.svg"),
         "lapiz" => include_bytes!("../../interfaz/ui/iconos/lapiz.svg"),
         "iman" => include_bytes!("../../interfaz/ui/iconos/iman.svg"),
+        "inteligente" => include_bytes!("../../interfaz/ui/iconos/inteligente.svg"),
         "lupa-menos" => include_bytes!("../../interfaz/ui/iconos/lupa-menos.svg"),
         "lupa-mas" => include_bytes!("../../interfaz/ui/iconos/lupa-mas.svg"),
         "metronomo" => include_bytes!("../../interfaz/ui/iconos/metronomo.svg"),
@@ -385,6 +386,11 @@ struct App {
     herramienta: Cell<u8>,
     iman: Cell<bool>,
     rejilla: Cell<u32>,
+    /// Modo de edición del arreglo (libre, rejilla, shuffle, spot); se guarda con la canción.
+    modo_edicion: Cell<nucleo::barajar::ModoEdicion>,
+    /// Herramienta inteligente: con el puntero, la mitad de arriba de una región marca un rango y la
+    /// unión de dos regiones hace un fundido cruzado.
+    inteligente: Cell<bool>,
     region: Cell<Option<(usize, usize)>>,
     /// Región copiada (Ctrl+C / Ctrl+X) para pegar.
     portapapeles: RefCell<Option<engine::Clip>>,
@@ -528,6 +534,17 @@ impl App {
         });
         *self.cargando.borrow_mut() = Some(rx);
     }
+    /// Saca la región `j` de `clips`; en modo shuffle, las que la seguían cierran el hueco.
+    fn quitar_clip(&self, clips: &mut Vec<engine::Clip>, j: usize) {
+        if j >= clips.len() {
+            return;
+        }
+        if self.modo_edicion.get() == nucleo::barajar::ModoEdicion::Shuffle {
+            nucleo::barajar::quitar(clips, j);
+        } else {
+            clips.remove(j);
+        }
+    }
     /// Pone la canción en el motor: pistas, master, tempo y métrica.
     fn poner_cancion(&self, c: &nucleo::cancion::Abierta) {
         let Some(m) = &self.motor else { return };
@@ -558,6 +575,13 @@ impl App {
         m.motor.looping.store(self.looping.get(), Relaxed);
         self.metronomo.set(c.metronomo);
         m.motor.metronome.store(c.metronomo, Relaxed);
+        // El modo de edición de la canción (la barra muestra cuál).
+        let modo = nucleo::barajar::ModoEdicion::de_u8(c.modo_edicion);
+        if let Some(v) = self.ventana.borrow().as_ref() {
+            let _ = v.activate_action("app.modo-edicion", Some(&modo.nombre().to_lowercase().to_variant()));
+        } else {
+            self.modo_edicion.set(modo);
+        }
         self.atras.borrow_mut().clear();
         self.adelante.borrow_mut().clear();
         self.cambios.set(false);
@@ -610,6 +634,13 @@ impl App {
             self.adelante.borrow_mut().clear();
         }
         self.cambios.set(true);
+    }
+    /// Vuelve a como estaba antes del último paso y lo olvida (no queda para rehacer): para una
+    /// edición que se cancela.
+    fn descartar_paso(&self) {
+        if self.volver(&self.atras, &self.adelante) {
+            self.adelante.borrow_mut().pop();
+        }
     }
     fn volver(&self, desde: &RefCell<Vec<Foto>>, hacia: &RefCell<Vec<Foto>>) -> bool {
         let Some(f) = desde.borrow_mut().pop() else { return false };
@@ -687,7 +718,7 @@ impl App {
         nucleo::pista::limpiar_carpetas(&mut self.pistas.borrow_mut(), &mut self.carpetas.borrow_mut());
         nucleo::pista::limpiar_vcas(&mut self.pistas.borrow_mut(), &mut self.vcas.borrow_mut());
         let loop_secs = self.motor.as_ref().map_or((0.0, 0.0), |m| (m.motor.loop_start.load(Relaxed) as f64 / m.motor.sample_rate as f64, m.motor.loop_end.load(Relaxed) as f64 / m.motor.sample_rate as f64));
-        let a = nucleo::cancion::Ajustes { bpm: self.bpm.get(), metrica: self.metrica.get(), metronomo: self.metronomo.get(), looping: self.looping.get(), loop_secs };
+        let a = nucleo::cancion::Ajustes { bpm: self.bpm.get(), metrica: self.metrica.get(), metronomo: self.metronomo.get(), looping: self.looping.get(), loop_secs, modo_edicion: self.modo_edicion.get().a_u8() };
         nucleo::cancion::guardar(&dir, &a, &self.pistas.borrow(), self.motor.as_ref().map_or(48_000, |m| m.motor.sample_rate)).map_err(|e| format!("No se pudo guardar: {e:#}"))?;
         if let Some(mo) = &self.motor {
             nucleo::cancion::guardar_master(&dir, &mo.motor.master_fx.load()).map_err(|e| format!("No se pudo guardar el Master: {e:#}"))?;
@@ -1304,7 +1335,7 @@ fn construir(app: &Application) {
         Ok((motor, flujos)) => (Some(Motor { motor, _flujos: Box::new(flujos) }), String::new()),
         Err(e) => (None, format!(" · sin audio: {e:#}")),
     };
-    let estado = Rc::new(App { en_inicio: Cell::new(true), motor, bpm: Cell::new(120.0), metrica: Cell::new((4, 4)), cargando: RefCell::new(None), dir: RefCell::new(None), cambios: Cell::new(false), metronomo: Cell::new(false), looping: Cell::new(false), atras: RefCell::new(vec![]), adelante: RefCell::new(vec![]), ultimo_paso: Cell::new(None), pistas: RefCell::new(vec![]), elegida: Cell::new(None), importando: RefCell::new(None), seguir: Cell::new(true), herramienta: Cell::new(0), iman: Cell::new(true), rejilla: Cell::new(4), region: Cell::new(None), portapapeles: RefCell::new(None), midi: RefCell::new(None), midi_nombres: RefCell::new(vec![]), cuenta: Cell::new(false), cuenta_compases: Cell::new(1), al_cambiar: RefCell::new(None), niveles: RefCell::new(vec![]), nivel_master: Cell::new(0.0), grabacion: RefCell::new(Default::default()), ventanas: RefCell::new(Default::default()), cadena_copiada: RefCell::new(vec![]), autoguardado: Cell::new(std::time::Instant::now()), aviso: RefCell::new(None), acordes: RefCell::new(vec![]), grupos: RefCell::new(vec![]), marcadores: RefCell::new(vec![]), carpetas: RefCell::new(vec![]), vcas: RefCell::new(vec![]), controles: RefCell::new(Default::default()), ventana: RefCell::new(None), fx_copiado: RefCell::new(None), videos: RefCell::new(Default::default()), visor: RefCell::new(None) });
+    let estado = Rc::new(App { en_inicio: Cell::new(true), motor, bpm: Cell::new(120.0), metrica: Cell::new((4, 4)), cargando: RefCell::new(None), dir: RefCell::new(None), cambios: Cell::new(false), metronomo: Cell::new(false), looping: Cell::new(false), atras: RefCell::new(vec![]), adelante: RefCell::new(vec![]), ultimo_paso: Cell::new(None), pistas: RefCell::new(vec![]), elegida: Cell::new(None), importando: RefCell::new(None), seguir: Cell::new(true), herramienta: Cell::new(0), iman: Cell::new(true), rejilla: Cell::new(4), modo_edicion: Cell::new(Default::default()), inteligente: Cell::new(true), region: Cell::new(None), portapapeles: RefCell::new(None), midi: RefCell::new(None), midi_nombres: RefCell::new(vec![]), cuenta: Cell::new(false), cuenta_compases: Cell::new(1), al_cambiar: RefCell::new(None), niveles: RefCell::new(vec![]), nivel_master: Cell::new(0.0), grabacion: RefCell::new(Default::default()), ventanas: RefCell::new(Default::default()), cadena_copiada: RefCell::new(vec![]), autoguardado: Cell::new(std::time::Instant::now()), aviso: RefCell::new(None), acordes: RefCell::new(vec![]), grupos: RefCell::new(vec![]), marcadores: RefCell::new(vec![]), carpetas: RefCell::new(vec![]), vcas: RefCell::new(vec![]), controles: RefCell::new(Default::default()), ventana: RefCell::new(None), fx_copiado: RefCell::new(None), videos: RefCell::new(Default::default()), visor: RefCell::new(None) });
     // Plugins VST3, VST2 y LV2: se buscan en otro hilo; el catálogo de efectos los suma al terminar.
     nucleo::plugins::buscar(nucleo::plugins::carpetas(&nucleo::proyecto::Ajustes::cargar()));
     vigilar_plugins();
@@ -1355,7 +1386,22 @@ fn construir(app: &Application) {
     for (k, (i, a)) in [("puntero", "Puntero (V)"), ("cuchilla", "Cuchilla (C)"), ("borrar", "Goma (E)"), ("silenciar", "Silenciar regiones (U)"), ("lapiz", "Lápiz: automatización (P)")].iter().enumerate() {
         herramientas.append(&interruptor(i, &format!("app.herramienta::{k}"), a));
     }
+    let inteligente = interruptor("inteligente", "app.inteligente", "Herramienta inteligente (Y): con el puntero, arriba de la región marca un rango, abajo mueve, y en la unión de dos regiones hace un fundido cruzado");
+    herramientas.append(&inteligente);
     herramientas.append(&separador());
+    // Modo de edición: Libre · Rejilla · Shuffle · Spot (Alt+1…4).
+    let modo_boton = gtk::MenuButton::new();
+    modo_boton.set_label("Rejilla");
+    modo_boton.set_always_show_arrow(false);
+    modo_boton.add_css_class("rejilla");
+    modo_boton.set_tooltip_text(Some("Modo de edición (Alt+1 Libre · Alt+2 Rejilla · Alt+3 Shuffle · Alt+4 Spot)"));
+    let menu_modo = gio::Menu::new();
+    for (k, m) in nucleo::barajar::ModoEdicion::TODOS.iter().enumerate() {
+        let item = gio::MenuItem::new(Some(&format!("{}    Alt+{}", m.nombre(), k + 1)), Some(&format!("app.modo-edicion::{}", m.nombre().to_lowercase())));
+        menu_modo.append_item(&item);
+    }
+    modo_boton.set_menu_model(Some(&menu_modo));
+    herramientas.append(&modo_boton);
     let iman = interruptor("iman", "app.iman", "Ajustar a la rejilla (N)");
     iman.add_css_class("ambar");
     herramientas.append(&iman);
@@ -2544,7 +2590,49 @@ fn construir(app: &Application) {
     }
     {
         let e = estado.clone();
-        interruptor_accion("iman", true, Box::new(move |v| e.iman.set(v)));
+        let mb = modo_boton.clone();
+        interruptor_accion("iman", true, Box::new(move |v| {
+            e.iman.set(v);
+            // En libre o rejilla, el imán es el modo: prenderlo pasa a rejilla y apagarlo a libre.
+            use nucleo::barajar::ModoEdicion as M;
+            if matches!(e.modo_edicion.get(), M::Libre | M::Rejilla) {
+                let m = if v { M::Rejilla } else { M::Libre };
+                e.modo_edicion.set(m);
+                mb.set_label(m.nombre());
+            }
+        }));
+    }
+    {
+        let (e, avisar) = (estado.clone(), avisar.clone());
+        interruptor_accion("inteligente", true, Box::new(move |v| {
+            e.inteligente.set(v);
+            avisar(if v { "Herramienta inteligente: arriba de la región marca un rango, abajo mueve, en la unión hace un fundido cruzado" } else { "Herramienta inteligente apagada: el puntero mueve y recorta" });
+        }));
+    }
+    {
+        let (e, mb, app2, avisar) = (estado.clone(), modo_boton.clone(), app.clone(), avisar.clone());
+        eleccion("modo-edicion", "rejilla", Box::new(move |v| {
+            use nucleo::barajar::ModoEdicion as M;
+            let Some(m) = M::TODOS.into_iter().find(|m| m.nombre().to_lowercase() == v) else { return };
+            if e.modo_edicion.get() != m {
+                e.cambios.set(true);
+            }
+            e.modo_edicion.set(m);
+            mb.set_label(m.nombre());
+            avisar(m.ayuda());
+            // Libre y rejilla mueven el imán.
+            let iman = match m {
+                M::Libre => Some(false),
+                M::Rejilla => Some(true),
+                _ => None,
+            };
+            if let Some(iman) = iman
+                && let Some(a) = app2.lookup_action("iman").and_downcast::<gio::SimpleAction>()
+            {
+                a.set_state(&iman.to_variant());
+                e.iman.set(iman);
+            }
+        }));
     }
     {
         let r = rejilla.clone();
@@ -2648,6 +2736,11 @@ fn construir(app: &Application) {
         ("app.herramienta::3", &["u"]),
         ("app.herramienta::4", &["p"]),
         ("app.iman", &["n"]),
+        ("app.inteligente", &["y"]),
+        ("app.modo-edicion::libre", &["<Alt>1"]),
+        ("app.modo-edicion::rejilla", &["<Alt>2"]),
+        ("app.modo-edicion::shuffle", &["<Alt>3"]),
+        ("app.modo-edicion::spot", &["<Alt>4"]),
         ("app.acercar", &["<Control>plus", "<Control>equal"]),
         ("app.alejar", &["<Control>minus"]),
         ("app.tempo-mas", &["<Control>Up"]),

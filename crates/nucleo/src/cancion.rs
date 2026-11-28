@@ -421,6 +421,8 @@ pub struct Abierta {
     pub vcas: Vec<crate::pista::Vca>,
     /// Controles MIDI asignados (MIDI Learn): (CC, destino).
     pub controles: Vec<(u8, String)>,
+    /// Modo de edición (ver `crate::barajar::ModoEdicion`).
+    pub modo_edicion: u8,
 }
 
 /// Lee la canción de `dir` y arma sus pistas a la frecuencia `sr` (decodifica el audio: llamarla
@@ -443,7 +445,7 @@ pub fn abrir(dir: &Path, sr: u32) -> anyhow::Result<Abierta> {
     let master_fx = p.master_fx.iter().filter_map(|f| fx_de(f, sr)).collect();
     let titulo = if p.meta.title.trim().is_empty() { dir.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default() } else { p.meta.title.clone() };
     let (n, d) = p.signature;
-    Ok(Abierta { titulo, pistas, master_fx, bpm: if p.bpm > 0.0 { p.bpm } else { 120.0 }, metrica: if n > 0 && d > 0 { (n, d) } else { (4, 4) }, avisos, metronomo: p.metronome, looping: p.looping, loop_secs: p.loop_secs, acordes: p.chords.iter().map(|(a, b, n)| crate::acordes::Acorde { inicio: *a, fin: *b, nombre: n.clone() }).collect(), grupos: p.groups.iter().map(|g| crate::pista::Grupo { nombre: g.name.clone(), color: de_rgb(g.color), edicion: g.edit }).collect(), marcadores: p.markers.clone(), carpetas: p.carpetas.iter().map(|c| crate::pista::Carpeta { nombre: c.name.clone(), color: de_rgb(c.color), plegada: c.plegada }).collect(), vcas: p.vcas.iter().map(|v| crate::pista::Vca { nombre: v.name.clone(), color: de_rgb(v.color), ganancia: v.gain, mute: v.mute }).collect(), controles: p.controles_midi.clone() })
+    Ok(Abierta { titulo, pistas, master_fx, bpm: if p.bpm > 0.0 { p.bpm } else { 120.0 }, metrica: if n > 0 && d > 0 { (n, d) } else { (4, 4) }, avisos, metronomo: p.metronome, looping: p.looping, loop_secs: p.loop_secs, acordes: p.chords.iter().map(|(a, b, n)| crate::acordes::Acorde { inicio: *a, fin: *b, nombre: n.clone() }).collect(), grupos: p.groups.iter().map(|g| crate::pista::Grupo { nombre: g.name.clone(), color: de_rgb(g.color), edicion: g.edit }).collect(), marcadores: p.markers.clone(), carpetas: p.carpetas.iter().map(|c| crate::pista::Carpeta { nombre: c.name.clone(), color: de_rgb(c.color), plegada: c.plegada }).collect(), vcas: p.vcas.iter().map(|v| crate::pista::Vca { nombre: v.name.clone(), color: de_rgb(v.color), ganancia: v.gain, mute: v.mute }).collect(), controles: p.controles_midi.clone(), modo_edicion: p.modo_edicion })
 }
 
 /// Lo que se guarda de una canción sin tocar sus pistas.
@@ -455,6 +457,8 @@ pub struct Ajustes {
     pub looping: bool,
     /// Rango del loop en segundos.
     pub loop_secs: (f64, f64),
+    /// Modo de edición del arreglo (ver `crate::barajar::ModoEdicion`).
+    pub modo_edicion: u8,
 }
 
 /// Guarda en `dir` el tempo, la métrica, el metrónomo y el loop: lee la canción tal como está en
@@ -469,6 +473,7 @@ pub fn guardar_ajustes(dir: &Path, a: &Ajustes) -> anyhow::Result<()> {
     p.metronome = a.metronomo;
     p.looping = a.looping;
     p.loop_secs = a.loop_secs;
+    p.modo_edicion = a.modo_edicion;
     p.save(dir)
 }
 
@@ -662,7 +667,7 @@ mod pruebas_guardar {
         pistas.push(Pista::nueva("Otra".into(), 0x4C8FA6, TipoPista::Audio, vec![]));
         let mut grupos = vec![];
         crate::pista::agrupar(&mut pistas, &mut grupos, &[0, 1]);
-        let ajustes = Ajustes { bpm: 100.0, metrica: (4, 4), metronomo: false, looping: false, loop_secs: (0.0, 0.0) };
+        let ajustes = Ajustes { bpm: 100.0, metrica: (4, 4), metronomo: false, looping: false, loop_secs: (0.0, 0.0), modo_edicion: 0 };
         guardar(&dir, &ajustes, &pistas, 48_000).unwrap();
         guardar_grupos(&dir, &grupos).unwrap();
         let b = abrir(&dir, 48_000).unwrap();
@@ -714,7 +719,7 @@ mod pruebas_guardar {
             p.tracks.push(t);
         }
         p.save(&dir).unwrap();
-        guardar_ajustes(&dir, &Ajustes { bpm: 92.0, metrica: (6, 8), metronomo: true, looping: false, loop_secs: (0.0, 0.0) }).unwrap();
+        guardar_ajustes(&dir, &Ajustes { bpm: 92.0, metrica: (6, 8), metronomo: true, looping: false, loop_secs: (0.0, 0.0), modo_edicion: 0 }).unwrap();
         let q = project::Project::load(&dir).unwrap();
         assert_eq!((q.bpm, q.signature, q.metronome), (92.0, (6, 8), true));
         assert_eq!(q.tracks.len(), 2);
@@ -729,7 +734,7 @@ mod pruebas_guardar {
         pistas.push(Pista::nueva("Bajo".into(), 0x4C8FA6, TipoPista::Instrumento, vec![]));
         let buf = AudioBuf::new(format!("{}/toma.wav", project::AUDIO_DIR), vec![[0.0; 2]; 96_000]);
         pistas.push(Pista::nueva("Toma".into(), 0x6A9C62, TipoPista::Audio, vec![Clip { start: 48_000, ..Clip::audio(buf, 0) }]));
-        guardar(&dir, &Ajustes { bpm: 92.0, metrica: (6, 8), metronomo: true, looping: false, loop_secs: (0.0, 0.0) }, &pistas, 48_000).unwrap();
+        guardar(&dir, &Ajustes { bpm: 92.0, metrica: (6, 8), metronomo: true, looping: false, loop_secs: (0.0, 0.0), modo_edicion: 0 }, &pistas, 48_000).unwrap();
         let q = project::Project::load(&dir).unwrap();
         let nombres: Vec<&str> = q.tracks.iter().map(|t| t.name.as_str()).collect();
         assert_eq!(nombres, ["Voz principal", "Bajo", "Toma"]);

@@ -25,6 +25,11 @@ enum Modo {
     Estirar,
     /// Ganancia del clip: la línea de arriba, que se arrastra hacia arriba o abajo.
     Ganancia,
+    /// Herramienta inteligente: la mitad de arriba marca un rango dentro de la región.
+    Rango,
+    /// Herramienta inteligente: la unión de esta región con la que le sigue; arrastrar hace un
+    /// fundido cruzado entre las dos.
+    Cruzado,
 }
 
 /// Rango de la línea de ganancia de los clips (dB): abajo del todo y arriba del todo.
@@ -54,6 +59,8 @@ struct Arrastre {
     /// Regiones de las otras pistas del grupo que se editan junto con esta: (pista, índice, cómo
     /// estaban).
     vinculadas: Vec<(usize, usize, engine::Clip)>,
+    /// Fundido cruzado: la región de la derecha (índice y cómo estaba).
+    derecha: Option<(usize, engine::Clip)>,
 }
 
 /// Distancia (px) al borde de una región para recortarla en vez de moverla.
@@ -613,7 +620,19 @@ impl Arreglo {
                 a.area.queue_draw();
                 return;
             }
-            let region = a.arrastre.borrow_mut().take().is_some();
+            let soltada = a.arrastre.borrow_mut().take();
+            if let Some(r) = &soltada {
+                a.barajar_al_soltar(r);
+                // Spot: al soltar (o con un clic) una región, se escribe su inicio exacto.
+                if a.e.modo_edicion.get() == nucleo::barajar::ModoEdicion::Spot && r.modo == Modo::Mover {
+                    let (x, y) = (a.mouse_x.get(), a.mouse_y.get());
+                    let (k, j) = (r.pista, r.region);
+                    a.e.reconstruir();
+                    a.spot(k, j, x, y);
+                    return;
+                }
+            }
+            let region = soltada.is_some();
             let auto = a.auto.borrow_mut().take().is_some();
             if region || auto {
                 a.e.reconstruir();
@@ -641,6 +660,8 @@ impl Arreglo {
                 return;
             }
             let nombre = match (a.e.herramienta.get(), bajo) {
+                (0, Some((_, _, Modo::Rango))) => "text",
+                (0, Some((_, _, Modo::Cruzado))) => "ew-resize",
                 (0, Some((_, _, Modo::Estirar))) => "se-resize",
                 (0, Some((_, _, Modo::Ganancia))) => "ns-resize",
                 (0, Some((_, _, Modo::FundidoEntrada | Modo::FundidoSalida))) => "e-resize",
@@ -858,6 +879,156 @@ impl Arreglo {
         self.area.queue_draw();
     }
 
+    /// Modo shuffle, al soltar una región: si se movió, sale de donde estaba (las que la seguían
+    /// cierran el hueco) y entra donde se soltó haciéndose lugar; si se recortó, vuelve a su inicio y
+    /// las que la siguen se corren lo que cambió el largo. Igual con las del grupo.
+    fn barajar_al_soltar(&self, r: &Arrastre) {
+        use nucleo::barajar as b;
+        if self.e.modo_edicion.get() != b::ModoEdicion::Shuffle {
+            return;
+        }
+        let mut pistas = self.e.pistas.borrow_mut();
+        let aplicar = |pistas: &mut Vec<nucleo::pista::Pista>, origen: usize, destino: usize, j: usize, o: &engine::Clip| -> Option<usize> {
+            if pistas.get(destino).is_none_or(|p| j >= p.clips.len()) {
+                return None;
+            }
+            match r.modo {
+                Modo::Mover => {
+                    let c = pistas[destino].clips.remove(j);
+                    if c.start == o.start && origen == destino {
+                        pistas[destino].clips.insert(j, c);
+                        return Some(j);
+                    }
+                    b::correr_desde(&mut pistas[origen].clips, o.start, -(o.len as i64), None);
+                    // En la misma pista, lo que estaba después del hueco se corrió: el lugar donde
+                    // se soltó también.
+                    let mut t = c.start;
+                    if origen == destino && t > o.start {
+                        t = t.saturating_sub(o.len);
+                    }
+                    Some(b::insertar(&mut pistas[destino].clips, c, t))
+                }
+                Modo::Inicio | Modo::Fin => {
+                    b::recortada(&mut pistas[destino].clips, j, o);
+                    Some(j)
+                }
+                _ => None,
+            }
+        };
+        if let Some(j) = aplicar(&mut pistas, r.pista0, r.pista, r.region, &r.original) {
+            self.e.region.set(Some((r.pista, j)));
+        }
+        if r.pista == r.pista0 {
+            for (i, jj, v) in &r.vinculadas {
+                aplicar(&mut pistas, *i, *i, *jj, v);
+            }
+        }
+    }
+
+    /// Modo spot: un recuadro junto a (x, y) para escribir el inicio exacto de la región (k, j), en
+    /// compases, en tiempo o en muestras. La región ya tiene su paso para deshacer (se tomó al
+    /// presionarla): aceptar lo conserva y cancelar vuelve a como estaba.
+    fn spot(&self, k: usize, j: usize, x: f64, y: f64) {
+        use nucleo::barajar::FormatoSpot;
+        thread_local! {
+            static FORMATO: Cell<usize> = const { Cell::new(0) };
+        }
+        let Some(c) = self.e.pistas.borrow().get(k).and_then(|p| p.clips.get(j)).cloned() else { return };
+        let sr = self.sr();
+        let mapa: Vec<(u64, f32)> = self.e.motor.as_ref().map_or_else(|| vec![(0, self.e.bpm.get())], |m| m.motor.tempo.load().as_ref().clone());
+        let metrica = self.e.metrica.get();
+        let pop = gtk::Popover::new();
+        pop.set_parent(&self.area);
+        pop.set_pointing_to(Some(&gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
+        pop.add_css_class("panel-efectos");
+        let caja = gtk::Box::new(gtk::Orientation::Vertical, 6);
+        let titulo = gtk::Label::new(Some("Inicio exacto de la región"));
+        titulo.add_css_class("nombre");
+        titulo.set_xalign(0.0);
+        caja.append(&titulo);
+        let formatos = gtk::DropDown::from_strings(&FormatoSpot::TODOS.map(|f| f.nombre()));
+        formatos.set_selected(FORMATO.with(|f| f.get()) as u32);
+        caja.append(&formatos);
+        let entrada = gtk::Entry::new();
+        let formato = move |d: &gtk::DropDown| FormatoSpot::TODOS[(d.selected() as usize).min(2)];
+        entrada.set_text(&formato(&formatos).texto(c.start, sr, &mapa, metrica));
+        caja.append(&entrada);
+        let aviso = gtk::Label::new(Some("Enter: mover · Esc: dejarla donde estaba"));
+        aviso.add_css_class("info");
+        aviso.set_xalign(0.0);
+        caja.append(&aviso);
+        let fila = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        fila.set_halign(gtk::Align::End);
+        let cancelar = gtk::Button::with_label("Cancelar");
+        let mover = gtk::Button::with_label("Mover");
+        mover.add_css_class("primario");
+        fila.append(&cancelar);
+        fila.append(&mover);
+        caja.append(&fila);
+        pop.set_child(Some(&caja));
+        {
+            // Al cambiar el formato, el mismo lugar escrito en el nuevo.
+            let (entrada, mapa) = (entrada.clone(), mapa.clone());
+            let anterior = Cell::new(formato(&formatos));
+            formatos.connect_selected_notify(move |d| {
+                let nuevo = formato(d);
+                FORMATO.with(|f| f.set(d.selected() as usize));
+                let frames = anterior.get().leer(&entrada.text(), sr, &mapa, metrica).unwrap_or(c.start);
+                entrada.set_text(&nuevo.texto(frames, sr, &mapa, metrica));
+                anterior.set(nuevo);
+            });
+        }
+        let hecho = Rc::new(Cell::new(false));
+        // Esta región y las del grupo que empiezan con ella.
+        let mut todas = self.vinculadas(k, &c);
+        todas.push((k, j));
+        let aplicar = {
+            let (entrada, formatos, aviso, pop, hecho, mapa, e, area) = (entrada.clone(), formatos.clone(), aviso.clone(), pop.clone(), hecho.clone(), mapa.clone(), self.e.clone(), self.area.clone());
+            Rc::new(move || {
+                let Some(nuevo) = formato(&formatos).leer(&entrada.text(), sr, &mapa, metrica) else {
+                    aviso.set_text("No se entiende: compás|tiempo|tick (5|1|000), min:seg.ms (1:02.500) o muestras");
+                    return;
+                };
+                let actual = e.pistas.borrow().get(k).and_then(|p| p.clips.get(j)).map(|c| c.start);
+                let Some(actual) = actual else { return };
+                let delta = nuevo as i64 - actual as i64;
+                let mut pistas = e.pistas.borrow_mut();
+                for &(i, jj) in &todas {
+                    if let Some(c) = pistas.get_mut(i).and_then(|p| p.clips.get_mut(jj)) {
+                        c.start = (c.start as i64 + delta).max(0) as u64;
+                    }
+                }
+                drop(pistas);
+                hecho.set(true);
+                e.cambios.set(true);
+                e.reconstruir();
+                area.queue_draw();
+                pop.popdown();
+            })
+        };
+        {
+            let aplicar = aplicar.clone();
+            entrada.connect_activate(move |_| aplicar());
+        }
+        mover.connect_clicked(move |_| aplicar());
+        {
+            let pop = pop.clone();
+            cancelar.connect_clicked(move |_| pop.popdown());
+        }
+        let (e, area) = (self.e.clone(), self.area.clone());
+        pop.connect_closed(move |p| {
+            if !hecho.get() {
+                e.descartar_paso();
+                area.queue_draw();
+            }
+            let p = p.clone();
+            glib::idle_add_local_once(move || p.unparent());
+        });
+        pop.popup();
+        entrada.grab_focus();
+        entrada.select_region(0, -1);
+    }
+
     fn ajustar(&self, t: f64) -> f64 {
         if self.e.iman.get() {
             let g = self.rejilla();
@@ -883,6 +1054,18 @@ impl Arreglo {
         if y < ry || y > ry + rh {
             return None;
         }
+        let inteligente = self.e.herramienta.get() == 0 && self.e.inteligente.get();
+        // La unión de dos regiones de audio juntas (la de la izquierda), cerca de la x y en la parte
+        // de abajo: fundido cruzado.
+        if inteligente && y > ry + rh * 0.55 {
+            let audio = |c: &engine::Clip| c.buf().is_some();
+            for (j, c) in p.clips.iter().enumerate().filter(|(_, c)| audio(c)) {
+                let xu = x_de(c.start + c.len);
+                if (x - xu).abs() <= 6.0 && p.clips.iter().any(|o| audio(o) && (x_de(o.start) - xu).abs() <= 2.0 && o.start > c.start) {
+                    return Some((k, j, Modo::Cruzado));
+                }
+            }
+        }
         p.clips.iter().enumerate().rev().find_map(|(j, c)| {
             let (x0, x1) = (x_de(c.start), x_de(c.start + c.len));
             (x >= x0 && x <= x1).then(|| {
@@ -905,6 +1088,8 @@ impl Arreglo {
                     Modo::Inicio
                 } else if x1 - x <= borde {
                     Modo::Fin
+                } else if inteligente && y < ry + rh / 2.0 {
+                    Modo::Rango
                 } else {
                     Modo::Mover
                 };
@@ -1072,7 +1257,7 @@ impl Arreglo {
                 todas.sort_by_key(|x| std::cmp::Reverse(x.1));
                 let mut pistas = self.e.pistas.borrow_mut();
                 for (i, jj) in todas {
-                    pistas[i].clips.remove(jj);
+                    self.e.quitar_clip(&mut pistas[i].clips, jj);
                 }
                 drop(pistas);
                 self.e.region.set(None);
@@ -1093,11 +1278,26 @@ impl Arreglo {
                 self.e.reconstruir();
             }
             // Puntero: empieza a mover o a recortar.
+            // Herramienta inteligente, mitad de arriba: arrastrar marca un rango (como en un lugar
+            // vacío); un clic lleva el cursor.
+            _ if modo == Modo::Rango => {
+                self.rango_ini.set(Some((tiempo, k)));
+                self.llevar_cursor(tiempo);
+            }
             _ => {
                 self.e.paso(false);
                 let original = self.e.pistas.borrow()[k].clips[j].clone();
                 let vinculadas = self.vinculadas(k, &original).into_iter().map(|(i, jj)| (i, jj, self.e.pistas.borrow()[i].clips[jj].clone())).collect();
-                *self.arrastre.borrow_mut() = Some(Arrastre { pista: k, region: j, modo, original, y0: y, pista0: k, vinculadas });
+                // Fundido cruzado: la región que empieza donde termina esta.
+                let derecha = (modo == Modo::Cruzado)
+                    .then(|| {
+                        let pistas = self.e.pistas.borrow();
+                        let fin = original.start + original.len;
+                        let tol = (2.0 / self.zoom.get() * sr) as u64 + 1;
+                        pistas[k].clips.iter().enumerate().filter(|(jj, o)| *jj != j && o.buf().is_some() && o.start.abs_diff(fin) <= tol && o.start > original.start).map(|(jj, o)| (jj, o.clone())).next()
+                    })
+                    .flatten();
+                *self.arrastre.borrow_mut() = Some(Arrastre { pista: k, region: j, modo, original, y0: y, pista0: k, vinculadas, derecha });
             }
         }
         self.area.queue_draw();
@@ -1113,6 +1313,27 @@ impl Arreglo {
         let destino = self.pista_en(a.y0 + dy).map_or(-1.0, |(k, _, _)| k as f64);
         let mut pistas = self.e.pistas.borrow_mut();
         match a.modo {
+            Modo::Rango => {}
+            Modo::Cruzado => {
+                // Alejarse de la unión (a cualquier lado) agranda el fundido: la izquierda se alarga
+                // y la derecha empieza antes, tanto como dé el material de cada una.
+                if let Some((jd, od)) = &a.derecha {
+                    let union = o.start + o.len;
+                    let mitad = (dx.abs() / zoom * sr) as u64;
+                    let resto_izq = o.buf().map_or(0, |b| (b.frames.len() as u64).saturating_sub(o.offset + o.len));
+                    let (ma, mb) = (mitad.min(resto_izq).min(od.len / 2), mitad.min(od.offset).min(o.len / 2));
+                    if let Some(c) = pistas[a.pista].clips.get_mut(a.region) {
+                        c.len = o.len + ma;
+                        c.fade_out = ma + mb;
+                    }
+                    if let Some(c) = pistas[a.pista].clips.get_mut(*jd) {
+                        c.start = union - mb;
+                        c.offset = od.offset - mb;
+                        c.len = od.len + mb;
+                        c.fade_in = ma + mb;
+                    }
+                }
+            }
             Modo::Ganancia => {
                 // Arriba sube, abajo baja (0.15 dB por píxel); en −48 dB queda en silencio.
                 let db0 = if o.gain <= 0.0 { GAN_MIN } else { 20.0 * (o.gain as f64).log10() };
@@ -1197,7 +1418,7 @@ impl Arreglo {
                     Modo::FundidoEntrada => d.fade_in = c.fade_in.min(d.len.saturating_sub(d.fade_out)),
                     Modo::FundidoSalida => d.fade_out = c.fade_out.min(d.len.saturating_sub(d.fade_in)),
                     Modo::Ganancia => d.gain = c.gain,
-                    Modo::Estirar => {}
+                    Modo::Estirar | Modo::Rango | Modo::Cruzado => {}
                 }
             }
         }
@@ -1327,7 +1548,7 @@ impl Arreglo {
             return false;
         }
         self.e.paso(false);
-        self.e.pistas.borrow_mut()[k].clips.remove(j);
+        self.e.quitar_clip(&mut self.e.pistas.borrow_mut()[k].clips, j);
         self.e.region.set(None);
         self.e.reconstruir();
         self.area.queue_draw();
@@ -2164,6 +2385,10 @@ impl Arreglo {
                 }
             }
             p.clips = nuevas;
+            // Shuffle: lo que seguía al rango se corre hasta su inicio.
+            if self.e.modo_edicion.get() == nucleo::barajar::ModoEdicion::Shuffle {
+                nucleo::barajar::cerrar_hueco(&mut p.clips, fa, fb - fa);
+            }
         }
         drop(pistas);
         self.e.region.set(None);
@@ -2354,6 +2579,8 @@ impl Arreglo {
                 let g = self.e.pistas.borrow().get(k).and_then(|p| p.clips.get(j)).map_or(1.0, |c| c.gain);
                 Some(format!("Ganancia del clip: {} · arrastra arriba o abajo · doble clic: 0 dB", texto_db(g)))
             }
+            (_, _, Modo::Rango) => Some("Arrastrar: marcar un rango · clic: llevar el cursor (abajo: mover)".into()),
+            (_, _, Modo::Cruzado) => Some("Fundido cruzado: arrastra desde la unión para hacerlo más largo".into()),
             (_, _, Modo::Inicio) => Some("Recortar el inicio".into()),
             (_, _, Modo::Fin) => Some("Recortar el final".into()),
             _ => None,

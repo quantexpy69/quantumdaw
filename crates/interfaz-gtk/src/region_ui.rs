@@ -135,10 +135,8 @@ pub fn silenciar(e: &Rc<App>, k: usize, j: usize) {
 
 pub fn borrar(e: &Rc<App>, k: usize, j: usize) {
     e.paso(false);
-    if let Some(t) = e.pistas.borrow_mut().get_mut(k)
-        && j < t.clips.len()
-    {
-        t.clips.remove(j);
+    if let Some(t) = e.pistas.borrow_mut().get_mut(k) {
+        e.quitar_clip(&mut t.clips, j);
     }
     e.region.set(None);
     listo(e, "Región borrada");
