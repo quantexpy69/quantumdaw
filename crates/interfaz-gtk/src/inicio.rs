@@ -175,6 +175,11 @@ pub fn pagina(e: &Rc<App>, recientes: &Caja, titulo: &Label, detalle: &Label) ->
             }
         });
     }
+    // Enter en cualquier campo de texto crea la canción, igual que el botón.
+    for f in [&f_titulo, &f_artista, &f_compositor, &f_productor, &f_anio, &f_genero, &f_notas] {
+        let crear = crear.clone();
+        f.connect_activate(move |_| crear.emit_clicked());
+    }
     pila.add_titled(&canciones, Some("canciones"), "Canciones");
 
     // ── Proyectos: discos con sus canciones ──
@@ -243,6 +248,10 @@ pub fn pagina(e: &Rc<App>, recientes: &Caja, titulo: &Label, detalle: &Label) ->
                 llenar();
             }
         });
+    }
+    {
+        let crear_proy = crear_proy.clone();
+        nombre_nuevo.connect_activate(move |_| crear_proy.emit_clicked());
     }
     pila.add_titled(&proy, Some("proyectos"), "Proyectos");
 

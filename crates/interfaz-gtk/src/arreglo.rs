@@ -1344,10 +1344,12 @@ impl Arreglo {
         self.e.motor.as_ref().map_or(48_000.0, |m| m.motor.sample_rate as f64)
     }
 
-    /// Largo de la canción (s): la región que más tarde termina, más un margen para seguir.
+    /// Largo de la canción (s): la región que más tarde termina (o el cursor, si va más lejos, como
+    /// al grabar una toma nueva al final), más un margen para seguir.
     fn largo(&self) -> f64 {
         let fin = self.e.pistas.borrow().iter().flat_map(|p| &p.clips).map(|c| c.end()).max().unwrap_or(0);
-        fin as f64 / self.sr() + 30.0
+        let pos = self.e.motor.as_ref().map_or(0, |m| m.motor.pos.load(Relaxed));
+        (fin as u64).max(pos) as f64 / self.sr() + 30.0
     }
 
     /// Rango de la barra de desplazamiento según el largo, el zoom y el ancho visible.
@@ -1486,6 +1488,11 @@ impl Arreglo {
             || self.marca_arr.get().is_some()
             || self.video_arr.get().is_some();
         if sonando && seguir && !arrastrando && (x > vista * 0.92 || x < 0.0) {
+            // El rango tiene que alcanzar al cursor (al grabar más allá de la última región), si no
+            // la barra recorta el valor y la vista no salta.
+            if segundos * self.zoom.get() + vista > self.hadj.upper() {
+                self.actualizar_rango();
+            }
             self.hadj.set_value((segundos * self.zoom.get() - vista * 0.08).max(0.0));
             x = segundos * self.zoom.get() - self.hadj.value();
         }

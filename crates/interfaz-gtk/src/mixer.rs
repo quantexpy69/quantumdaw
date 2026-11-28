@@ -74,15 +74,51 @@ fn ruteo_de(pistas: &[nucleo::pista::Pista], k: usize) -> String {
     if p.envios.is_empty() { format!("{flecha} {salida}") } else { format!("{flecha} {salida} · {}", p.envios.len()) }
 }
 
-/// Zona del fader en una tira de alto `h`: desde y hasta.
-fn zona_fader(h: f64) -> (f64, f64) {
-    if compacto(h) { (INSERTS + 14.0, h - 34.0) } else { (INSERTS + 5.0 * RANURA + 14.0, h - 34.0) }
+/// Alto máximo del fader (y su vúmetro): al agrandar el mixer, el lugar que sobra va a más ranuras
+/// de inserts y a los envíos, como en una consola, en vez de estirar el fader.
+const FADER_MAX: f64 = 230.0;
+/// Hasta cuántos inserts y envíos se muestran por tira.
+const MAX_INSERTS: usize = 10;
+const MAX_ENVIOS: usize = 10;
+
+/// Cuántas ranuras de inserts y de envíos caben en una tira de alto `h`.
+fn ranuras(h: f64) -> (usize, usize) {
+    if compacto(h) {
+        return (0, 0);
+    }
+    let libre = h - 34.0 - 14.0 - FADER_MAX - INSERTS - RANURA - 4.0;
+    let total = (libre / RANURA).floor().max(0.0) as usize;
+    let ins = total.clamp(2, MAX_INSERTS);
+    // Los envíos llevan su título («Envíos»): una ranura más.
+    let env = total.saturating_sub(ins + 1).min(MAX_ENVIOS);
+    (ins, env)
 }
 
-/// Con poco alto (el mixer en el panel de abajo) no se muestran inserts ni ruteo: el fader ocupa
-/// ese lugar (los inserts se editan igual desde el botón FX de la pista o el inspector).
+/// Desde dónde empiezan los envíos (su título) y el ruteo.
+fn y_envios(h: f64) -> f64 {
+    INSERTS + ranuras(h).0 as f64 * RANURA + 4.0
+}
+fn y_ruteo(h: f64) -> f64 {
+    let (_, env) = ranuras(h);
+    y_envios(h) + if env > 0 { (env + 1) as f64 * RANURA } else { 0.0 }
+}
+
+/// Envíos de la pista `k`: nombre del destino y nivel.
+fn envios_de(pistas: &[nucleo::pista::Pista], k: usize) -> Vec<(String, f32)> {
+    pistas[k].envios.iter().map(|&(d, nivel)| (pistas.get(d).map_or_else(|| "?".into(), |b| b.nombre.clone()), nivel)).collect()
+}
+
+/// Zona del fader en una tira de alto `h`: desde y hasta.
+fn zona_fader(h: f64) -> (f64, f64) {
+    // Aunque sobre lugar (con todas las ranuras ya a la vista), el fader no pasa de un 30 % más de
+    // su alto máximo: queda abajo, del tamaño de siempre.
+    if compacto(h) { (INSERTS + 14.0, h - 34.0) } else { ((y_ruteo(h) + RANURA + 14.0).max(h - 34.0 - FADER_MAX * 1.3), h - 34.0) }
+}
+
+/// Con poco alto (el mixer en el panel de abajo, muy bajo) no se muestran inserts ni ruteo: el
+/// fader ocupa ese lugar (los inserts se editan igual desde el botón FX de la pista o el inspector).
 fn compacto(h: f64) -> bool {
-    h < 430.0
+    h < 300.0
 }
 
 impl Mixer {
@@ -322,9 +358,10 @@ impl Mixer {
         } else if (54.0..=76.0).contains(&y) && tira.is_some() {
             let tercio = (w - 20.0) / 3.0;
             if x < x0 + 10.0 + tercio { Zona::Monitor } else if x < x0 + 10.0 + 2.0 * tercio { Zona::Mute } else { Zona::Solo }
-        } else if !compacto(h) && y >= INSERTS && y < INSERTS + 4.0 * RANURA {
+        } else if !compacto(h) && y >= INSERTS && y < INSERTS + ranuras(h).0 as f64 * RANURA {
             Zona::Inserts
-        } else if !compacto(h) && y >= INSERTS + 4.0 * RANURA && y < INSERTS + 5.0 * RANURA + 2.0 && tira.is_some() {
+        } else if !compacto(h) && y >= y_envios(h) && y < y_ruteo(h) + RANURA + 2.0 && tira.is_some() {
+            // Envíos y ruteo: se editan en los ajustes de la pista.
             Zona::Ruteo
         } else if y >= f0 - 8.0 && y <= f1 + 8.0 {
             Zona::Fader
@@ -377,8 +414,9 @@ impl Mixer {
                     None => self.e.motor.as_ref().map_or(0, |m| m.motor.master_fx.load().len()),
                 };
                 let ranura = ((y - INSERTS) / RANURA) as usize;
+                let r = ranuras(self.area.height() as f64).0;
                 self.area.queue_draw();
-                if ranura < n && !(ranura == 3 && n > 4) {
+                if ranura < n && !(ranura == r - 1 && n > r) {
                     crate::rack::editor_rapido(&self.e, &self.area, x, y, cadena, ranura);
                 } else {
                     let _ = self.area.activate_action(if tira.is_some() { "app.abrir-efectos" } else { "app.abrir-efectos-master" }, None);
@@ -477,7 +515,7 @@ impl Mixer {
             }
             let c = p.color;
             let rgb = (((c >> 16) & 255) as f64 / 255.0, ((c >> 8) & 255) as f64 / 255.0, (c & 255) as f64 / 255.0);
-            self.tira(cr, x0, ANCHO, alto, &format!("{}  {}", k + 1, p.nombre), rgb, &p.params, niveles.get(k).copied().unwrap_or(0.0), elegida == Some(k), true, Some(&p.fx), Some(&ruteo_de(&pistas, k)));
+            self.tira(cr, x0, ANCHO, alto, &format!("{}  {}", k + 1, p.nombre), rgb, &p.params, niveles.get(k).copied().unwrap_or(0.0), elegida == Some(k), true, Some(&p.fx), Some(&ruteo_de(&pistas, k)), &envios_de(&pistas, k));
             // Grupo: una franja de su color bajo el color de la pista, continua entre sus tiras.
             if let Some(g) = p.grupo.and_then(|g| self.e.grupos.borrow().get(g).map(|g| g.color)) {
                 cr.set_source_rgb(((g >> 16) & 255) as f64 / 255.0, ((g >> 8) & 255) as f64 / 255.0, (g & 255) as f64 / 255.0);
@@ -510,12 +548,12 @@ impl Mixer {
         cr.rectangle(ancho - MASTER, 0.0, 1.0, alto);
         let _ = cr.fill();
         if let Some(m) = &self.e.motor {
-            self.tira(cr, ancho - MASTER, MASTER, alto, "MASTER", (0.36, 0.55, 0.95), &m.motor.master, self.e.nivel_master.get(), false, false, Some(&m.motor.master_fx.load()), None);
+            self.tira(cr, ancho - MASTER, MASTER, alto, "MASTER", (0.36, 0.55, 0.95), &m.motor.master, self.e.nivel_master.get(), false, false, Some(&m.motor.master_fx.load()), None, &[]);
         }
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn tira(&self, cr: &cairo::Context, x0: f64, w: f64, h: f64, nombre: &str, (r, g, b): (f64, f64, f64), p: &engine::Params, nivel: f32, elegida: bool, con_ms: bool, fx: Option<&[Arc<engine::Fx>]>, ruteo: Option<&str>) {
+    fn tira(&self, cr: &cairo::Context, x0: f64, w: f64, h: f64, nombre: &str, (r, g, b): (f64, f64, f64), p: &engine::Params, nivel: f32, elegida: bool, con_ms: bool, fx: Option<&[Arc<engine::Fx>]>, ruteo: Option<&str>, envios: &[(String, f32)]) {
         // Fondo, separador y el color arriba.
         cr.set_source_rgba(1.0, 1.0, 1.0, if elegida { 0.06 } else { 0.0 });
         cr.rectangle(x0, 0.0, w, h);
@@ -568,8 +606,9 @@ impl Mixer {
             }
         }
         // Inserts: las ranuras de efectos (clic: agregar o editar en el panel).
+        let (n_ins, n_env) = ranuras(h);
         if let Some(fx) = fx.filter(|_| !compacto(h)) {
-            for i in 0..4 {
+            for i in 0..n_ins {
                 let y = INSERTS + i as f64 * RANURA;
                 redondeado(cr, x0 + 8.0, y, w - 16.0, RANURA - 2.0, 3.0);
                 let f = fx.get(i);
@@ -587,9 +626,9 @@ impl Mixer {
                     None if i == fx.len() => "+".into(),
                     None => String::new(),
                 };
-                if i == 3 && fx.len() > 4 {
+                if i == n_ins - 1 && fx.len() > n_ins {
                     cr.set_source_rgba(0.9, 0.92, 0.95, 0.9);
-                    texto(cr, x0 + w / 2.0, y + 11.0, &format!("+{} más", fx.len() - 3), 8.5, false, true);
+                    texto(cr, x0 + w / 2.0, y + 11.0, &format!("+{} más", fx.len() - (n_ins - 1)), 8.5, false, true);
                     continue;
                 }
                 cr.set_source_rgba(0.9, 0.92, 0.95, if f.is_some() { 0.95 } else { 0.45 });
@@ -597,8 +636,39 @@ impl Mixer {
             }
         }
         // Ruteo: a dónde sale y cuántos envíos tiene (clic: salida, envíos y ajustes de la pista).
+        // Envíos: destino y nivel de cada uno, con una barrita del nivel.
+        if n_env > 0 && ruteo.is_some() {
+            let y = y_envios(h);
+            cr.set_source_rgba(0.6, 0.64, 0.7, 1.0);
+            texto(cr, x0 + 10.0, y + 11.0, "Envíos", 8.5, true, false);
+            for i in 0..n_env {
+                let y = y + (i + 1) as f64 * RANURA;
+                redondeado(cr, x0 + 8.0, y, w - 16.0, RANURA - 2.0, 3.0);
+                cr.set_source_rgba(0.0, 0.0, 0.0, 0.28);
+                let _ = cr.fill();
+                match envios.get(i) {
+                    Some((nombre, nivel)) => {
+                        let ancho_n = (w - 16.0) * engine::fader_pos(*nivel).clamp(0.0, 1.0) as f64;
+                        redondeado(cr, x0 + 8.0, y, ancho_n, RANURA - 2.0, 3.0);
+                        cr.set_source_rgba(0.55, 0.42, 0.9, 0.45);
+                        let _ = cr.fill();
+                        let mut n = nombre.clone();
+                        if n.chars().count() > 11 {
+                            n = n.chars().take(10).collect::<String>() + "…";
+                        }
+                        cr.set_source_rgba(0.9, 0.92, 0.95, 0.95);
+                        texto(cr, x0 + w / 2.0, y + 11.0, &n, 8.5, false, true);
+                    }
+                    None if i == envios.len() => {
+                        cr.set_source_rgba(0.9, 0.92, 0.95, 0.45);
+                        texto(cr, x0 + w / 2.0, y + 11.0, "+", 8.5, false, true);
+                    }
+                    None => {}
+                }
+            }
+        }
         if let Some(t) = ruteo.filter(|_| !compacto(h)) {
-            let y = INSERTS + 4.0 * RANURA + 2.0;
+            let y = y_ruteo(h);
             redondeado(cr, x0 + 8.0, y, w - 16.0, RANURA - 2.0, 3.0);
             cr.set_source_rgba(0.36, 0.55, 0.95, 0.22);
             let _ = cr.fill();
