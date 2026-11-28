@@ -2920,6 +2920,38 @@ impl Arreglo {
                 cr.set_source_rgb(1.0, 1.0, 1.0);
                 texto(cr, x0 + 6.0, y + 16.0, "Grabando…", 10.0, true);
             }
+            // Toma MIDI en curso: región roja hasta el cursor con las notas que se van tocando, en
+            // las pistas de instrumento armadas (de su teclado, si eligieron uno).
+            if let Some(m) = self.e.motor.as_ref().map(|m| &m.motor)
+                && m.recording.load(Relaxed)
+                && p.tipo == nucleo::pista::TipoPista::Instrumento
+                && p.params.arm.load(Relaxed)
+            {
+                let puerto = p.teclado.as_ref().and_then(|t| self.e.midi_nombres.borrow().iter().position(|n| n == t)).map(|k| k as u8);
+                let (ini, notas) = self.e.grabacion.borrow().notas_en_curso(m, puerto);
+                let fin = m.pos.load(Relaxed) as f64 / sr;
+                let (x0, x1) = (x_de(ini as f64 / sr), x_de(fin).max(x_de(ini as f64 / sr) + 4.0));
+                redondeado(cr, x0, y + 3.0, x1 - x0, h - 7.0, 5.0);
+                cr.set_source_rgba(0.85, 0.28, 0.24, 0.28);
+                let _ = cr.fill_preserve();
+                cr.set_source_rgba(0.92, 0.32, 0.27, 0.9);
+                cr.set_line_width(1.0);
+                let _ = cr.stroke();
+                if !notas.is_empty() {
+                    let (lo, hi) = notas.iter().fold((127u8, 0u8), |(l, h), n| (l.min(n.key), h.max(n.key)));
+                    let rango = (hi.saturating_sub(lo) as f64 + 1.0).max(12.0);
+                    let (ry, rh) = (y + 4.0, h - 9.0);
+                    cr.set_source_rgba(1.0, 0.86, 0.84, 0.95);
+                    for n in &notas {
+                        let nx = x_de((ini + n.start) as f64 / sr);
+                        let ny = ry + 17.0 + (rh - 21.0) * (1.0 - (n.key - lo) as f64 / rango);
+                        cr.rectangle(nx, ny, (n.len as f64 / sr * zoom).max(2.0), 3.0);
+                    }
+                    let _ = cr.fill();
+                }
+                cr.set_source_rgb(1.0, 1.0, 1.0);
+                texto(cr, x0 + 6.0, y + 16.0, &format!("Grabando MIDI… {} notas", notas.len()), 10.0, true);
+            }
             // Automatización a la vista: velo, curva y puntos (volumen o panorama).
             if p.auto_visible {
                 cr.set_source_rgba(0.06, 0.06, 0.09, 0.55);

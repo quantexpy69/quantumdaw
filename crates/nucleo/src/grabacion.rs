@@ -131,6 +131,22 @@ impl Grabacion {
         }
     }
 
+    /// Las notas tocadas hasta ahora en la toma (para verlas crecer mientras se graba), de las que
+    /// llegan del teclado `puerto` (`None`: de todos), y el frame de la canción desde donde van. Las
+    /// teclas que siguen apretadas llegan hasta el cursor.
+    pub fn notas_en_curso(&self, m: &Engine, puerto: Option<u8>) -> (u64, Vec<Note>) {
+        let lat = m.rec_latencia_midi.load(Relaxed);
+        let (inicio, fin) = (m.rec_start.load(Relaxed).saturating_sub(lat), m.pos.load(Relaxed).saturating_sub(lat));
+        let suyos: Vec<(u64, MidiEvent)> = self
+            .midi
+            .iter()
+            .zip(self.origen.iter().chain(std::iter::repeat(&255)))
+            .filter(|(_, o)| **o == 255 || puerto.is_none_or(|p| p == **o))
+            .map(|(e, _)| (e.0.saturating_sub(lat), e.1))
+            .collect();
+        (inicio, notas_de(&suyos, inicio, fin))
+    }
+
     /// Desde qué frame de la canción va la toma de audio (ya corrida la latencia).
     pub fn inicio(m: &Engine) -> u64 {
         m.rec_start.load(Relaxed).saturating_sub(m.rec_latencia.load(Relaxed))
@@ -251,4 +267,24 @@ fn vaciar_tramo(p: &mut Pista, a: u64, b: u64) {
         }
     }
     p.clips = nuevas;
+}
+
+#[cfg(test)]
+mod pruebas_en_curso {
+    use super::*;
+
+    #[test]
+    fn las_notas_se_ven_mientras_se_graba() {
+        let m = Engine::sin_dispositivo(48_000, 1);
+        m.rec_start.store(48_000, Relaxed);
+        m.pos.store(96_000, Relaxed);
+        let mut g = Grabacion::default();
+        // Una nota terminada y otra todavía apretada (llega hasta el cursor).
+        g.midi = vec![(50_000, [0x90, 60, 100]), (60_000, [0x80, 60, 0]), (70_000, [0x90, 64, 90])];
+        let (inicio, notas) = g.notas_en_curso(&m, None);
+        assert_eq!(inicio, 48_000);
+        assert_eq!(notas.len(), 2);
+        assert_eq!((notas[0].start, notas[0].len, notas[0].key), (2_000, 10_000, 60));
+        assert_eq!((notas[1].start, notas[1].len, notas[1].key), (22_000, 26_000, 64));
+    }
 }

@@ -1,15 +1,18 @@
 //! Piano roll de la región MIDI elegida, en el panel inferior: teclado a la izquierda (suena al
 //! tocarlo), rejilla de compases y semicorcheas, y las notas con su velocidad como color.
-//! - Clic en un lugar vacío: nota nueva (con imán a la rejilla); arrastrar una nota: moverla (tiempo
-//!   y tono) junto con las demás elegidas; desde su borde derecho: alargarlas o acortarlas.
+//! - Doble clic en un lugar vacío: nota nueva (con imán a la rejilla); un clic solo no escribe nada
+//!   (suelta la selección). Arrastrar una nota: moverla (tiempo y tono) junto con las demás
+//!   elegidas; desde su borde derecho: alargarlas o acortarlas.
 //! - Selección: clic en una nota la elige; Ctrl+clic suma o quita; Ctrl+arrastrar en un lugar vacío
 //!   elige con un rectángulo; Ctrl+A todas; Esc ninguna.
 //! - Con notas elegidas: flechas arriba/abajo transponen (Mayús: octava), izquierda/derecha mueven
 //!   una semicorchea (Mayús: un compás); Supr borra; Ctrl+C/X/V copia, corta y pega en el cursor;
 //!   Ctrl+D duplica a continuación.
-//! - Doble clic o clic derecho sobre una nota: borrarla (o todas las elegidas). Rueda sobre una
+//! - Doble clic sobre una nota: borrarla (o todas las elegidas). Clic derecho: opciones (borrar,
+//!   cortar, copiar, pegar, duplicar, cuantizar, octava, elegir todas, velocidad). Rueda sobre una
 //!   nota: velocidad (de todas las elegidas).
-//! - Rueda: subir y bajar por el teclado; Mayús+rueda: de lado; Ctrl+rueda: zoom.
+//! - Rueda: subir y bajar por el teclado; Mayús+rueda: de lado; Ctrl+rueda: zoom; Alt+rueda: alto
+//!   de las filas (notas más grandes para editar).
 //! - Carril de velocidades (abajo): un palito por nota. Arrastrar uno lo cambia (si estaba
 //!   elegida, todas las elegidas); en un acorde se toma el palito más cercano al clic (o los
 //!   elegidos). Arrastrar en un lugar vacío dibuja; Mayús+arrastrar hace una recta (rampa); doble
@@ -28,7 +31,10 @@ use std::{
 
 const TECLADO: f64 = 52.0;
 const REGLA: f64 = 18.0;
+/// Alto de cada fila (tecla) al abrir; Alt+rueda lo cambia.
 const ALTO_NOTA: f64 = 11.0;
+const ALTO_NOTA_MIN: f64 = 6.0;
+const ALTO_NOTA_MAX: f64 = 40.0;
 /// Alto del carril de velocidades (abajo), si el panel es lo bastante alto.
 const CARRIL_VEL: f64 = 84.0;
 
@@ -58,6 +64,8 @@ pub struct Roll {
     titulo: gtk::Label,
     /// Píxeles por segundo, desplazamiento horizontal (px) y tecla de arriba de la vista.
     zoom: Cell<f64>,
+    /// Alto de cada fila (px): Alt+rueda lo agranda o achica.
+    alto_nota: Cell<f64>,
     offx: Cell<f64>,
     arriba: Cell<f64>,
     arrastre: RefCell<Option<Arrastre>>,
@@ -101,7 +109,7 @@ impl Roll {
         area.set_hexpand(true);
         area.set_focusable(true);
         raiz.append(&area);
-        let r = Rc::new(Self { raiz, area, titulo, zoom: Cell::new(120.0), offx: Cell::new(0.0), arriba: Cell::new(84.0), arrastre: RefCell::new(None), sel: RefCell::new(BTreeSet::new()), caja: Cell::new(None), copia: RefCell::new(Vec::new()), copia_desde: Cell::new(0), previa: Cell::new(None), vel_arr: RefCell::new(None), vel_ini: Cell::new((0.0, 0.0)), yo: RefCell::new(std::rc::Weak::new()), e: e.clone() });
+        let r = Rc::new(Self { raiz, area, titulo, zoom: Cell::new(120.0), alto_nota: Cell::new(ALTO_NOTA), offx: Cell::new(0.0), arriba: Cell::new(84.0), arrastre: RefCell::new(None), sel: RefCell::new(BTreeSet::new()), caja: Cell::new(None), copia: RefCell::new(Vec::new()), copia_desde: Cell::new(0), previa: Cell::new(None), vel_arr: RefCell::new(None), vel_ini: Cell::new((0.0, 0.0)), yo: RefCell::new(std::rc::Weak::new()), e: e.clone() });
         *r.yo.borrow_mut() = Rc::downgrade(&r);
         Self::conectar(&r);
         r
@@ -132,7 +140,7 @@ impl Roll {
     }
 
     fn tecla_en(&self, y: f64) -> u8 {
-        (self.arriba.get() - ((y - REGLA) / ALTO_NOTA).floor()).clamp(0.0, 127.0) as u8
+        (self.arriba.get() - ((y - REGLA) / self.alto_nota.get()).floor()).clamp(0.0, 127.0) as u8
     }
 
     fn x_de(&self, frames: f64) -> f64 {
@@ -140,7 +148,7 @@ impl Roll {
     }
 
     fn y_de(&self, k: u8) -> f64 {
-        REGLA + (self.arriba.get() - k as f64) * ALTO_NOTA
+        REGLA + (self.arriba.get() - k as f64) * self.alto_nota.get()
     }
 
     fn yo(&self) -> std::rc::Weak<Self> {
@@ -218,6 +226,86 @@ impl Roll {
         self.e.paso(false);
         let originales = tomado.iter().map(|&i| v[i].0.vel).collect();
         *self.vel_arr.borrow_mut() = Some(ArrVel::Palitos { cuales: tomado, originales });
+    }
+
+    /// Muestra un aviso corto en la línea de arriba del roll y después vuelve el texto de ayuda.
+    fn avisar(&self, t: &str) {
+        let antes = self.titulo.text().to_string();
+        if antes == t {
+            return;
+        }
+        self.titulo.set_text(t);
+        let titulo = self.titulo.clone();
+        let t = t.to_string();
+        glib::timeout_add_local_once(std::time::Duration::from_millis(2500), move || {
+            if titulo.text() == t {
+                titulo.set_text(&antes);
+            }
+        });
+    }
+
+    /// Clic derecho en las notas: opciones para las elegidas y para pegar.
+    fn menu_notas(&self, x: f64, y: f64) {
+        let pop = gtk::Popover::new();
+        pop.set_parent(&self.area);
+        pop.set_pointing_to(Some(&gtk::gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
+        pop.set_has_arrow(false);
+        let caja = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        let hay = self.hay_seleccion();
+        let hay_copia = !self.copia.borrow().is_empty();
+        type Accion = fn(&Roll) -> &'static str;
+        let opciones: [(&str, &str, bool, Accion); 11] = [
+            ("Borrar", "Supr", hay, |r| r.borrar()),
+            ("Cortar", "Ctrl+X", hay, |r| r.copiar(true)),
+            ("Copiar", "Ctrl+C", hay, |r| r.copiar(false)),
+            ("Pegar en el cursor", "Ctrl+V", hay_copia, |r| r.pegar()),
+            ("Duplicar a continuación", "Ctrl+D", hay, |r| r.duplicar()),
+            ("Cuantizar el inicio", "", hay, |r| r.cuantizar(false)),
+            ("Cuantizar inicio y final", "", hay, |r| r.cuantizar(true)),
+            ("Subir una octava", "Mayús+↑", hay, |r| if r.transformar(false, |n| n.key = (n.key as i32 + 12).min(127) as u8) { "Una octava arriba" } else { "" }),
+            ("Bajar una octava", "Mayús+↓", hay, |r| if r.transformar(false, |n| n.key = (n.key as i32 - 12).max(0) as u8) { "Una octava abajo" } else { "" }),
+            ("Elegir todas", "Ctrl+A", true, |r| {
+                if let Some(v) = r.marcadas() {
+                    r.poner_con(v.into_iter().map(|(n, _)| (n, true)).collect());
+                }
+                ""
+            }),
+            ("Velocidad…", "", true, |_| "velocidad"),
+        ];
+        for (nombre, atajo, activo, accion) in opciones {
+            let fila = gtk::Box::new(gtk::Orientation::Horizontal, 16);
+            let l = gtk::Label::new(Some(nombre));
+            l.set_xalign(0.0);
+            l.set_hexpand(true);
+            fila.append(&l);
+            if !atajo.is_empty() {
+                let a = gtk::Label::new(Some(atajo));
+                a.add_css_class("info");
+                fila.append(&a);
+            }
+            let b = gtk::Button::new();
+            b.set_child(Some(&fila));
+            b.add_css_class("flat");
+            b.set_sensitive(activo);
+            let (w, pop2) = (self.yo(), pop.clone());
+            b.connect_clicked(move |_| {
+                pop2.popdown();
+                let Some(r) = w.upgrade() else { return };
+                match accion(&r) {
+                    "velocidad" => r.menu_vel(x, y),
+                    "" => {}
+                    t => r.avisar(t),
+                }
+                r.area.queue_draw();
+            });
+            caja.append(&b);
+        }
+        pop.set_child(Some(&caja));
+        pop.connect_closed(|p| {
+            let p = p.clone();
+            glib::idle_add_local_once(move || p.unparent());
+        });
+        pop.popup();
     }
 
     /// Las notas cuya x cae entre dos puntos del lápiz toman la altura de la línea entre ellos.
@@ -465,7 +553,17 @@ impl Roll {
         let Some(mut v) = self.marcadas() else { return };
         let notas: Vec<Note> = v.iter().map(|(n, _)| *n).collect();
         match self.nota_en(&notas, x, y) {
-            Some((i, _)) if derecho || n_clics >= 2 => {
+            // Clic derecho en una nota: la elige (si no estaba) y abre sus opciones.
+            Some((i, _)) if derecho => {
+                if !v[i].1 {
+                    for (j, m) in v.iter_mut().enumerate() {
+                        m.1 = j == i;
+                    }
+                    self.poner_con(v);
+                }
+                self.menu_notas(x, y);
+            }
+            Some((i, _)) if n_clics >= 2 => {
                 // Borra la nota; si estaba elegida, todas las elegidas.
                 self.e.paso(false);
                 if v[i].1 {
@@ -501,9 +599,10 @@ impl Roll {
                 }
                 self.poner_con(v);
             }
-            None if !derecho => {
-                // Nota nueva en la rejilla, de dos semicorcheas; queda elegida y tomada, para
-                // arrastrarla enseguida y alargarla.
+            None if derecho => self.menu_notas(x, y),
+            None if n_clics >= 2 => {
+                // Doble clic en un lugar vacío: nota nueva en la rejilla, de dos semicorcheas; queda
+                // elegida y tomada, para arrastrarla enseguida y alargarla.
                 let paso = self.paso();
                 let t = (self.tiempo_en(x) / paso).floor() * paso;
                 let tecla = self.tecla_en(y);
@@ -539,7 +638,7 @@ impl Roll {
                     .map(|(n, _)| {
                         let (nx0, nx1) = (self.x_de(n.start as f64), self.x_de((n.start + n.len) as f64).max(self.x_de(n.start as f64) + 4.0));
                         let ny = self.y_de(n.key);
-                        (n, nx1 >= xa && nx0 <= xb && ny + ALTO_NOTA >= ya && ny <= yb)
+                        (n, nx1 >= xa && nx0 <= xb && ny + self.alto_nota.get() >= ya && ny <= yb)
                     })
                     .collect();
                 self.poner_con(v);
@@ -559,7 +658,7 @@ impl Roll {
             let min_ini = a.movidas.iter().map(|n| n.start).min().unwrap_or(0) as f64;
             let dt = (ajustar(a.ancla.start as f64 + df) - a.ancla.start as f64).max(-min_ini);
             let (kmin, kmax) = a.movidas.iter().fold((127i32, 0i32), |(p, q), n| (p.min(n.key as i32), q.max(n.key as i32)));
-            let dk = (-(dy / ALTO_NOTA).round() as i32).clamp(-kmin, 127 - kmax);
+            let dk = (-(dy / self.alto_nota.get()).round() as i32).clamp(-kmin, 127 - kmax);
             let tecla = (a.ancla.key as i32 + dk) as u8;
             if tecla != a.sonada {
                 a.sonada = tecla;
@@ -727,7 +826,7 @@ impl Roll {
             let texto = match r {
                 Some((k, _)) => {
                     let pistas = self.e.pistas.borrow();
-                    format!("PIANO ROLL · {} — clic: nota · Ctrl+arrastrar: elegir · arrastrar: mover/alargar · flechas: mover · Supr: borrar · rueda o carril de abajo: velocidad", pistas[k].nombre)
+                    format!("PIANO ROLL · {} — doble clic: nota nueva o borrarla · clic derecho: opciones · Ctrl+arrastrar: elegir · arrastrar: mover/alargar · flechas: mover · Supr: borrar · rueda o carril de abajo: velocidad · Alt+rueda: alto de las notas", pistas[k].nombre)
                 }
                 None => "Elige una región MIDI (doble clic) para editar sus notas.".into(),
             };
@@ -737,7 +836,7 @@ impl Roll {
                 && !notas.is_empty()
             {
                 let (min, max) = notas.iter().fold((127u8, 0u8), |(a, b), n| (a.min(n.key), b.max(n.key)));
-                let filas = ((self.area.height() as f64 - REGLA) / ALTO_NOTA).max(12.0);
+                let filas = ((self.area.height() as f64 - REGLA) / self.alto_nota.get()).max(12.0);
                 self.arriba.set(((min as f64 + max as f64) / 2.0 + filas / 2.0).clamp(filas, 127.0));
             }
             self.offx.set(0.0);
@@ -808,7 +907,15 @@ impl Roll {
             let Some(r) = w.upgrade() else { return glib::Propagation::Proceed };
             let estado = c.current_event_state();
             let (x, y) = pos.get();
-            if estado.contains(gtk::gdk::ModifierType::CONTROL_MASK) {
+            if estado.contains(gtk::gdk::ModifierType::ALT_MASK) {
+                // Alt+rueda: alto de las filas, sin mover la tecla que está bajo el mouse.
+                let viejo = r.alto_nota.get();
+                let d = if dy != 0.0 { dy } else { dx };
+                let nuevo = (viejo * if d < 0.0 { 1.15 } else { 1.0 / 1.15 }).clamp(ALTO_NOTA_MIN, ALTO_NOTA_MAX);
+                let tecla = r.arriba.get() - (y - REGLA) / viejo;
+                r.alto_nota.set(nuevo);
+                r.arriba.set((tecla + (y - REGLA) / nuevo).clamp(12.0, 127.0));
+            } else if estado.contains(gtk::gdk::ModifierType::CONTROL_MASK) {
                 let viejo = r.zoom.get();
                 let nuevo = (viejo * if dy < 0.0 { 1.25 } else { 0.8 }).clamp(20.0, 2000.0);
                 let t = (x - TECLADO + r.offx.get()) / viejo;
@@ -848,7 +955,7 @@ impl Roll {
         cr.clip();
         let datos = self.notas();
         let primera = self.arriba.get().floor() as i32;
-        let filas = ((alto - REGLA) / ALTO_NOTA).ceil() as i32 + 1;
+        let filas = ((alto - REGLA) / self.alto_nota.get()).ceil() as i32 + 1;
         // Filas: las teclas negras un poco más oscuras; línea en cada Do.
         for f in 0..filas {
             let k = primera - f;
@@ -858,11 +965,11 @@ impl Roll {
             let y = self.y_de(k as u8);
             if es_negra(k as u8) {
                 cr.set_source_rgba(0.0, 0.0, 0.0, 0.18);
-                cr.rectangle(TECLADO, y, ancho - TECLADO, ALTO_NOTA);
+                cr.rectangle(TECLADO, y, ancho - TECLADO, self.alto_nota.get());
                 let _ = cr.fill();
             }
             cr.set_source_rgba(1.0, 1.0, 1.0, if k % 12 == 0 { 0.10 } else { 0.035 });
-            cr.rectangle(TECLADO, y + ALTO_NOTA - 1.0, ancho - TECLADO, 1.0);
+            cr.rectangle(TECLADO, y + self.alto_nota.get() - 1.0, ancho - TECLADO, 1.0);
             let _ = cr.fill();
         }
         // Rejilla: semicorcheas, tiempos y compases.
@@ -904,13 +1011,13 @@ impl Roll {
                     continue;
                 }
                 let y = self.y_de(n.key);
-                if y + ALTO_NOTA < REGLA || y > alto {
+                if y + self.alto_nota.get() < REGLA || y > alto {
                     continue;
                 }
                 let v = n.vel as f64 / 127.0;
                 let x0c = x0.max(TECLADO);
                 let elegida = sel.contains(&i);
-                redondeado(cr, x0c, y + 1.0, (x1 - x0c).max(3.0), ALTO_NOTA - 2.0, 2.5);
+                redondeado(cr, x0c, y + 1.0, (x1 - x0c).max(3.0), self.alto_nota.get() - 2.0, 2.5);
                 let (rr, gg, bb) = (0.30 + 0.62 * v, 0.50 + 0.12 * v, 0.95 - 0.68 * v);
                 if elegida {
                     // Elegida: más clara y con borde blanco, para que se vea siempre.
@@ -923,9 +1030,14 @@ impl Roll {
                     cr.set_source_rgb(rr, gg, bb);
                     let _ = cr.fill();
                 }
+                // Con filas altas, el nombre de la nota adentro.
+                if self.alto_nota.get() >= 18.0 && x1 - x0c > 26.0 {
+                    cr.set_source_rgba(0.08, 0.09, 0.11, 0.85);
+                    texto(cr, x0c + 4.0, y + self.alto_nota.get() / 2.0 + 3.5, &nombre_nota(n.key), 9.5);
+                }
                 // Barra de velocidad dentro de la nota.
                 cr.set_source_rgba(1.0, 1.0, 1.0, 0.55);
-                cr.rectangle(x0c + 2.0, y + ALTO_NOTA - 3.5, ((x1 - x0c - 4.0) * v).max(1.0), 1.5);
+                cr.rectangle(x0c + 2.0, y + self.alto_nota.get() - 3.5, ((x1 - x0c - 4.0) * v).max(1.0), 1.5);
                 let _ = cr.fill();
             }
         }
@@ -950,11 +1062,14 @@ impl Roll {
             } else {
                 cr.set_source_rgb(0.86, 0.88, 0.91);
             }
-            cr.rectangle(0.0, y, TECLADO - 1.0, ALTO_NOTA - 1.0);
+            cr.rectangle(0.0, y, TECLADO - 1.0, self.alto_nota.get() - 1.0);
             let _ = cr.fill();
-            if k % 12 == 0 {
+            // Con filas altas, el nombre en cada tecla blanca; si no, solo en cada Do.
+            let alto_fila = self.alto_nota.get();
+            if k % 12 == 0 || (alto_fila >= 15.0 && !es_negra(k as u8)) {
                 cr.set_source_rgb(0.25, 0.27, 0.32);
-                texto(cr, 4.0, y + ALTO_NOTA - 2.0, &nombre_nota(k as u8), 8.0);
+                let tam = (alto_fila * 0.6).clamp(8.0, 11.0);
+                texto(cr, 4.0, y + alto_fila / 2.0 + tam * 0.35, &nombre_nota(k as u8), tam);
             }
         }
         // Regla.
@@ -1031,6 +1146,10 @@ impl Roll {
     /// Para capturas (`QUANTUM_PRUEBA_ROLL`): agrega una pista de instrumento con cuatro acordes,
     /// la abre en el roll, elige las notas de arriba y deja un rectángulo de selección a la vista.
     pub fn prueba(&self) {
+        // QUANTUM_ROLL_ALTO=px: alto de las filas (para ver las notas grandes en la captura).
+        if let Some(a) = std::env::var("QUANTUM_ROLL_ALTO").ok().and_then(|v| v.parse::<f64>().ok()) {
+            self.alto_nota.set(a.clamp(ALTO_NOTA_MIN, ALTO_NOTA_MAX));
+        }
         let paso = self.paso() as u64;
         let mut notas = vec![];
         for (c, acorde) in [[60u8, 64, 67], [57, 60, 64], [53, 57, 60], [55, 59, 62]].iter().enumerate() {
