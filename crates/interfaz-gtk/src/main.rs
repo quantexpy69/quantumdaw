@@ -391,6 +391,8 @@ struct App {
     /// Herramienta inteligente: con el puntero, la mitad de arriba de una región marca un rango y la
     /// unión de dos regiones hace un fundido cruzado.
     inteligente: Cell<bool>,
+    /// Punch: grabar solo dentro del rango marcado (o del loop).
+    punch: Cell<bool>,
     region: Cell<Option<(usize, usize)>>,
     /// Región copiada (Ctrl+C / Ctrl+X) para pegar.
     portapapeles: RefCell<Option<engine::Clip>>,
@@ -1335,7 +1337,7 @@ fn construir(app: &Application) {
         Ok((motor, flujos)) => (Some(Motor { motor, _flujos: Box::new(flujos) }), String::new()),
         Err(e) => (None, format!(" · sin audio: {e:#}")),
     };
-    let estado = Rc::new(App { en_inicio: Cell::new(true), motor, bpm: Cell::new(120.0), metrica: Cell::new((4, 4)), cargando: RefCell::new(None), dir: RefCell::new(None), cambios: Cell::new(false), metronomo: Cell::new(false), looping: Cell::new(false), atras: RefCell::new(vec![]), adelante: RefCell::new(vec![]), ultimo_paso: Cell::new(None), pistas: RefCell::new(vec![]), elegida: Cell::new(None), importando: RefCell::new(None), seguir: Cell::new(true), herramienta: Cell::new(0), iman: Cell::new(true), rejilla: Cell::new(4), modo_edicion: Cell::new(Default::default()), inteligente: Cell::new(true), region: Cell::new(None), portapapeles: RefCell::new(None), midi: RefCell::new(None), midi_nombres: RefCell::new(vec![]), cuenta: Cell::new(false), cuenta_compases: Cell::new(1), al_cambiar: RefCell::new(None), niveles: RefCell::new(vec![]), nivel_master: Cell::new(0.0), grabacion: RefCell::new(Default::default()), ventanas: RefCell::new(Default::default()), cadena_copiada: RefCell::new(vec![]), autoguardado: Cell::new(std::time::Instant::now()), aviso: RefCell::new(None), acordes: RefCell::new(vec![]), grupos: RefCell::new(vec![]), marcadores: RefCell::new(vec![]), carpetas: RefCell::new(vec![]), vcas: RefCell::new(vec![]), controles: RefCell::new(Default::default()), ventana: RefCell::new(None), fx_copiado: RefCell::new(None), videos: RefCell::new(Default::default()), visor: RefCell::new(None) });
+    let estado = Rc::new(App { en_inicio: Cell::new(true), motor, bpm: Cell::new(120.0), metrica: Cell::new((4, 4)), cargando: RefCell::new(None), dir: RefCell::new(None), cambios: Cell::new(false), metronomo: Cell::new(false), looping: Cell::new(false), atras: RefCell::new(vec![]), adelante: RefCell::new(vec![]), ultimo_paso: Cell::new(None), pistas: RefCell::new(vec![]), elegida: Cell::new(None), importando: RefCell::new(None), seguir: Cell::new(true), herramienta: Cell::new(0), iman: Cell::new(true), rejilla: Cell::new(4), modo_edicion: Cell::new(Default::default()), inteligente: Cell::new(true), punch: Cell::new(false), region: Cell::new(None), portapapeles: RefCell::new(None), midi: RefCell::new(None), midi_nombres: RefCell::new(vec![]), cuenta: Cell::new(false), cuenta_compases: Cell::new(1), al_cambiar: RefCell::new(None), niveles: RefCell::new(vec![]), nivel_master: Cell::new(0.0), grabacion: RefCell::new(Default::default()), ventanas: RefCell::new(Default::default()), cadena_copiada: RefCell::new(vec![]), autoguardado: Cell::new(std::time::Instant::now()), aviso: RefCell::new(None), acordes: RefCell::new(vec![]), grupos: RefCell::new(vec![]), marcadores: RefCell::new(vec![]), carpetas: RefCell::new(vec![]), vcas: RefCell::new(vec![]), controles: RefCell::new(Default::default()), ventana: RefCell::new(None), fx_copiado: RefCell::new(None), videos: RefCell::new(Default::default()), visor: RefCell::new(None) });
     // Plugins VST3, VST2 y LV2: se buscan en otro hilo; el catálogo de efectos los suma al terminar.
     nucleo::plugins::buscar(nucleo::plugins::carpetas(&nucleo::proyecto::Ajustes::cargar()));
     vigilar_plugins();
@@ -1736,6 +1738,12 @@ fn construir(app: &Application) {
     transporte.append(&grabar);
     transporte.append(&separador());
     transporte.append(&interruptor("loop", "app.loop", "Loop (L)"));
+    // Punch: graba solo dentro del rango marcado (o del loop), sonando desde un poco antes.
+    let punch = ToggleButton::with_label("Punch");
+    punch.add_css_class("rejilla");
+    punch.set_detailed_action_name("app.punch");
+    punch.set_tooltip_text(Some("Punch (Mayús+P): graba solo dentro del rango marcado (o del loop), sonando desde 2 s antes; termina 1 s después del rango"));
+    transporte.append(&punch);
     transporte.append(&interruptor("seguir", "app.seguir", "Seguir la reproducción (F)"));
     abajo_centro.append(&transporte);
     let (caja_loop, loop_txt) = visor("LOOP", 76);
@@ -2457,7 +2465,7 @@ fn construir(app: &Application) {
     {
         // Grabar (Ctrl+R): en las pistas armadas, desde el cursor (con la cuenta previa si está
         // encendida); otra vez, Espacio o ■ terminan y colocan la toma.
-        let (e, avisar) = (estado.clone(), avisar.clone());
+        let (e, avisar, a) = (estado.clone(), avisar.clone(), arr.clone());
         interruptor_accion("grabar", false, Box::new(move |_| {
             if e.grabando() {
                 avisar(&e.terminar_grabacion());
@@ -2465,11 +2473,40 @@ fn construir(app: &Application) {
             }
             let Some(m) = &e.motor else { return };
             let cuenta = if e.cuenta.get() { e.cuenta_compases.get() } else { 0 };
-            let r = e.grabacion.borrow_mut().empezar(&m.motor, &e.pistas.borrow(), cuenta);
+            // Punch: la zona es el rango marcado; si no hay, el loop.
+            let sr = m.motor.sample_rate as f64;
+            let zona = a.rango_tiempo().map(|(x, y)| ((x * sr) as u64, (y * sr) as u64)).or_else(|| {
+                let (i, f) = (m.motor.loop_start.load(Relaxed), m.motor.loop_end.load(Relaxed));
+                (i < f).then_some((i, f))
+            });
+            match zona.filter(|_| e.punch.get()) {
+                Some((i, f)) => {
+                    m.motor.punch_in.store(i, Relaxed);
+                    m.motor.punch_out.store(f, Relaxed);
+                    m.motor.punch.store(true, Relaxed);
+                }
+                None if e.punch.get() => {
+                    avisar("Punch: marca un rango (arrastrando en un lugar vacío) o un loop para grabar solo ahí");
+                    return;
+                }
+                None => m.motor.punch.store(false, Relaxed),
+            }
+            let dir = e.dir.borrow().clone();
+            let r = e.grabacion.borrow_mut().empezar(&m.motor, &e.pistas.borrow(), cuenta, dir.as_deref(), (2.0 * sr) as u64);
             match r {
                 Ok(t) => avisar(&t),
                 Err(t) => avisar(&t),
             }
+        }));
+    }
+    {
+        let (e, avisar) = (estado.clone(), avisar.clone());
+        interruptor_accion("punch", false, Box::new(move |v| {
+            e.punch.set(v);
+            if !v && let Some(m) = &e.motor {
+                m.motor.punch.store(false, Relaxed);
+            }
+            avisar(if v { "Punch encendido: Ctrl+R graba solo dentro del rango marcado (o del loop)" } else { "Punch apagado" });
         }));
     }
     {
@@ -2737,6 +2774,7 @@ fn construir(app: &Application) {
         ("app.herramienta::4", &["p"]),
         ("app.iman", &["n"]),
         ("app.inteligente", &["y"]),
+        ("app.punch", &["<Shift>p"]),
         ("app.modo-edicion::libre", &["<Alt>1"]),
         ("app.modo-edicion::rejilla", &["<Alt>2"]),
         ("app.modo-edicion::shuffle", &["<Alt>3"]),
@@ -2924,6 +2962,18 @@ fn construir(app: &Application) {
                         if std::env::var_os("QUANTUM_PRUEBA_PATRON").is_some() {
                             patron.prueba();
                         }
+                        // QUANTUM_PRUEBA_TOMAS: tres tomas en la pista 1 (la del medio, usada en un
+                        // tramo) y sus carriles a la vista (capturas).
+                        if std::env::var_os("QUANTUM_PRUEBA_TOMAS").is_some() {
+                            let sr = e.motor.as_ref().map_or(48_000.0, |m| m.motor.sample_rate as f64);
+                            if let Some(p) = e.pistas.borrow_mut().get_mut(0) {
+                                let base = p.clips.clone();
+                                p.tomas = vec![base.clone(), base.iter().map(|c| engine::Clip { gain: 0.6, ..c.clone() }).collect(), base];
+                                nucleo::tomas::usar(p, 1, (4.0 * sr) as u64, (8.0 * sr) as u64, (0.005 * sr) as u64);
+                                p.tomas_visibles = true;
+                            }
+                            e.reconstruir();
+                        }
                         if std::env::var_os("QUANTUM_PRUEBA_ROLL").is_some() {
                             roll.prueba();
                         }
@@ -2980,6 +3030,15 @@ fn construir(app: &Application) {
                 // ● sigue el estado real (la cuenta previa termina y arranca sola).
                 if m.motor.recording.load(Relaxed) {
                     e.grabacion.borrow_mut().vaciar(&m.motor);
+                    if e.grabacion.borrow().disco_lento && k % 120 == 0 {
+                        *e.aviso.borrow_mut() = Some("⚠ El disco no da abasto para escribir la grabación".into());
+                    }
+                    // Punch sin loop: termina sola 1 s después del rango.
+                    let fin = m.motor.punch_out.load(Relaxed) + m.motor.sample_rate as u64;
+                    if m.motor.punch.load(Relaxed) && !m.motor.looping.load(Relaxed) && m.motor.pos.load(Relaxed) > fin {
+                        let t = e.terminar_grabacion();
+                        *e.aviso.borrow_mut() = Some(t);
+                    }
                     if k % 3 == 0 {
                         arr.redibujar();
                     }

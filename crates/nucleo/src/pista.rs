@@ -121,6 +121,12 @@ pub struct Pista {
     pub icono: String,
     /// Desactivada: no suena (queda en mute) y se ve apagada.
     pub desactivada: bool,
+    /// Tomas guardadas (cada una, sus regiones) y si se ven sus carriles bajo la pista.
+    pub tomas: Vec<Vec<Clip>>,
+    pub tomas_visibles: bool,
+    /// Playlist activa (su nombre) y las otras: versiones completas de las regiones de la pista.
+    pub playlist: String,
+    pub playlists: Vec<(String, Vec<Clip>)>,
 }
 
 /// Fader VCA: multiplica el volumen de sus pistas (sus faders no se mueven).
@@ -184,6 +190,50 @@ pub fn factor_vca(p: &Pista, vcas: &[Vca]) -> f32 {
     }
 }
 
+/// A las pistas de audio `ks` (en orden) les da entradas seguidas desde el canal 0: una por pista
+/// (mono) o un par por pista (`estereo`). Las que no entran en `canales` quedan como estaban.
+/// Devuelve cuántas cambió.
+pub fn entradas_seguidas(pistas: &mut [Pista], ks: &[usize], canales: usize, estereo: bool) -> usize {
+    let mut siguiente = 0;
+    let mut hechas = 0;
+    for &k in ks {
+        let Some(p) = pistas.get_mut(k).filter(|p| p.tipo == TipoPista::Audio && !p.bus) else { continue };
+        let ancho = if estereo { 2 } else { 1 };
+        if siguiente + ancho > canales {
+            break;
+        }
+        p.entrada = if estereo { EntradaAudio::Estereo(siguiente) } else { EntradaAudio::Mono(siguiente) };
+        siguiente += ancho;
+        hechas += 1;
+    }
+    hechas
+}
+
+#[cfg(test)]
+mod pruebas_entradas {
+    use super::*;
+
+    #[test]
+    fn entradas_seguidas_a_las_elegidas() {
+        let mut p: Vec<Pista> = (0..5).map(|i| Pista::nueva(format!("P{i}"), 0, TipoPista::Audio, vec![])).collect();
+        assert_eq!(entradas_seguidas(&mut p, &[0, 2, 3, 4], 3, false), 3);
+        assert_eq!((p[0].entrada, p[2].entrada, p[3].entrada), (EntradaAudio::Mono(0), EntradaAudio::Mono(1), EntradaAudio::Mono(2)));
+        assert_eq!(p[4].entrada, EntradaAudio::Estereo(0), "no entraba: queda como estaba");
+        assert_eq!(entradas_seguidas(&mut p, &[1, 4], 4, true), 2);
+        assert_eq!(p[4].entrada, EntradaAudio::Estereo(2));
+    }
+}
+
+/// Alto de cada carril de tomas (bajo la pista, cuando se ven).
+pub const ALTO_TOMA: f32 = 34.0;
+
+impl Pista {
+    /// Alto de la fila entera: la pista y, si se ven, sus carriles de tomas.
+    pub fn alto_fila(&self) -> f32 {
+        self.alto + if self.tomas_visibles { self.tomas.len() as f32 * ALTO_TOMA } else { 0.0 }
+    }
+}
+
 /// Las pistas fijadas arriba: (pista, y desde la regla, alto) y el alto de esa zona.
 pub fn fijas(pistas: &[Pista]) -> (Vec<(usize, f64, f64)>, f64) {
     let mut y = 0.0;
@@ -193,7 +243,7 @@ pub fn fijas(pistas: &[Pista]) -> (Vec<(usize, f64, f64)>, f64) {
         .filter(|(_, p)| p.fijada)
         .map(|(k, p)| {
             let f = (k, y, p.alto as f64);
-            y += p.alto as f64;
+            y += p.alto_fila() as f64;
             f
         })
         .collect();
@@ -224,17 +274,19 @@ pub fn disposicion(pistas: &[Pista], carpetas: &[Carpeta]) -> (Vec<(f64, f64)>, 
             y += ALTO_CARPETA as f64;
         }
         // Las fijadas van en su propia zona (ver `fijas`); las de una carpeta plegada no se ven.
-        let h = if p.fijada || p.carpeta.and_then(|c| carpetas.get(c)).is_some_and(|c| c.plegada) { 0.0 } else { p.alto as f64 };
-        filas.push((y, h));
-        y += h;
+        // El alto es el de la pista; sus carriles de tomas (si se ven) van debajo.
+        let oculta = p.fijada || p.carpeta.and_then(|c| carpetas.get(c)).is_some_and(|c| c.plegada);
+        filas.push((y, if oculta { 0.0 } else { p.alto as f64 }));
+        y += if oculta { 0.0 } else { p.alto_fila() as f64 };
     }
     (filas, cabeceras)
 }
 
-/// Alto total del arreglo (pistas visibles y filas de carpeta).
+/// Alto total del arreglo (pistas visibles con sus carriles de tomas y filas de carpeta).
 pub fn alto_total(pistas: &[Pista], carpetas: &[Carpeta]) -> f64 {
     let (filas, cabeceras) = disposicion(pistas, carpetas);
-    filas.last().map_or(0.0, |&(y, h)| y + h).max(cabeceras.last().map_or(0.0, |&(_, y)| y + ALTO_CARPETA as f64))
+    let fin = filas.iter().zip(pistas).filter(|((_, h), _)| *h > 0.0).map(|((y, _), p)| y + p.alto_fila() as f64).fold(0.0, f64::max);
+    fin.max(cabeceras.last().map_or(0.0, |&(_, y)| y + ALTO_CARPETA as f64))
 }
 
 /// Pone en una carpeta nueva las pistas de `desde` a `hasta` (seguidas; las saca de la que tuvieran)
@@ -418,6 +470,10 @@ impl Pista {
             fijada: false,
             icono: String::new(),
             desactivada: false,
+            tomas: vec![],
+            tomas_visibles: false,
+            playlist: "Principal".into(),
+            playlists: vec![],
         }
     }
 }

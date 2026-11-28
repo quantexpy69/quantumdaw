@@ -128,6 +128,10 @@ pub struct Arreglo {
     video_arr: Cell<Option<(usize, f64)>>,
     /// Miniaturas de video ya cargadas (para la tira de fotogramas).
     miniaturas: RefCell<std::collections::HashMap<std::path::PathBuf, cairo::ImageSurface>>,
+    /// Comping: el arrastre en un carril de tomas (pista, toma, tiempo donde empezó) y el tramo
+    /// marcado (pista, toma, desde, hasta en segundos).
+    comp_arr: Cell<Option<(usize, usize, f64)>>,
+    comp_sel: Cell<Option<(usize, usize, f64, f64)>>,
     e: Rc<App>,
 }
 
@@ -181,7 +185,7 @@ impl Arreglo {
         vus.set_margin_bottom(14);
         vus.set_can_target(false);
         raiz.add_overlay(&vus);
-        let a = Rc::new(Self { raiz, area, cursor, cursor_x: Cell::new(-1.0), vus, hadj, zoom: Cell::new(40.0), offy: Cell::new(0.0), mouse_x: Cell::new(0.0), mouse_y: Cell::new(0.0), arrastre: RefCell::new(None), auto: RefCell::new(None), regla: Cell::new(None), rango: Cell::new(None), rango_ini: Cell::new(None), acorde_arr: RefCell::new(None), estirado: Cell::new(None), hover: Cell::new(None), mods: Cell::new(gdk::ModifierType::empty()), marca_arr: Cell::new(None), fader_arr: Cell::new(None), picos: RefCell::new(vec![]), video_arr: Cell::new(None), miniaturas: RefCell::new(Default::default()), e });
+        let a = Rc::new(Self { raiz, area, cursor, cursor_x: Cell::new(-1.0), vus, hadj, zoom: Cell::new(40.0), offy: Cell::new(0.0), mouse_x: Cell::new(0.0), mouse_y: Cell::new(0.0), arrastre: RefCell::new(None), auto: RefCell::new(None), regla: Cell::new(None), rango: Cell::new(None), rango_ini: Cell::new(None), acorde_arr: RefCell::new(None), estirado: Cell::new(None), hover: Cell::new(None), mods: Cell::new(gdk::ModifierType::empty()), marca_arr: Cell::new(None), fader_arr: Cell::new(None), picos: RefCell::new(vec![]), video_arr: Cell::new(None), miniaturas: RefCell::new(Default::default()), comp_arr: Cell::new(None), comp_sel: Cell::new(None), e });
         Self::conectar(&a);
         a
     }
@@ -566,6 +570,13 @@ impl Arreglo {
                 if a.arrastrar_acorde(dx) || a.arrastrar_marca(dx) {
                     return;
                 }
+                if let Some((k, t, t0)) = a.comp_arr.get() {
+                    let t1 = a.tiempo_en(x0 + dx);
+                    let (ta, tb) = (a.ajustar(t0.min(t1)), a.ajustar(t0.max(t1)));
+                    a.comp_sel.set((tb > ta).then_some((k, t, ta, tb)));
+                    a.area.queue_draw();
+                    return;
+                }
                 // En un lugar vacío: marcar un rango (tiempo y pistas), que se ve en azul.
                 if let Some((t0, k0)) = a.rango_ini.get() {
                     if dx.abs() > 4.0 || a.rango.get().is_some() {
@@ -589,6 +600,14 @@ impl Arreglo {
             a.regla.set(None);
             a.rango_ini.set(None);
             a.video_arr.set(None);
+            // Comping: el tramo marcado en una toma pasa a la pista.
+            if a.comp_arr.take().is_some() {
+                if let Some((k, t, ta, tb)) = a.comp_sel.take() {
+                    a.usar_toma(k, t, Some((ta, tb)));
+                }
+                a.area.queue_draw();
+                return;
+            }
             if a.fader_arr.take().is_some() {
                 let f = a.e.al_cambiar.borrow().clone();
                 if let Some(f) = f {
@@ -726,6 +745,155 @@ impl Arreglo {
             v[k] = (REGLA + y, h);
         }
         (v, cabeceras.into_iter().map(|(c, y)| (c, base + y)).collect(), alto_fijo)
+    }
+
+    /// El carril de tomas bajo la y: pista, toma y la y de arriba del carril.
+    fn toma_en(&self, y: f64) -> Option<(usize, usize, f64)> {
+        if y < REGLA {
+            return None;
+        }
+        let pistas = self.e.pistas.borrow();
+        let (filas, _, fijo) = self.pantalla(&pistas, &self.e.carpetas.borrow());
+        let alto = nucleo::pista::ALTO_TOMA as f64;
+        filas.iter().enumerate().find_map(|(k, &(y0, h))| {
+            let p = &pistas[k];
+            if h <= 0.0 || !p.tomas_visibles || (!p.fijada && y < REGLA + fijo) {
+                return None;
+            }
+            let base = y0 + h;
+            (y >= base && y < base + alto * p.tomas.len() as f64).then(|| {
+                let t = ((y - base) / alto) as usize;
+                (k, t, base + t as f64 * alto)
+            })
+        })
+    }
+
+    /// Clic en un carril de tomas: en su etiqueta (a la izquierda), usar la toma entera; en el resto,
+    /// arrastrar marca el tramo que pasa a la pista.
+    fn presionar_toma(&self, k: usize, t: usize, x: f64, _dy: f64) {
+        self.e.elegida.set(Some(k));
+        if x < CABECERA {
+            self.usar_toma(k, t, None);
+            return;
+        }
+        self.comp_arr.set(Some((k, t, self.tiempo_en(x))));
+        self.comp_sel.set(None);
+    }
+
+    /// Lleva a la pista la toma `t` entera o el tramo (segundos) indicado.
+    fn usar_toma(&self, k: usize, t: usize, tramo: Option<(f64, f64)>) {
+        let sr = self.sr();
+        let fundido = (sr * 0.005) as u64;
+        self.e.paso(false);
+        let hecho = {
+            let mut pistas = self.e.pistas.borrow_mut();
+            let Some(p) = pistas.get_mut(k) else { return };
+            match tramo {
+                Some((a, b)) => nucleo::tomas::usar(p, t, (a * sr) as u64, (b * sr) as u64, fundido),
+                None => nucleo::tomas::usar_entera(p, t, fundido),
+            }
+        };
+        if hecho {
+            self.e.cambios.set(true);
+            self.e.reconstruir();
+            *self.e.aviso.borrow_mut() = Some(match tramo {
+                Some(_) => format!("Tramo de la toma {} en la pista", t + 1),
+                None => format!("Toma {} entera en la pista", t + 1),
+            });
+        } else {
+            self.e.descartar_paso();
+        }
+        self.area.queue_draw();
+    }
+
+    /// Los carriles de tomas de la pista `p` (desde `y`): cada toma con sus regiones; lo que la pista
+    /// usa de cada una, más claro; el tramo que se está marcando, en azul.
+    #[allow(clippy::too_many_arguments)]
+    fn dibujar_tomas(&self, cr: &cairo::Context, k: usize, p: &nucleo::pista::Pista, y: f64, ancho: f64, sr: f64, zoom: f64, offx: f64) {
+        let alto = nucleo::pista::ALTO_TOMA as f64;
+        let x_de = |f: u64| CABECERA + f as f64 / sr * zoom - offx;
+        let (r, g, b) = rgb(p.color);
+        for (t, toma) in p.tomas.iter().enumerate() {
+            let yt = y + t as f64 * alto;
+            cr.set_source_rgb(0.105, 0.112, 0.13);
+            cr.rectangle(CABECERA, yt, ancho - CABECERA, alto);
+            let _ = cr.fill();
+            cr.set_source_rgba(1.0, 1.0, 1.0, 0.05);
+            cr.rectangle(CABECERA, yt + alto - 1.0, ancho - CABECERA, 1.0);
+            let _ = cr.fill();
+            for c in toma {
+                let (x0, x1) = (x_de(c.start), x_de(c.end()));
+                if x1 < CABECERA || x0 > ancho {
+                    continue;
+                }
+                redondeado(cr, x0.max(CABECERA - 4.0), yt + 3.0, (x1 - x0.max(CABECERA - 4.0)).max(3.0), alto - 6.0, 3.0);
+                cr.set_source_rgba(r, g, b, 0.28);
+                let _ = cr.fill();
+                // Lo que la pista usa de esta toma.
+                for (a, bb) in nucleo::tomas::en_uso(p, c) {
+                    let (ua, ub) = (x_de(a).max(CABECERA), x_de(bb).min(ancho));
+                    if ub > ua {
+                        redondeado(cr, ua, yt + 3.0, ub - ua, alto - 6.0, 3.0);
+                        cr.set_source_rgba(r, g, b, 0.85);
+                        let _ = cr.fill();
+                    }
+                }
+                // La onda (audio) o las notas (MIDI), simplificadas.
+                cr.set_source_rgba(0.05, 0.05, 0.07, 0.55);
+                if let Some(buf) = c.buf() {
+                    let medio = yt + alto / 2.0;
+                    let (a, bb) = (x0.max(CABECERA) as i64, x1.min(ancho) as i64);
+                    for px in a..bb {
+                        let f0 = c.offset as f64 + (px as f64 - x0) / zoom * sr;
+                        let b0 = (f0 / engine::PEAK_BLOCK as f64) as usize;
+                        let b1 = b0 + ((sr / zoom / engine::PEAK_BLOCK as f64).ceil() as usize).max(1);
+                        let pico = buf.peaks.get(b0..b1.min(buf.peaks.len())).map_or(0.0, |s| s.iter().fold(0f32, |m, v| m.max(*v))) as f64;
+                        let hh = (pico.min(1.0) * (alto / 2.0 - 5.0)).max(0.5);
+                        cr.rectangle(px as f64, medio - hh, 1.0, hh * 2.0);
+                    }
+                    let _ = cr.fill();
+                } else if let Some(notas) = c.notes() {
+                    let (lo, hi) = notas.iter().fold((127u8, 0u8), |(l, h), n| (l.min(n.key), h.max(n.key)));
+                    let rango = (hi.saturating_sub(lo) as f64 + 1.0).max(12.0);
+                    for n in notas.iter() {
+                        let ini = (c.start as f64 - c.offset as f64 + n.start as f64).max(0.0) as u64;
+                        let ny = yt + 5.0 + (alto - 12.0) * (1.0 - (n.key - lo) as f64 / rango);
+                        cr.rectangle(x_de(ini), ny, (n.len as f64 / sr * zoom).max(2.0), 2.0);
+                    }
+                    let _ = cr.fill();
+                }
+            }
+            if let Some((kk, tt, ta, tb)) = self.comp_sel.get()
+                && kk == k
+                && tt == t
+            {
+                let (a, bb) = (CABECERA + ta * zoom - offx, CABECERA + tb * zoom - offx);
+                cr.set_source_rgba(0.35, 0.6, 1.0, 0.35);
+                cr.rectangle(a, yt + 1.0, bb - a, alto - 2.0);
+                let _ = cr.fill();
+            }
+            redondeado(cr, CABECERA + 4.0, yt + 4.0, 52.0, 14.0, 4.0);
+            cr.set_source_rgba(0.0, 0.0, 0.0, 0.55);
+            let _ = cr.fill();
+            cr.set_source_rgb(0.9, 0.92, 0.95);
+            texto(cr, CABECERA + 9.0, yt + 14.5, &format!("Toma {}", t + 1), 9.0, true);
+        }
+    }
+
+    /// Las etiquetas de los carriles de tomas en la columna de cabeceras.
+    fn dibujar_cabeceras_tomas(&self, cr: &cairo::Context, p: &nucleo::pista::Pista, y: f64) {
+        let alto = nucleo::pista::ALTO_TOMA as f64;
+        for t in 0..p.tomas.len() {
+            let yt = y + t as f64 * alto;
+            cr.set_source_rgb(0.115, 0.122, 0.142);
+            cr.rectangle(0.0, yt, CABECERA, alto);
+            let _ = cr.fill();
+            cr.set_source_rgba(1.0, 1.0, 1.0, 0.05);
+            cr.rectangle(0.0, yt + alto - 1.0, CABECERA, 1.0);
+            let _ = cr.fill();
+            cr.set_source_rgba(0.75, 0.78, 0.84, 1.0);
+            texto(cr, 28.0, yt + alto / 2.0 + 3.5, &format!("Toma {} · clic: usarla entera", t + 1), 9.5, false);
+        }
     }
 
     /// La fila de carpeta bajo la y: carpeta e y de arriba (en la pantalla).
@@ -1119,6 +1287,10 @@ impl Arreglo {
         }
         self.rango.set(None);
         let _ = n;
+        if let Some((k, t, yt)) = self.toma_en(y) {
+            self.presionar_toma(k, t, x, y - yt);
+            return;
+        }
         if let Some((c, y0)) = self.carpeta_en(y) {
             self.presionar_carpeta(c, x, y - y0);
             return;
@@ -1969,6 +2141,106 @@ impl Arreglo {
                 }
             }))),
             Item::Separador,
+        ]);
+        // Grabar con muchas entradas: armar todas las elegidas y darles entradas seguidas.
+        {
+            let canales = e.motor.as_ref().map_or(0, |m| m.motor.in_channels);
+            items.push(opcion("media-record-symbolic", "Armar las elegidas para grabar", "", con(Box::new(|e, ks| {
+                let pistas = e.pistas.borrow();
+                let todas = ks.iter().all(|&i| pistas.get(i).is_some_and(|p| p.params.arm.load(Relaxed)));
+                for &i in ks {
+                    if let Some(p) = pistas.get(i).filter(|p| !p.bus && p.tipo != nucleo::pista::TipoPista::Video) {
+                        p.params.arm.store(!todas, Relaxed);
+                    }
+                }
+            }))));
+            for (texto, estereo) in [("Entradas seguidas a las elegidas (1, 2, 3… mono)", false), ("Entradas seguidas a las elegidas (1-2, 3-4… estéreo)", true)] {
+                items.push(opcion("audio-input-microphone-symbolic", texto, "", con(Box::new(move |e, ks| {
+                    e.paso(false);
+                    let n = nucleo::pista::entradas_seguidas(&mut e.pistas.borrow_mut(), ks, canales, estereo);
+                    e.reconstruir();
+                    *e.aviso.borrow_mut() = Some(format!("{n} pistas con entradas seguidas (la interfaz tiene {canales} canales)"));
+                }))));
+            }
+            items.push(Item::Separador);
+        }
+        // Tomas y playlists de esta pista.
+        {
+            let (n_tomas, visibles, playlist, otras) = {
+                let p = &e.pistas.borrow()[k];
+                (p.tomas.len(), p.tomas_visibles, p.playlist.clone(), p.playlists.iter().map(|(n, _)| n.clone()).collect::<Vec<_>>())
+            };
+            // Hace `f` sobre esta pista (con su paso para deshacer) y redibuja.
+            let sobre = |f: Box<dyn Fn(&mut nucleo::pista::Pista) -> Option<String>>| {
+                let (e, w) = (e.clone(), Rc::downgrade(a));
+                move || {
+                    e.paso(false);
+                    let aviso = e.pistas.borrow_mut().get_mut(k).and_then(|p| f(p));
+                    if let Some(t) = aviso {
+                        *e.aviso.borrow_mut() = Some(t);
+                    }
+                    e.cambios.set(true);
+                    e.reconstruir();
+                    if let Some(a) = w.upgrade() {
+                        a.actualizar_rango();
+                    }
+                }
+            };
+            items.push(Item::Titulo(format!("Playlist «{playlist}»{}", if n_tomas > 0 { format!(" · {n_tomas} tomas") } else { String::new() })));
+            if n_tomas > 0 {
+                items.push(opcion("view-list-symbolic", if visibles { "Ocultar las tomas" } else { "Mostrar las tomas (comping)" }, "", sobre(Box::new(move |p| {
+                    p.tomas_visibles = !visibles;
+                    None
+                }))));
+                items.push(opcion("object-merge-symbolic", "Aplanar: quedarse con lo armado y olvidar las tomas", "", sobre(Box::new(|p| {
+                    nucleo::tomas::aplanar(p);
+                    Some("Tomas aplanadas: la pista queda como está".into())
+                }))));
+            }
+            items.push(opcion("list-add-symbolic", "Nueva playlist (vacía)", "", sobre(Box::new(|p| Some(format!("Playlist nueva «{}»", nucleo::tomas::nueva_playlist(p, false)))))));
+            items.push(opcion("edit-copy-symbolic", "Duplicar la playlist", "", sobre(Box::new(|p| Some(format!("Playlist «{}»", nucleo::tomas::nueva_playlist(p, true)))))));
+            {
+                let (e2, area, w) = (e.clone(), a.area.clone(), Rc::downgrade(a));
+                let actual = playlist.clone();
+                items.push(opcion("document-edit-symbolic", "Cambiar el nombre de la playlist…", "", move || {
+                    let pop = gtk::Popover::new();
+                    pop.set_parent(&area);
+                    pop.set_pointing_to(Some(&gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
+                    let entrada = gtk::Entry::new();
+                    entrada.set_text(&actual);
+                    pop.set_child(Some(&entrada));
+                    let (e3, pop2, w2) = (e2.clone(), pop.clone(), w.clone());
+                    entrada.connect_activate(move |en| {
+                        e3.paso(false);
+                        let ok = e3.pistas.borrow_mut().get_mut(k).is_some_and(|p| nucleo::tomas::renombrar_playlist(p, &en.text()));
+                        if ok {
+                            e3.cambios.set(true);
+                            pop2.popdown();
+                            if let Some(a) = w2.upgrade() {
+                                a.area.queue_draw();
+                            }
+                        } else {
+                            e3.descartar_paso();
+                        }
+                    });
+                    pop.connect_closed(|p| {
+                        let p = p.clone();
+                        glib::idle_add_local_once(move || p.unparent());
+                    });
+                    pop.popup();
+                    entrada.grab_focus();
+                }));
+            }
+            if !otras.is_empty() {
+                items.push(opcion("user-trash-symbolic", "Borrar esta playlist", "", sobre(Box::new(|p| nucleo::tomas::borrar_playlist(p).then(|| format!("Ahora en «{}»", p.playlist))))));
+                for nombre in otras {
+                    let n2 = nombre.clone();
+                    items.push(opcion("go-next-symbolic", format!("Pasar a «{nombre}»"), "", sobre(Box::new(move |p| nucleo::tomas::cambiar_playlist(p, &n2).then(|| format!("Playlist «{n2}»"))))));
+                }
+            }
+        }
+        items.extend(vec![
+            Item::Separador,
             opcion("go-top-symbolic", if fijada { "Soltar (deja de estar fijada)" } else { "Fijar arriba" }, "", accion("app.fijar")),
             if grupo { opcion("edit-cut-symbolic", "Desagrupar", "Ctrl+Mayús+G", accion("app.desagrupar")) } else { opcion("insert-link-symbolic", "Agrupar las elegidas", "Ctrl+G", accion("app.agrupar")) },
             opcion("folder-new-symbolic", "Mover a una carpeta nueva", "Ctrl+Mayús+F", accion("app.crear-carpeta")),
@@ -2359,6 +2631,11 @@ impl Arreglo {
         pop.connect_closed(|p| p.unparent());
         pop.popup();
         giro.grab_focus();
+    }
+
+    /// El rango marcado, en segundos (para el punch).
+    pub fn rango_tiempo(&self) -> Option<(f64, f64)> {
+        self.rango.get().map(|(a, b, _, _)| (a, b))
     }
 
     /// Borra lo que hay dentro del rango elegido en sus pistas (las regiones que lo cruzan se
@@ -2892,8 +3169,10 @@ impl Arreglo {
                 && p.params.arm.load(Relaxed)
             {
                 let rec = self.e.grabacion.borrow();
+                let vacio: &[(f32, f32)] = &[];
+                let picos = rec.picos_de(&p.params).unwrap_or(vacio);
                 let ini = nucleo::grabacion::Grabacion::inicio(m) as f64 / sr;
-                let largo = (rec.picos.len() * nucleo::grabacion::BLOQUE) as f64 / sr;
+                let largo = (picos.len() * nucleo::grabacion::BLOQUE) as f64 / sr;
                 let (x0, x1) = (x_de(ini), x_de(ini + largo).max(x_de(ini) + 4.0));
                 redondeado(cr, x0, y + 3.0, x1 - x0, h - 7.0, 5.0);
                 cr.set_source_rgba(0.85, 0.28, 0.24, 0.28);
@@ -2903,15 +3182,15 @@ impl Arreglo {
                 let _ = cr.stroke();
                 let medio = y + h / 2.0;
                 let escala = (h - 14.0) / 2.0;
-                let por_px = (rec.picos.len() as f64 / (x1 - x0).max(1.0)).max(1.0);
+                let por_px = (picos.len() as f64 / (x1 - x0).max(1.0)).max(1.0);
                 let (a, b) = ((CABECERA - x0).max(0.0), (ancho - x0).min(x1 - x0));
                 cr.set_source_rgba(1.0, 0.82, 0.8, 0.95);
                 let mut px = a;
                 while px < b {
                     let i0 = (px * por_px) as usize;
-                    let i1 = (((px + 1.0) * por_px) as usize).min(rec.picos.len());
+                    let i1 = (((px + 1.0) * por_px) as usize).min(picos.len());
                     if i0 < i1 {
-                        let (mn, mx) = rec.picos[i0..i1].iter().fold((0f32, 0f32), |(a, b), &(mn, mx)| (a.min(mn), b.max(mx)));
+                        let (mn, mx) = picos[i0..i1].iter().fold((0f32, 0f32), |(a, b), &(mn, mx)| (a.min(mn), b.max(mx)));
                         cr.rectangle(x0 + px, medio - mx as f64 * escala, 1.0, ((mx - mn) as f64 * escala).max(1.0));
                     }
                     px += 1.0;
@@ -2997,6 +3276,9 @@ impl Arreglo {
                 cr.set_source_rgba(0.08, 0.085, 0.1, 0.6);
                 cr.rectangle(CABECERA, y, ancho - CABECERA, h);
                 let _ = cr.fill();
+            }
+            if p.tomas_visibles {
+                self.dibujar_tomas(cr, k, p, y + h, ancho, sr, zoom, offx);
             }
             let _ = cr.restore();
         }
@@ -3143,7 +3425,13 @@ impl Arreglo {
         let _ = cr.fill();
         for (k, p) in orden.iter().map(|&k| (k, &pistas[k])) {
             let (y, h) = filas[k];
-            if h <= 0.0 || y + h < REGLA || y > alto {
+            if h <= 0.0 || y > alto {
+                continue;
+            }
+            if p.tomas_visibles && (p.fijada || y + h >= REGLA + alto_fijo) {
+                self.dibujar_cabeceras_tomas(cr, p, y + h);
+            }
+            if y + h < REGLA {
                 continue;
             }
             let _ = cr.save();

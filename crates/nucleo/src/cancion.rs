@@ -224,6 +224,80 @@ impl CopiaFx {
     }
 }
 
+/// Las regiones guardadas `lista` de una pista de tipo `tipo`, a frames de `sr` (decodifica cada
+/// archivo una sola vez, con `cargados`). Sirve para la pista, sus tomas y sus playlists.
+fn clips_de(lista: &[project::ClipState], tipo: TipoPista, dir: &Path, sr: u32, cargados: &mut HashMap<String, Arc<AudioBuf>>, archivos: &mut HashMap<usize, String>, avisos: &mut Vec<String>) -> Vec<Clip> {
+    let frames = |secs: f64| (secs.max(0.0) * sr as f64) as u64;
+    let mut clips = Vec::new();
+    // Regiones MIDI: notas en segundos desde el origen de la región.
+    for c in lista.iter().filter(|c| {
+        c.file.is_empty() && (tipo == TipoPista::Instrumento || !c.notes.is_empty())
+    }) {
+        let notas: Vec<Note> = c
+            .notes
+            .iter()
+            .enumerate()
+            .map(|(k, &(ini, dur, tecla, vel))| {
+                let (gain, attack) = c.notes_extra.get(k).copied().unwrap_or((100, 0));
+                Note {
+                    gain,
+                    attack,
+                    ..Note::new(frames(ini), frames(dur).max(1), tecla, vel)
+                }
+            })
+            .collect();
+        let fin = notas.iter().map(|n| n.start + n.len).max().unwrap_or(0);
+        let largo = if c.len.is_finite() && c.len > 0.0 && c.len < 1e9 {
+            frames(c.len)
+        } else {
+            fin.saturating_sub(frames(c.offset))
+        };
+        clips.push(Clip {
+            offset: frames(c.offset),
+            fade_in: frames(c.fade_in),
+            fade_out: frames(c.fade_out),
+            gain: 10f32.powf(c.gain_db / 20.0),
+            ganancia: (!c.ganancia.is_empty()).then(|| Arc::new(c.ganancia.iter().map(|&(t, db)| (frames(t), db)).collect())),
+            ..Clip::new(Source::Midi(Arc::new(notas)), frames(c.start), largo.max(1))
+        });
+    }
+    for c in lista.iter().filter(|c| !c.file.is_empty()) {
+        let buf = match cargados.get(&c.file) {
+            Some(b) => b.clone(),
+            None => match engine::decode(&dir.join(&c.file), sr) {
+                Ok(f) => {
+                    let b = AudioBuf::new(c.file.clone(), f);
+                    archivos.insert(Arc::as_ptr(&b) as usize, c.file.clone());
+                    cargados.insert(c.file.clone(), b.clone());
+                    b
+                }
+                Err(e) => {
+                    avisos.push(format!("{}: {e:#}", c.file));
+                    continue;
+                }
+            },
+        };
+        let total = buf.frames.len() as u64;
+        let offset = frames(c.offset).min(total);
+        let largo = if c.len.is_finite() && c.len < 1e9 {
+            frames(c.len).min(total - offset)
+        } else {
+            total - offset
+        };
+        clips.push(Clip {
+            start: frames(c.start),
+            offset,
+            len: largo,
+            fade_in: frames(c.fade_in),
+            fade_out: frames(c.fade_out),
+            gain: 10f32.powf(c.gain_db / 20.0),
+            ganancia: (!c.ganancia.is_empty()).then(|| Arc::new(c.ganancia.iter().map(|&(t, db)| (frames(t), db)).collect())),
+            ..Clip::audio(buf, 0)
+        });
+    }
+    clips
+}
+
 /// Arma la pista `i` de una canción guardada (`ts`) que está en `dir`: regiones (decodifica cada
 /// archivo una sola vez, con `cargados`), mezcla, efectos, automatización e instrumento. Los
 /// instrumentos que se cargan aparte quedan en `librerias`; lo que no se pudo, en `avisos`.
@@ -235,79 +309,20 @@ pub fn pista_de(i: usize, ts: &TrackState, dir: &Path, sr: u32, cargados: &mut H
             TrackKind::Video => TipoPista::Video,
             _ => TipoPista::Audio,
         };
-        let mut clips = Vec::new();
-        // Regiones MIDI: notas en segundos desde el origen de la región.
-        for c in ts.clips.iter().filter(|c| {
-            c.file.is_empty() && (tipo == TipoPista::Instrumento || !c.notes.is_empty())
-        }) {
-            let notas: Vec<Note> = c
-                .notes
-                .iter()
-                .enumerate()
-                .map(|(k, &(ini, dur, tecla, vel))| {
-                    let (gain, attack) = c.notes_extra.get(k).copied().unwrap_or((100, 0));
-                    Note {
-                        gain,
-                        attack,
-                        ..Note::new(frames(ini), frames(dur).max(1), tecla, vel)
-                    }
-                })
-                .collect();
-            let fin = notas.iter().map(|n| n.start + n.len).max().unwrap_or(0);
-            let largo = if c.len.is_finite() && c.len > 0.0 && c.len < 1e9 {
-                frames(c.len)
-            } else {
-                fin.saturating_sub(frames(c.offset))
-            };
-            clips.push(Clip {
-                offset: frames(c.offset),
-                fade_in: frames(c.fade_in),
-                fade_out: frames(c.fade_out),
-                gain: 10f32.powf(c.gain_db / 20.0),
-                ganancia: (!c.ganancia.is_empty()).then(|| Arc::new(c.ganancia.iter().map(|&(t, db)| (frames(t), db)).collect())),
-                ..Clip::new(Source::Midi(Arc::new(notas)), frames(c.start), largo.max(1))
-            });
-        }
-        for c in ts.clips.iter().filter(|c| !c.file.is_empty()) {
-            let buf = match cargados.get(&c.file) {
-                Some(b) => b.clone(),
-                None => match engine::decode(&dir.join(&c.file), sr) {
-                    Ok(f) => {
-                        let b = AudioBuf::new(c.file.clone(), f);
-                        archivos.insert(Arc::as_ptr(&b) as usize, c.file.clone());
-                        cargados.insert(c.file.clone(), b.clone());
-                        b
-                    }
-                    Err(e) => {
-                        avisos.push(format!("{}: {e:#}", c.file));
-                        continue;
-                    }
-                },
-            };
-            let total = buf.frames.len() as u64;
-            let offset = frames(c.offset).min(total);
-            let largo = if c.len.is_finite() && c.len < 1e9 {
-                frames(c.len).min(total - offset)
-            } else {
-                total - offset
-            };
-            clips.push(Clip {
-                start: frames(c.start),
-                offset,
-                len: largo,
-                fade_in: frames(c.fade_in),
-                fade_out: frames(c.fade_out),
-                gain: 10f32.powf(c.gain_db / 20.0),
-                ganancia: (!c.ganancia.is_empty()).then(|| Arc::new(c.ganancia.iter().map(|&(t, db)| (frames(t), db)).collect())),
-                ..Clip::audio(buf, 0)
-            });
-        }
+        let clips = clips_de(&ts.clips, tipo, dir, sr, cargados, archivos, avisos);
         let color = if ts.color == [0, 0, 0] {
             COLORES[i % COLORES.len()]
         } else {
             de_rgb(ts.color)
         };
         let mut pista = Pista::nueva(ts.name.clone(), color, tipo, clips);
+        // Tomas y playlists.
+        pista.tomas = ts.takes.iter().map(|t| clips_de(t, tipo, dir, sr, cargados, archivos, avisos)).filter(|t| !t.is_empty()).collect();
+        pista.tomas_visibles = ts.show_takes && !pista.tomas.is_empty();
+        if !ts.playlist.is_empty() {
+            pista.playlist = ts.playlist.clone();
+        }
+        pista.playlists = ts.playlists.iter().map(|pl| (pl.name.clone(), clips_de(&pl.clips, tipo, dir, sr, cargados, archivos, avisos))).collect();
         pista.grupo = ts.group;
         pista.carpeta = ts.carpeta;
         pista.vca = ts.vca;
@@ -533,8 +548,13 @@ pub fn guardar_master(dir: &Path, fx: &[Arc<Fx>]) -> anyhow::Result<()> {
 /// Las regiones de una pista como se guardan: las de audio (el archivo es la ruta dentro de la
 /// canción) y las MIDI (con sus notas), con fundidos, ganancia y línea de ganancia.
 pub fn regiones_de(t: &Pista, sr: u32) -> Vec<project::ClipState> {
+    estados_de(&t.clips, sr)
+}
+
+/// Regiones (de la pista, de una toma o de una playlist) como se guardan.
+pub fn estados_de(clips: &[Clip], sr: u32) -> Vec<project::ClipState> {
     let s = |f: u64| f as f64 / sr as f64;
-    t.clips
+    clips
         .iter()
         .map(|c| {
             let mut cs = project::ClipState { start: s(c.start), offset: s(c.offset), len: s(c.len), fade_in: s(c.fade_in), fade_out: s(c.fade_out), gain_db: if c.gain <= 0.0 { -144.0 } else { 20.0 * c.gain.log10() }, ..Default::default() };
@@ -571,6 +591,11 @@ pub fn guardar(dir: &Path, a: &Ajustes, pistas: &[Pista], sr: u32) -> anyhow::Re
             // Las regiones como están ahora (se pueden haber movido, recortado o dividido), la
             // automatización y el alto.
             ts.clips = regiones_de(t, sr);
+            ts.takes = t.tomas.iter().map(|c| estados_de(c, sr)).collect();
+            ts.show_takes = t.tomas_visibles;
+            ts.comp.clear();
+            ts.playlist = if t.playlist == "Principal" { String::new() } else { t.playlist.clone() };
+            ts.playlists = t.playlists.iter().map(|(n, c)| project::PlaylistState { name: n.clone(), clips: estados_de(c, sr) }).collect();
             ts.vol_auto = t.vol_auto.iter().map(|&(f, v)| (f as f64 / sr as f64, v)).collect();
             ts.pan_auto = t.pan_auto.iter().map(|&(f, v)| (f as f64 / sr as f64, v)).collect();
             ts.height = t.alto;
@@ -743,6 +768,30 @@ mod pruebas_guardar {
         assert!(q.tracks[0].mute && (q.tracks[0].gain - 0.7).abs() < 1e-6);
         assert_eq!(q.tracks[1].kind, TrackKind::Midi);
         assert_eq!(q.bpm, 92.0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn tomas_y_playlists_se_guardan_y_se_abren() {
+        let dir = std::env::temp_dir().join(format!("quantum-prueba-tomas-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        project::Project::default().save(&dir).unwrap();
+        let region = |inicio: u64, tecla: u8| Clip::new(Source::Midi(Arc::new(vec![Note::new(0, 24_000, tecla, 100)])), inicio, 48_000);
+        let mut p = Pista::nueva("Teclado".into(), 0, TipoPista::Instrumento, vec![region(0, 60)]);
+        p.tomas = vec![vec![region(0, 62)], vec![region(0, 64)]];
+        p.tomas_visibles = true;
+        p.playlist = "Coro B".into();
+        p.playlists = vec![("Principal".into(), vec![region(48_000, 67)])];
+        guardar(&dir, &Ajustes { bpm: 120.0, metrica: (4, 4), metronomo: false, looping: false, loop_secs: (0.0, 0.0), modo_edicion: 0 }, &[p], 48_000).unwrap();
+        let a = abrir(&dir, 48_000).unwrap();
+        let q = &a.pistas[0];
+        assert_eq!(q.tomas.len(), 2);
+        assert_eq!(q.tomas[1][0].notes().unwrap()[0].key, 64);
+        assert!(q.tomas_visibles);
+        assert_eq!(q.playlist, "Coro B");
+        assert_eq!(q.playlists[0].0, "Principal");
+        assert_eq!(q.playlists[0].1[0].start, 48_000);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

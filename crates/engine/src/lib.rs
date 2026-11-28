@@ -603,6 +603,11 @@ pub struct Engine {
     /// Grabación: el hilo de audio copia la entrada a `rec_rx` (y el MIDI a `midi_rec_rx`) desde `rec_start`.
     pub recording: AtomicBool,
     pub rec_start: AtomicU64,
+    /// Punch: con `punch` encendido solo se graba entre `punch_in` y `punch_out` (frames); antes y
+    /// después la pista armada suena como siempre.
+    pub punch: AtomicBool,
+    pub punch_in: AtomicU64,
+    pub punch_out: AtomicU64,
     /// Latencia de grabación (frames): lo que tarda un sonido en salir por los parlantes, volver por la
     /// entrada y llegar al motor. Se mide en cada bloque; al empezar a grabar queda fija en
     /// `rec_latencia` (audio: ida y vuelta) y `rec_latencia_midi` (MIDI: solo la salida, lo que se oye
@@ -925,6 +930,9 @@ impl Engine {
             input_error,
             recording: false.into(),
             rec_start: 0.into(),
+            punch: false.into(),
+            punch_in: 0.into(),
+            punch_out: 0.into(),
             latencia_salida: 0.into(),
             latencia_entrada,
             latencia_cola: 0.into(),
@@ -968,6 +976,11 @@ impl Engine {
         let (_, midi_rec_origen_rx) = rtrb::RingBuffer::new(1);
         let (_, scope_rx) = rtrb::RingBuffer::new(1);
         Self::construir(sample_rate, "ninguno", nucleos.clamp(1, MAX_HILOS), 0, None, Arc::new(AtomicU64::new(0)), Extremos { rec_rx, midi_rec_rx, midi_tx, midi_ext_tx, midi_rec_origen_rx, scope_rx })
+    }
+
+    /// ¿El frame `pos` está donde se graba? Sin punch, siempre; con punch, solo dentro del rango.
+    pub fn en_punch(&self, pos: u64) -> bool {
+        !self.punch.load(Relaxed) || (self.punch_in.load(Relaxed)..self.punch_out.load(Relaxed)).contains(&pos)
     }
 
     pub fn beat_frames(&self) -> f64 {
@@ -1299,7 +1312,7 @@ impl Engine {
             }
             // Grabando encima de una pista de audio armada, lo que ya tenía no suena (como en todo DAW):
             // se oye solo la entrada nueva (con monitoreo) y el resto de las pistas.
-            let grabando_encima = !cx.offline && node.input.is_some() && p.arm.load(Relaxed) && self.recording.load(Relaxed);
+            let grabando_encima = !cx.offline && node.input.is_some() && p.arm.load(Relaxed) && self.recording.load(Relaxed) && self.en_punch(cx.pos);
             // Retardo de la pista: sus regiones suenan como si el cursor estuviera `retardo` antes.
             let pos_clips = cx.pos as i64 - p.retardo.load(Relaxed);
             if cx.playing && !grabando_encima && pos_clips >= 0 {

@@ -343,9 +343,9 @@ El estado sale de revisar el código (`crates/engine`, `crates/nucleo`, `crates/
 | 2 | Modos de edición: libre, rejilla, shuffle y spot | ✅ los cuatro (falta probarlos a mano) | A |
 | 3 | Herramienta inteligente | ✅ rango, mover y fundido cruzado (falta probarla a mano) | A |
 | 4 | Editor MIDI con velocidades | ✅ carril de velocidades (falta probarlo a mano) | A |
-| 5 | Grabación con muchas entradas a la vez | 🟡 graba varias pistas, todo en memoria | B |
-| 6 | Punch-in y punch-out sobre un rango | ⬜ | B |
-| 7 | Playlists de pista y comping de tomas (audio y MIDI) | ⬜ | B |
+| 5 | Grabación con muchas entradas a la vez | 🟡 cada pista a su WAV mientras graba; falta reproducir desde el disco | B |
+| 6 | Punch-in y punch-out sobre un rango | ✅ (falta probarlo con una interfaz) | B |
+| 7 | Playlists de pista y comping de tomas (audio y MIDI) | ✅ (falta probarlo a mano) | B |
 | 8 | Mixer de estilo consola (10 inserts y 10 envíos) | 🟡 empezado en `mixer.rs` | C |
 | 9 | Automatización de volumen, panorama y parámetros de efectos | 🟡 volumen, panorama y tono | C |
 | 10 | Pistas carpeta con bus | 🟡 carpetas sin bus | C |
@@ -452,7 +452,7 @@ Dentro de cada fase, las funciones se pueden hacer en cualquier orden.
 
 ### 9.3 Fase B — Grabar como en un estudio
 
-**5. Grabación con muchas entradas a la vez** 🟡
+**5. Grabación con muchas entradas a la vez** 🟡 — avanzado el 28-11-2026 (ver «Avance: fase B»)
 
 - **Hay:**
   - El motor abre todos los canales de la entrada del sistema (`in_channels`).
@@ -473,7 +473,7 @@ Dentro de cada fase, las funciones se pueden hacer en cualquier orden.
   - la memoria no crece con la duración;
   - no hay cortes, cada pista guarda su propio canal y su onda en vivo es la suya.
 
-**6. Punch-in y punch-out** ⬜
+**6. Punch-in y punch-out** ✅ — hecho el 28-11-2026
 
 - **Hay:**
   - Rango (arrastrar en un lugar vacío), loop y cuenta previa.
@@ -489,7 +489,7 @@ Dentro de cada fase, las funciones se pueden hacer en cualquier orden.
   - los bordes no hacen clic;
   - funciona con la cuenta previa y con varias pistas armadas.
 
-**7. Playlists de pista y comping de tomas** ⬜
+**7. Playlists de pista y comping de tomas** ✅ — hecho el 28-11-2026
 
 - **Hay:** nada de tomas. Una grabación nueva reemplaza el tramo (audio) o suma notas a la región
   (MIDI).
@@ -1129,4 +1129,32 @@ Fuente: vandeta-audio.com (home y manual, este último leído en parte). Referen
   - doble clic escribe el valor exacto; clic derecho abre sumar, escalar %, comprimir % y al azar ±, para las elegidas o, si no hay, para todas (`nucleo::velocidad`).
 - **Pruebas:** `nucleo::barajar` (shuffle y spot, hasta la muestra) y `nucleo::velocidad`.
 - **Captura:** `capturas-gtk/50-carril-velocidades.png`. El arrastre con el mouse no se probó a mano: en esta sesión solo se sacaron capturas.
+
+### Avance: fase B, grabar como en un estudio (28-11-2026)
+- **Cada pista graba lo suyo** (`nucleo::grabacion`). Al empezar, cada pista de audio armada abre su WAV (24 bits, en «Audio Files»). Mientras graba, toma sus canales de la entrada con su ganancia, calcula su propia onda en vivo y manda lo suyo a escribir desde otro hilo (`Escritor`); la interfaz no espera al disco. Si el disco se atrasa más de 4 s, aparece un aviso. Ya no se guarda en memoria la entrada entera con todos sus canales: solo el estéreo de cada pista armada.
+  - En el menú de la pista: **Armar las elegidas** y **Entradas seguidas a las elegidas** (1, 2, 3… en mono o 1-2, 3-4… en estéreo, hasta los canales de la interfaz).
+  - **Falta:** lo grabado sigue en memoria para poder sonar (como todo el audio de la canción). Con 32 pistas durante 30 minutos serían unos 22 GB: para eso hace falta reproducir desde el disco. No se probó con una interfaz de muchas entradas.
+- **Punch** (botón en el transporte, Mayús+P):
+  - la zona es el rango marcado o, si no hay, el loop;
+  - Ctrl+R empieza 2 s antes; la pista armada suena como siempre fuera de la zona (`Engine::en_punch`);
+  - solo queda lo grabado dentro, con fundidos de 3 ms en los bordes para que no hagan clic;
+  - sin loop, termina sola 1 s después de la zona;
+  - en MIDI se reemplazan las notas de la zona;
+  - funciona con la cuenta previa y con varias pistas armadas.
+- **Tomas:**
+  - grabando en loop, cada vuelta es una toma (`pasadas`: de un solo archivo por pista, cada vuelta es un tramo con su offset);
+  - grabar encima de algo guarda lo de antes como la primera toma y lo nuevo como otra (`colocar_tomas`); la pista se queda con la última;
+  - en MIDI, en loop, cada vuelta es una región; una sola pasada sin punch suma las notas como antes (overdub).
+- **Comping** (`nucleo::tomas`):
+  - las tomas se ven en carriles bajo la pista (se abren solas al grabar tomas; menú de la pista: mostrar u ocultar);
+  - arrastrar en un carril lleva ese tramo de la toma a la pista, con fundidos de 5 ms en las uniones;
+  - clic en la etiqueta del carril lleva la toma entera;
+  - lo que la pista usa de cada toma se ve más claro;
+  - las uniones son bordes de regiones normales: se mueven recortando, o con un fundido cruzado de la herramienta inteligente;
+  - **Aplanar** olvida las tomas y deja lo armado.
+  - Para escuchar una toma sola, se usa entera (clic en su etiqueta) y se vuelve con Ctrl+Z: todavía no hay botón de escucha por carril.
+- **Playlists:** desde el menú de la pista, nueva (vacía), duplicar, cambiar el nombre, borrar y pasar a otra.
+- **Formato:** las tomas van en `takes` (el campo que ya existía), si se ven en `show_takes`, y las playlists en `playlist` y `playlists` (nuevos). Las canciones viejas se abren igual. Todo se deshace con Ctrl+Z.
+- **Pruebas:** pasadas con loop, latencia y punch; grabar encima guarda tomas; el WAV se escribe mientras se graba; usar un tramo o la toma entera; playlists; guardar y abrir tomas y playlists; entradas seguidas.
+- **Captura:** `capturas-gtk/51-tomas-comping.png`. No se grabó con una interfaz de verdad en esta sesión.
 

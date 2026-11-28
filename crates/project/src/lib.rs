@@ -293,6 +293,12 @@ pub struct TrackState {
     pub escenario: Vec<Option<ClipState>>,
     pub comp: Vec<(f64, f64, usize)>,
     pub show_takes: bool,
+    /// Playlists de la pista: la activa (su nombre; vacío = «Principal») y las demás, cada una con
+    /// sus regiones.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub playlist: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub playlists: Vec<PlaylistState>,
     /// Polaridad invertida.
     pub invert: bool,
     /// Modo de automatización: 0 Lectura, 1 Apagado, 2 Toque, 3 Retención, 4 Escritura.
@@ -332,6 +338,14 @@ pub struct ClipState {
     /// Línea de ganancia de la región: (segundos desde el inicio del material, dB).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ganancia: Vec<(f64, f32)>,
+}
+
+/// Una playlist guardada: nombre y regiones.
+#[derive(Serialize, Deserialize, Clone, Default)]
+#[serde(default)]
+pub struct PlaylistState {
+    pub name: String,
+    pub clips: Vec<ClipState>,
 }
 
 #[derive(Serialize, Deserialize, Clone)]
