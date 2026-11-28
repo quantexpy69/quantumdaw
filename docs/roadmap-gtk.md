@@ -327,6 +327,351 @@ Se marca ✅ cuando la versión GTK lo hace igual o mejor.
 
 ---
 
+## 9. Funciones profesionales
+
+Funciones de trabajo diario de un estudio profesional, pedidas el 28-11-2026. Se usan otros DAW como
+referencia de qué hace falta, pero los nombres, el diseño y el código son propios.
+
+El estado sale de revisar el código (`crates/engine`, `crates/nucleo`, `crates/interfaz-gtk`) el
+28-11-2026: ✅ hecho · 🟡 parcial · ⬜ falta.
+
+### 9.1 Resumen
+
+| # | Función | Estado | Fase |
+|---|---|---|---|
+| 1 | Uso de los núcleos con una canción pesada | 🟡 medido; buses en paralelo; faltan los 10 min sin cortes | A |
+| 2 | Modos de edición: libre, rejilla, shuffle y spot | 🟡 libre y rejilla | A |
+| 3 | Herramienta inteligente | 🟡 el puntero ya cambia según la zona | A |
+| 4 | Editor MIDI con velocidades | 🟡 velocidad con la rueda y como color | A |
+| 5 | Grabación con muchas entradas a la vez | 🟡 graba varias pistas, todo en memoria | B |
+| 6 | Punch-in y punch-out sobre un rango | ⬜ | B |
+| 7 | Playlists de pista y comping de tomas (audio y MIDI) | ⬜ | B |
+| 8 | Mixer de estilo consola (10 inserts y 10 envíos) | 🟡 empezado en `mixer.rs` | C |
+| 9 | Automatización de volumen, panorama y parámetros de efectos | 🟡 volumen, panorama y tono | C |
+| 10 | Pistas carpeta con bus | 🟡 carpetas sin bus | C |
+| 11 | Efectos MIDI: arpegiador, acordes y escalar la velocidad | ⬜ | D |
+| 12 | Estirar el tiempo del audio sin regrabar | 🟡 estirar la región entera | E |
+| 13 | Edición de afinación por nota | 🟡 pestaña «Afinación» (voz, una nota a la vez) | E |
+| 14 | Audio a MIDI | ⬜ | E |
+
+**Orden de las fases:**
+
+- **A — Medir y editar más rápido.** No cambia el formato de la canción. La medición de los núcleos va
+  primero porque todo lo que sigue agrega carga.
+- **B — Grabar como en un estudio.** Necesita campos nuevos en el formato (tomas y playlists).
+- **C — Mezcla.** Terminar el mixer y llevar la automatización a los efectos.
+- **D — MIDI creativo.** Un lugar nuevo en la cadena de la pista, antes del instrumento.
+- **E — Audio avanzado.** Lo más pesado en procesamiento; se apoya en el análisis que ya existe.
+
+Dentro de cada fase, las funciones se pueden hacer en cualquier orden.
+
+### 9.2 Fase A — Medir y editar más rápido
+
+**1. Uso de los núcleos con una canción pesada** 🟡 — medido el 28-11-2026 (ver «Avance: medición de los núcleos»)
+
+- **Hay:**
+  - `crear_hilos` (`crates/engine/src/lib.rs`) arma un grupo de hilos con prioridad de tiempo real,
+    uno por núcleo, hasta 8 (`nucleos_audio`).
+  - En cada bloque, las pistas que no reciben nada de otras se procesan a la vez con `par_iter`, hasta
+    el final de sus efectos. No entran en paralelo: buses, pistas con envíos o sidechain que les
+    llegan, salidas de un sampler y el clic.
+  - `carga` mide el tiempo de cada bloque sobre lo que dura, y se ve en la barra de transporte.
+- **A revisar:**
+  - Si `node.salida.try_lock()` falla, esa pista suena en silencio en ese bloque: es un corte posible.
+  - Los buses y la cadena del Master van en un solo hilo: con muchos buses pesados, un núcleo hace
+    todo el trabajo.
+  - No se sabe cuánto trabaja cada hilo, ni cuántos bloques llegaron tarde.
+- **Falta:**
+  - Una canción de prueba pesada, que se arma sola: 64 pistas de audio y 32 de instrumento, con EQ,
+    compresor y reverb en cada una, 8 buses con envíos y una cadena de master.
+  - Un modo de medición: carga promedio y pico, bloques tarde y tiempo de cada hilo, con 1, 2, 4 y 8
+    núcleos, y búferes de 64, 128 y 256.
+  - Ajustes según lo medido. Por ejemplo, repartir las pistas pesadas primero, procesar los buses
+    independientes también en paralelo, y no perder el audio de una pista si el bloqueo falla.
+- **Listo cuando:**
+  - la canción de prueba suena 10 minutos sin cortes, con búfer de 128 a 48 kHz;
+  - con 8 núcleos, la carga baja al menos a la mitad que con uno;
+  - ningún hilo trabaja más del doble que el promedio;
+  - el informe queda en «Avance», con los números de cada prueba.
+
+**2. Modos de edición** 🟡
+
+- **Hay:**
+  - Libre (imán apagado) y rejilla (imán, N), con `ajustar` en `arreglo.rs`.
+  - Cuantizar regiones (Q).
+  - Borrar un rango corta las regiones en los bordes, pero no corre lo que sigue.
+- **Falta:**
+  - Un selector de modo en la barra de herramientas, con atajo: Libre · Rejilla · Shuffle · Spot.
+  - **Shuffle:** mover, borrar o recortar una región empuja a las que le siguen en la pista, sin dejar
+    huecos ni encimarlas.
+  - **Spot:** al soltar una región (o con doble clic y un atajo) se escribe su inicio exacto: compás,
+    tiempo y tick, o minutos y segundos con milisegundos, o muestras.
+- **Listo cuando:**
+  - los cuatro modos se eligen desde la barra y con atajo, y el modo se guarda con la canción;
+  - en shuffle, borrar o acortar una región cierra el hueco y alargarla corre las siguientes;
+  - en spot, la región queda en el lugar escrito, hasta la muestra;
+  - todo se deshace con un solo Ctrl+Z y funciona con grupos de edición vinculada.
+
+**3. Herramienta inteligente** 🟡
+
+- **Hay:** con el puntero, la acción ya depende de la zona de la región:
+  - bordes de 5 px: recortar;
+  - esquinas de arriba: fundidos;
+  - esquina de abajo a la derecha: estirar;
+  - línea de arriba: ganancia;
+  - el resto: mover.
+- **Falta:**
+  - **Seleccionar un rango dentro de la región:** arrastrar en la mitad de arriba marca un rango. En la
+    de abajo, se mueve.
+  - **Fundido cruzado:** arrastrar sobre la unión de dos regiones juntas.
+  - Que la herramienta se pueda encender o apagar, con el cursor que muestre qué va a pasar en cada
+    zona.
+- **Listo cuando:**
+  - con la herramienta inteligente se recorta, se hace un fundido, se marca un rango y se mueve sin
+    cambiar de herramienta;
+  - el cursor y la ayuda dicen la acción antes de hacer clic;
+  - apagada, el puntero vuelve al comportamiento de hoy.
+
+**4. Editor MIDI con velocidades** 🟡
+
+- **Hay:**
+  - En el piano roll, la velocidad es el color y una barra dentro de cada nota, y la rueda la cambia
+    (en todas las elegidas).
+  - El editor de patrones tiene una fila de velocidades.
+- **Falta:**
+  - Un **carril de velocidades** bajo el piano roll, con un palito por nota:
+    - arrastrar uno lo cambia;
+    - con el lápiz se dibujan varios de un trazo;
+    - una línea recta hace rampas de subida o bajada.
+  - Escribir el valor exacto y ver la velocidad de la nota elegida.
+  - Ajustes para las notas elegidas: más o menos, escalar, comprimir, al azar.
+- **Listo cuando:**
+  - las velocidades se editan una por una, dibujadas y en rampa desde el carril;
+  - los cambios suenan enseguida, se deshacen y se guardan;
+  - con notas encimadas (un acorde), se puede elegir cuál cambiar.
+
+### 9.3 Fase B — Grabar como en un estudio
+
+**5. Grabación con muchas entradas a la vez** 🟡
+
+- **Hay:**
+  - El motor abre todos los canales de la entrada del sistema (`in_channels`).
+  - Cada pista elige un canal o un par (`EntradaAudio`).
+  - Se graban a la vez todas las pistas armadas, con la latencia compensada y monitoreo por pista.
+- **A revisar:**
+  - Lo grabado queda en memoria hasta el final, con todos los canales. Con 32 entradas a 48 kHz son
+    unos 6 MB por segundo: más de 20 GB en una hora.
+  - La onda en vivo se calcula solo con los dos primeros canales.
+- **Falta:**
+  - Escribir cada pista a su WAV mientras se graba, desde otro hilo, sin tocar el hilo de audio.
+  - La onda en vivo de cada pista con su propia entrada.
+  - Armar varias a la vez: armar las elegidas, y asignar entradas seguidas (1, 2, 3…) a las elegidas.
+  - Avisar si el disco no da abasto.
+- **Listo cuando:**
+  - con una interfaz de 8 entradas o más (o una entrada virtual de PipeWire con 32 canales), se graban
+    32 pistas a la vez durante 30 minutos;
+  - la memoria no crece con la duración;
+  - no hay cortes, cada pista guarda su propio canal y su onda en vivo es la suya.
+
+**6. Punch-in y punch-out** ⬜
+
+- **Hay:**
+  - Rango (arrastrar en un lugar vacío), loop y cuenta previa.
+  - La grabación reemplaza lo que había en el tramo grabado (`vaciar_tramo`).
+- **Falta:**
+  - Un botón **Punch** en el transporte que use el rango (o el loop) como zona de grabación.
+  - Suena desde antes del rango (pre-roll configurable) y graba solo dentro de él.
+  - Opción de grabar todo y recortar al rango, por si se entra antes de tiempo.
+  - Pequeños fundidos en los bordes para que no se escuche el corte.
+- **Listo cuando:**
+  - con Punch encendido y un rango marcado, se graba solo dentro del rango, en audio y en MIDI;
+  - lo de afuera queda igual;
+  - los bordes no hacen clic;
+  - funciona con la cuenta previa y con varias pistas armadas.
+
+**7. Playlists de pista y comping de tomas** ⬜
+
+- **Hay:** nada de tomas. Una grabación nueva reemplaza el tramo (audio) o suma notas a la región
+  (MIDI).
+- **Falta:**
+  - **Formato:**
+    - cada pista con varias **playlists** (versiones completas de sus regiones, con nombre) y una
+      activa;
+    - cada grabación sobre algo ya grabado guarda una **toma** nueva en vez de borrar la anterior.
+  - **Grabación en loop:** cada vuelta es una toma.
+  - **Carriles de tomas:** se despliegan bajo la pista, una toma por carril, y cada una se puede
+    escuchar sola.
+  - **Comping:** marcar con un arrastre el tramo de la toma que vale.
+    - La pista arma la versión final con los tramos elegidos de cada toma, con fundidos cruzados en
+      las uniones.
+    - Las uniones se pueden mover.
+  - En MIDI, lo mismo, con regiones MIDI como tomas.
+  - Acciones: nueva playlist, duplicar, cambiar el nombre, borrar, y «aplanar» (convertir el comp en
+    regiones normales).
+- **Listo cuando:**
+  - tres vueltas de loop dejan tres tomas;
+  - se arma una versión final con partes de las tres, que suena con fundidos en las uniones;
+  - se puede cambiar de playlist y volver;
+  - lo mismo funciona en una pista MIDI;
+  - todo se guarda y se deshace;
+  - las canciones viejas se abren igual.
+
+### 9.4 Fase C — Mezcla
+
+**8. Mixer de estilo consola** 🟡
+
+- **Hay** (`crates/interfaz-gtk/src/mixer.rs`):
+  - `MAX_INSERTS = 10` y `MAX_ENVIOS = 10`. El fader tiene un alto máximo (`FADER_MAX`), y el alto que
+    sobra se reparte en ranuras: primero inserts y después envíos.
+  - Edición rápida y copiar o pegar de inserts.
+  - Envíos a buses, master y VCA.
+- **Falta:**
+  - Que las 10 y 10 estén siempre al alcance: con poco alto, desplazar la zona de inserts y envíos o
+    plegarla.
+  - El inspector muestra 8 lugares de insert: pasar a 10.
+  - En cada envío: perilla de nivel en la tira, encendido, y **pre o post fader**. Hoy el motor solo
+    tiene envíos post fader (`sends` es destino y ganancia).
+  - Ganancia de entrada, fase y filtro en la parte de arriba de la tira, como en una consola.
+  - Ancho de tira angosto o normal.
+- **Listo cuando:**
+  - cada tira muestra y edita 10 inserts y 10 envíos (nivel, pre o post, encendido) a cualquier alto
+    de ventana;
+  - el envío pre fader sigue sonando con el fader abajo;
+  - se guarda y se deshace;
+  - con 64 tiras, el mixer se desplaza fluido.
+
+**9. Automatización** 🟡
+
+- **Hay:**
+  - Carriles de volumen, panorama y tono (`vol_auto`, `pan_auto`, `tono_auto`), con puntos y lápiz.
+  - Modos Leer, Escribir y Apagada, y escribir con una perilla MIDI.
+  - Ganancia de clip.
+- **Falta:**
+  - Automatizar **cualquier parámetro de un efecto** (nativo o plugin) y el nivel de los envíos.
+    - El formato necesita carriles por destino (`fx:f:k`, igual que MIDI Learn).
+    - El motor tiene que leer la curva de cada parámetro por bloque, sin escalones audibles.
+  - Elegir el parámetro desde el carril, y crear el carril al tocar la perilla en modo Escribir.
+  - Modos que siguen al tocar y soltar (Tocar, Mantener).
+  - Copiar y pegar puntos.
+- **Listo cuando:**
+  - el corte de un EQ y la mezcla de una reverb (nativos) y un parámetro de un plugin VST3 se
+    automatizan con puntos y escribiendo en vivo;
+  - suenan igual al exportar;
+  - se guardan y se deshacen.
+
+**10. Pistas carpeta con bus** 🟡
+
+- **Hay:**
+  - Carpetas: plegar, M y S, resumen de las regiones, `FolderState`.
+  - Por separado, «Enviar a un grupo nuevo»: un bus que recibe la salida de las pistas.
+- **Falta:**
+  - Que una carpeta pueda ser también un **bus**: su fila en el arreglo y su tira en el mixer, con
+    fader, inserts y envíos.
+  - Las pistas de adentro salen a ese bus solas. Al sacar una pista, vuelve a su salida anterior.
+  - Elegir al crearla: carpeta simple o carpeta con bus.
+  - Carpetas dentro de carpetas.
+- **Listo cuando:**
+  - poner pistas en una carpeta con bus las manda a él;
+  - el fader y los efectos de la carpeta afectan a todas;
+  - plegada sigue sonando;
+  - se guarda, se deshace y se exporta igual.
+
+### 9.5 Fase D — MIDI creativo
+
+**11. Efectos MIDI** ⬜
+
+- **Hay:**
+  - Los instrumentos (sinte, sampler, plugins) reciben eventos MIDI por bloque.
+  - El patrón y el teclado virtual generan notas.
+  - No existe un lugar para procesar MIDI antes del instrumento.
+- **Falta:**
+  - Una **cadena MIDI** en la pista de instrumento, antes del instrumento, con su lugar en la vista de
+    efectos y en el inspector. Se procesa en tiempo real y al exportar.
+  - **Arpegiador:** arriba, abajo, arriba y abajo, al azar y como se tocó; figura, octavas, gate,
+    swing y sincronía con el tempo.
+  - **Acordes:** una tecla toca un acorde (tipo, inversión, voicing). Opción de seguir la pista de
+    acordes o la escala.
+  - **Escalar la velocidad:** escala, suma, mínimo y máximo, curva, y al azar.
+  - «Aplicar a la región», para escribir el resultado como notas.
+- **Listo cuando:**
+  - los tres efectos se agregan, se ordenan y se apagan en una pista de instrumento;
+  - suenan con el teclado en vivo y con las regiones, al ritmo del tempo;
+  - se exportan igual;
+  - se graban como notas con «Aplicar»;
+  - se guardan con la canción, con presets.
+
+### 9.6 Fase E — Audio avanzado
+
+**12. Estirar el tiempo del audio sin regrabar** 🟡
+
+- **Hay:**
+  - `engine::stretch` (WSOLA) y `pitch_shift`.
+  - Estirar la región entera desde la esquina (se procesa al soltar).
+  - Cambiar la velocidad (`nucleo::edicion`).
+  - `find_onsets` y `detect_bpm`.
+- **Falta:**
+  - **Marcadores de tiempo dentro de la región**, puestos solos en los ataques (`find_onsets`) o a
+    mano. Arrastrar uno estira solo lo que hay entre sus vecinos.
+  - **Seguir el tempo de la canción:** una región con su BPM detectado se ajusta al tempo y a los
+    cambios del mapa de tempo.
+  - **Cuantizar el audio:** llevar los ataques a la rejilla, con fuerza.
+  - Que no sea destructivo: el original queda y el resultado va en caché.
+  - Un algoritmo para material rítmico y otro para material sostenido.
+- **Listo cuando:**
+  - una batería grabada fuera de tiempo se cuantiza a la rejilla moviendo sus marcadores, sin
+    artefactos audibles en los ataques;
+  - un loop de otro tempo sigue al de la canción, también con cambios de tempo;
+  - se puede volver al original en cualquier momento.
+
+**13. Edición de afinación por nota** 🟡
+
+- **Hay:** pestaña «Afinación» (`afinacion_ui.rs`, `engine::afinacion`), para una voz, una nota a la
+  vez:
+  - notas detectadas, mover de a semitono o libre;
+  - corregir a la escala, enderezar, vibrato, dibujar el tono y sibilantes;
+  - «Aplicar» escribe un WAV nuevo.
+- **Falta:**
+  - **Por nota:** mover en el tiempo, alargar o acortar, cortar una nota en dos y unir dos, con su
+    transición. Formantes y volumen por nota.
+  - Que siga siendo editable después de aplicar: guardar el análisis y las ediciones con la región.
+  - Escuchar mientras se edita, sin esperar a «Aplicar».
+  - Seguir la pista de acordes y la tonalidad.
+- **Listo cuando:**
+  - en una voz grabada se corrige una nota de tono, se corre en el tiempo y se alarga, sin cambiar el
+    timbre;
+  - se oye al momento;
+  - al abrir la canción otro día, las notas siguen editables donde quedaron.
+
+**14. Audio a MIDI** ⬜
+
+- **Hay:**
+  - El análisis de afinación da notas con inicio, fin y tono (`afinacion::notas`, `hz_a_midi`) para
+    material de una sola voz.
+  - `find_onsets` encuentra ataques.
+- **Falta:**
+  - «Convertir a MIDI» en el menú de la región, en tres modos:
+    - **Melodía** (una voz: tono, largo y velocidad por volumen);
+    - **Ritmo** (cada ataque, una nota, para disparar una batería);
+    - **Acordes** (varias notas a la vez).
+  - El resultado va en una pista de instrumento nueva, alineada con la región, con vista previa y un
+    ajuste de sensibilidad.
+- **Listo cuando:**
+  - una melodía cantada o tocada se convierte en notas con el tono y el tiempo correctos (más del 90 %
+    de las notas en una prueba con material conocido);
+  - una batería se convierte en golpes en su lugar;
+  - el resultado se edita en el piano roll y se deshace con un Ctrl+Z.
+
+### 9.7 Por dónde empezar
+
+Cada función es un trabajo propio, con su captura y su entrada en «Avance». Para empezar, hay dos
+opciones:
+
+- **Medir los núcleos (1).** Da los números contra los que se mide todo lo demás.
+- **Una de edición de la fase A (2, 3 o 4).** Son las de efecto más inmediato en el trabajo diario y
+  no cambian el formato.
+
+---
+
 ## Avance
 
 ### Etapa 0 — primera parte (hecha)
@@ -743,3 +1088,27 @@ Fuente: vandeta-audio.com (home y manual, este último leído en parte). Referen
 - En «Efectos» y en «Agregar efecto» de la vista de efectos, primero las herramientas y efectos de QUANTUM y después los plugins (VST3 · VST2 · LV2) bajo su propio título.
 - El sampler entiende `#include` y `#define` de SFZ (las librerías que los usan no cargaban).
 - Captura: `capturas-gtk/49-biblioteca-quantum.png`.
+
+### Avance: medición de los núcleos (28-11-2026)
+- **Banco de pruebas:** `cargo run --release -p engine --example carga -- [segundos] [núcleos] [búferes]`. Arma solo una canción pesada (64 pistas de audio y 32 de instrumento, cada una con EQ, compresor y reverb y un envío; 8 buses con reverb y delay; master con EQ, compresor y limitador) y la procesa como en vivo, sin tarjeta de sonido (`Engine::sin_dispositivo`). Informa la carga promedio, p99 y pico, los bloques tarde, el desbalance entre hilos (`medir_hilos` / `tiempo_hilos`) y la parte que va en serie (`tiempo_paralelo`). `CARGA_SIN_REVERB=1` quita la reverb de cada pista.
+- **Cambio en el motor:** el paso en paralelo ahora va **por niveles**. Nivel 0: las pistas que no reciben nada. Cada pista que recibe (un bus, un canal de batería, la que usa otra como sidechain) va un nivel después de las que le llegan. Los buses y las pistas con sidechain, que antes iban en un solo hilo, ahora también se reparten, y el sidechain siempre lee la clave ya terminada. Prueba: `en_paralelo_suena_igual_que_en_un_hilo`.
+- **Números** (i7-8750H, 6 núcleos / 12 hilos, laptop a 87 °C con el gobernador `powersave`; 10 s a 48 kHz):
+
+  | Búfer | 1 núcleo | 2 | 4 | 6 | 8 | 12 | Tarde con 8 |
+  |---|---|---|---|---|---|---|---|
+  | 64 | 257 % | 155 % | 98 % | 77 % | 80 % (×3,2) | 82 % | 34 de 6750 |
+  | 128 | 252 % | 150 % | 94 % | 83 % | 72 % (×3,5) | 70 % | 10 de 3375 |
+  | 256 | 253 % | 151 % | 90 % | 78 % | 69 % (×3,7) | 64 % | 2 de 1688 |
+
+  Antes del cambio, con búfer 128 y 8 núcleos: 71,5 % (×3,47), con buses en un hilo.
+- **Contra el «listo cuando»:**
+  - ✅ con 8 núcleos la carga baja a menos de la mitad (×3,5 con búfer 128);
+  - ✅ ningún hilo trabaja más del doble del promedio (desbalance entre 1,00 y 1,23);
+  - ❌ esta canción no suena sin cortes en este equipo: en un solo núcleo pide el 250 % y con 8 queda en el 72 %, con picos de más del 100 %;
+  - la parte en serie (mezcla y master) es solo del 6 al 18 % del bloque.
+- **Por qué no rinde más:** con 2 hilos en núcleos físicos distintos rinde ×1,5, no ×2, aunque solo el 6 % va en serie. Cada pista tarda más cuando trabajan varios núcleos: la laptop baja la frecuencia por temperatura y energía, y los dos hilos de un mismo núcleo físico (HT) dan poco (núcleos 0 y 6: ×1,13). Más de 8 hilos no mejora y empeora el p99 con búfer 64, así que el tope de 8 (`nucleos_audio`) queda.
+- **Pendiente:**
+  - repetir en un equipo de escritorio y con el gobernador `performance`;
+  - probar 10 minutos con una canción realista (menos reverbs por pista, que es lo habitual);
+  - ver si los hilos de rayon, que se duermen entre bloques, tardan en despertar en vivo (en el banco no se notan).
+

@@ -522,6 +522,19 @@ struct Contexto<'a> {
     secuencia: &'a Events,
 }
 
+/// Hilos de audio como máximo (y lugares de `Engine::tiempo_hilos`).
+pub const MAX_HILOS: usize = 16;
+
+/// Los extremos de las colas que se queda el motor.
+struct Extremos {
+    rec_rx: rtrb::Consumer<f32>,
+    midi_rec_rx: rtrb::Consumer<(u64, MidiEvent)>,
+    midi_tx: rtrb::Producer<MidiEvent>,
+    midi_ext_tx: rtrb::Producer<(MidiEvent, u8)>,
+    midi_rec_origen_rx: rtrb::Consumer<u8>,
+    scope_rx: rtrb::Consumer<f32>,
+}
+
 /// Pistas como máximo para procesar en varios núcleos (más, en un solo hilo).
 const MAX_PISTAS_PARALELO: usize = 512;
 
@@ -531,6 +544,13 @@ pub struct Engine {
     /// permite) y si se usan.
     pool: Option<rayon::ThreadPool>,
     pub multinucleo: AtomicBool,
+    /// Medir cuánto trabaja cada hilo en el paso en paralelo (para `tiempo_hilos`; apagado
+    /// normalmente).
+    pub medir_hilos: AtomicBool,
+    /// Nanosegundos de trabajo acumulados por cada hilo de audio (índice del hilo en el grupo).
+    pub tiempo_hilos: [AtomicU64; MAX_HILOS],
+    /// Nanosegundos (de reloj) que el hilo del audio pasó esperando el paso en paralelo.
+    pub tiempo_paralelo: AtomicU64,
     /// Núcleos que usa el procesamiento en paralelo.
     pub nucleos: usize,
     pub master: Params,
@@ -846,15 +866,36 @@ impl Engine {
                 Err(e) => (input_error, in_ch) = (Some(e.to_string()), 0),
             }
         }
-        let engine = Arc::new(Self {
+        let engine = Self::construir(config.sample_rate, sistema, nucleos, in_ch, input_error, lat_entrada, Extremos { rec_rx, midi_rec_rx, midi_tx, midi_ext_tx, midi_rec_origen_rx, scope_rx });
+        let out_dev = device(&host, false, &cfg.output).unwrap_or(out_dev);
+        let cb = callback(engine.clone(), config.channels as usize, Rings { in_rx, rec_tx, midi_rx, midi_ext_rx, midi_rec_tx, midi_rec_origen_tx, scope_tx });
+        match out_dev.build_output_stream(config, cb, |err| avisar(format!("error de audio: {err}")), None) {
+            Ok(s) => {
+                s.play()?;
+                streams.push(s);
+                Ok((engine, streams))
+            }
+            // Si el dispositivo no acepta el tamaño de buffer pedido, se usa el del sistema.
+            Err(_) if buffer > 0 => Self::abrir(cfg, 0),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    /// Arma el motor con sus colas ya creadas (lo comparten `abrir` y `sin_dispositivo`).
+    #[allow(clippy::too_many_arguments)]
+    fn construir(sample_rate: u32, sistema: &'static str, nucleos: usize, in_ch: usize, input_error: Option<String>, latencia_entrada: Arc<AtomicU64>, x: Extremos) -> Arc<Self> {
+        Arc::new(Self {
             graph: Default::default(),
-            pool: crear_hilos(nucleos, config.sample_rate),
+            pool: crear_hilos(nucleos, sample_rate),
             multinucleo: AtomicBool::new(true),
+            medir_hilos: AtomicBool::new(false),
+            tiempo_hilos: Default::default(),
+            tiempo_paralelo: AtomicU64::new(0),
             nucleos,
             master: Default::default(),
             master_fx: Default::default(),
-            medidor: loudness::Medidor::new(config.sample_rate),
-            captura: Mutex::new(Captura::new(config.sample_rate, in_ch)),
+            medidor: loudness::Medidor::new(sample_rate),
+            captura: Mutex::new(Captura::new(sample_rate, in_ch)),
             playing: false.into(),
             pos: 0.into(),
             looping: false.into(),
@@ -876,7 +917,7 @@ impl Engine {
             bpm: AtomicF32::new(120.0),
             beats: 4.into(),
             unit: 4.into(),
-            sample_rate: config.sample_rate,
+            sample_rate: sample_rate,
             sistema,
             bloque: AtomicU32::new(0),
             carga: AtomicF32::new(0.0),
@@ -885,23 +926,23 @@ impl Engine {
             recording: false.into(),
             rec_start: 0.into(),
             latencia_salida: 0.into(),
-            latencia_entrada: lat_entrada,
+            latencia_entrada,
             latencia_cola: 0.into(),
             rec_latencia: 0.into(),
             rec_latencia_midi: 0.into(),
-            rec_rx: Mutex::new(rec_rx),
-            midi_rec_rx: Mutex::new(midi_rec_rx),
-            midi_tx: Arc::new(Mutex::new(midi_tx)),
-            midi_ext_tx: Arc::new(Mutex::new(midi_ext_tx)),
-            midi_rec_origen_rx: Mutex::new(midi_rec_origen_rx),
+            rec_rx: Mutex::new(x.rec_rx),
+            midi_rec_rx: Mutex::new(x.midi_rec_rx),
+            midi_tx: Arc::new(Mutex::new(x.midi_tx)),
+            midi_ext_tx: Arc::new(Mutex::new(x.midi_ext_tx)),
+            midi_rec_origen_rx: Mutex::new(x.midi_rec_origen_rx),
             scope_on: false.into(),
-            scope_rx: Mutex::new(scope_rx),
+            scope_rx: Mutex::new(x.scope_rx),
             tempo: ArcSwap::from_pointee(vec![(0, 120.0)]),
             master_audio: ArcSwapOption::empty(),
             master_cadena: ArcSwap::from_pointee(Vec::new()),
             master_pos: 0.into(),
             master_sonando: false.into(),
-            master_medidor: loudness::Medidor::new(config.sample_rate),
+            master_medidor: loudness::Medidor::new(sample_rate),
             preview: ArcSwapOption::empty(),
             preview_pos: 0.into(),
             preview_loop: true.into(),
@@ -914,19 +955,19 @@ impl Engine {
             cancelar: AtomicBool::new(false),
             secuencia: ArcSwapOption::empty(),
             secuencia_pos: 0.into(),
-        });
-        let out_dev = device(&host, false, &cfg.output).unwrap_or(out_dev);
-        let cb = callback(engine.clone(), config.channels as usize, Rings { in_rx, rec_tx, midi_rx, midi_ext_rx, midi_rec_tx, midi_rec_origen_tx, scope_tx });
-        match out_dev.build_output_stream(config, cb, |err| avisar(format!("error de audio: {err}")), None) {
-            Ok(s) => {
-                s.play()?;
-                streams.push(s);
-                Ok((engine, streams))
-            }
-            // Si el dispositivo no acepta el tamaño de buffer pedido, se usa el del sistema.
-            Err(_) if buffer > 0 => Self::abrir(cfg, 0),
-            Err(e) => Err(e.into()),
-        }
+        })
+    }
+
+    /// Un motor sin tarjeta de sonido (no abre ningún dispositivo): para medir la carga y para
+    /// pruebas. `nucleos` hilos para el procesamiento en paralelo (1: todo en un hilo).
+    pub fn sin_dispositivo(sample_rate: u32, nucleos: usize) -> Arc<Self> {
+        let (_, rec_rx) = rtrb::RingBuffer::new(1);
+        let (_, midi_rec_rx) = rtrb::RingBuffer::new(1);
+        let (midi_tx, _) = rtrb::RingBuffer::new(1);
+        let (midi_ext_tx, _) = rtrb::RingBuffer::new(1);
+        let (_, midi_rec_origen_rx) = rtrb::RingBuffer::new(1);
+        let (_, scope_rx) = rtrb::RingBuffer::new(1);
+        Self::construir(sample_rate, "ninguno", nucleos.clamp(1, MAX_HILOS), 0, None, Arc::new(AtomicU64::new(0)), Extremos { rec_rx, midi_rec_rx, midi_tx, midi_ext_tx, midi_rec_origen_rx, scope_rx })
     }
 
     pub fn beat_frames(&self) -> f64 {
@@ -957,95 +998,116 @@ impl Engine {
         fx_nuevos::SONANDO.store(playing, Relaxed);
         let secuencia = if offline { Events::new() } else { self.eventos_secuencia(out.len() as u64) };
         let ctx = Contexto { pos, end, playing, offline, ich, sr, bpm_now, live: &live, secuencia: &secuencia };
-        // Varios núcleos: las pistas que no reciben nada de otras (ni envíos, ni sidechain, ni
-        // salidas de un sampler; tampoco los buses) se procesan a la vez, cada una en su hilo, hasta
-        // el final de sus efectos. Después se mezclan en orden, como siempre.
+        // Varios núcleos, por niveles: nivel 0 son las pistas que no reciben nada de otras; cada
+        // pista que recibe (un bus por envíos, un canal de batería, la que usa otra como sidechain)
+        // va un nivel después de las que le llegan. Las de un mismo nivel se procesan a la vez,
+        // cada una en su hilo, hasta el final de sus efectos; después se mezclan en orden y sus
+        // envíos llegan a las del nivel siguiente. Así los buses también reparten el trabajo.
         let n = graph.len();
+        let mut nivel = [0u16; MAX_PISTAS_PARALELO];
         let mut paralelo = [false; MAX_PISTAS_PARALELO];
+        let mut max_nivel = 0u16;
         let especial = offline && (self.prefx.load(Relaxed) || self.prefader.load(Relaxed));
-        if let Some(pool) = self.pool.as_ref().filter(|_| self.multinucleo.load(Relaxed) && !especial && n >= 2 && n <= MAX_PISTAS_PARALELO) {
-            let mut recibe = [false; MAX_PISTAS_PARALELO];
-            for node in graph.iter() {
+        let pool = self.pool.as_ref().filter(|_| self.multinucleo.load(Relaxed) && !especial && n >= 2 && n <= MAX_PISTAS_PARALELO);
+        if pool.is_some() {
+            for (i, node) in graph.iter().enumerate() {
+                // La pista clave de un sidechain tiene que estar lista antes.
+                for fx in &node.fx {
+                    let k = fx.clave.load(Relaxed);
+                    if k > 0 && k - 1 < n && k - 1 != i {
+                        nivel[i] = nivel[i].max(nivel[k - 1] + 1);
+                    }
+                }
+                let l = nivel[i];
+                // El grafo está en orden: los destinos van después del origen.
                 for &(t, _) in &node.sends {
-                    if t < n {
-                        recibe[t] = true;
+                    if t < n && t > i {
+                        nivel[t] = nivel[t].max(l + 1);
                     }
                 }
                 if let Some(m) = &node.salidas {
                     for &d in &m.destinos {
-                        if d < n {
-                            recibe[d] = true;
+                        if d < n && d > i {
+                            nivel[d] = nivel[d].max(l + 1);
                         }
                     }
                 }
-                for fx in &node.fx {
-                    let k = fx.clave.load(Relaxed);
-                    if k > 0 && k - 1 < n {
-                        // La pista clave tiene que estar lista antes: va en orden.
-                        recibe[k - 1] = true;
-                    }
+                max_nivel = max_nivel.max(l);
+                // Las salidas de un sampler escriben en otros canales y el clic usa el estado del
+                // metrónomo: van en el hilo del audio.
+                paralelo[i] = node.salidas.is_none() && !node.click;
+            }
+        }
+        let medir = self.medir_hilos.load(Relaxed);
+        for lv in 0..=max_nivel {
+            let cuantos = (0..n).filter(|&i| nivel[i] == lv && paralelo[i]).count();
+            let en_paralelo = cuantos >= 2 && pool.is_some();
+            if let Some(pool) = pool.filter(|_| en_paralelo) {
+                let largo = out.len();
+                let (ctx, graph, paralelo, nivel) = (&ctx, &graph[..], &paralelo, &nivel);
+                let reloj = medir.then(std::time::Instant::now);
+                pool.install(|| {
+                    use rayon::prelude::*;
+                    graph.par_iter().enumerate().filter(|(i, _)| paralelo[*i] && nivel[*i] == lv).for_each(|(_, node)| {
+                        let inicio = medir.then(std::time::Instant::now);
+                        let mut t = [[0f32; 2]; BLOCK];
+                        self.pista_pre(node, graph, &mut t[..largo], ctx, false);
+                        if let (Some(i), Some(h)) = (inicio, rayon::current_thread_index()) {
+                            self.tiempo_hilos[h.min(MAX_HILOS - 1)].fetch_add(i.elapsed().as_nanos() as u64, Relaxed);
+                        }
+                    });
+                });
+                if let Some(r) = reloj {
+                    self.tiempo_paralelo.fetch_add(r.elapsed().as_nanos() as u64, Relaxed);
                 }
             }
             for (i, node) in graph.iter().enumerate() {
-                paralelo[i] = !node.bus && !recibe[i] && node.salidas.is_none() && !node.click && node.fx.iter().all(|f| f.clave.load(Relaxed) == 0);
-            }
-            if paralelo[..n].iter().filter(|x| **x).count() >= 2 {
-                let largo = out.len();
-                let (ctx, graph, paralelo) = (&ctx, &graph[..], &paralelo);
-                pool.install(|| {
-                    use rayon::prelude::*;
-                    graph.par_iter().enumerate().filter(|(i, _)| paralelo[*i]).for_each(|(_, node)| {
-                        let mut t = [[0f32; 2]; BLOCK];
-                        self.pista_pre(node, graph, &mut t[..largo], ctx, false);
-                    });
-                });
-            } else {
-                paralelo = [false; MAX_PISTAS_PARALELO];
-            }
-        }
-        for (i, node) in graph.iter().enumerate() {
-            let p = &node.params;
-            if paralelo[i] {
-                match node.salida.try_lock() {
-                    Ok(s) => tmp.copy_from_slice(&s[..tmp.len()]),
-                    Err(_) => tmp.fill([0.0; 2]),
+                if nivel[i] != lv {
+                    continue;
                 }
-            } else {
-                tmp.fill([0.0; 2]);
-                if !self.pista_pre(node, &graph, tmp, &ctx, elegida(&node.params)) {
+                let p = &node.params;
+                if en_paralelo && paralelo[i] {
+                    match node.salida.try_lock() {
+                        Ok(s) => tmp.copy_from_slice(&s[..tmp.len()]),
+                        Err(_) => tmp.fill([0.0; 2]),
+                    }
+                } else {
+                    tmp.fill([0.0; 2]);
+                    if !self.pista_pre(node, &graph, tmp, &ctx, elegida(&node.params)) {
+                        out.iter_mut().zip(tmp.iter()).for_each(|(o, s)| *o = [o[0] + s[0], o[1] + s[1]]);
+                        continue;
+                    }
+                }
+                // Render previo al fader de una pista: sin fader, panorama, automatización ni envíos.
+                if offline && self.prefader.load(Relaxed) && elegida(&node.params) {
                     out.iter_mut().zip(tmp.iter()).for_each(|(o, s)| *o = [o[0] + s[0], o[1] + s[1]]);
                     continue;
                 }
-            }
-            // Render previo al fader de una pista: sin fader, panorama, automatización ni envíos.
-            if offline && self.prefader.load(Relaxed) && elegida(&node.params) {
-                out.iter_mut().zip(tmp.iter()).for_each(|(o, s)| *o = [o[0] + s[0], o[1] + s[1]]);
-                continue;
-            }
-            // La automatización (modo lectura) mueve el fader y el panorama.
-            let read = playing && p.auto_read.load(Relaxed);
-            if let Some(v) = automation_at(&node.vol_auto, end).filter(|_| read) {
-                p.gain.set(fader_gain(v));
-            }
-            if let Some(v) = automation_at(&node.pan_auto, pos).filter(|_| read) {
-                p.pan.set(v);
-            }
-            // Exportando stems, solo las pistas elegidas van a la salida (los envíos se siguen calculando).
-            let to_out = if only.is_some() { elegida(&node.params) } else { node.to_master };
-            let mut audible = !p.mute.load(Relaxed) && (!any_solo || p.solo.load(Relaxed) || node.bus || only.is_some());
-            // Dim Solo: las que no están en solo se oyen bajitas (las silenciadas siguen calladas).
-            let mut ganancia = p.gain.get() * p.vca.get();
-            if !audible && !p.mute.load(Relaxed) && any_solo && self.dim_solo.load(Relaxed) && only.is_none() {
-                audible = true;
-                ganancia *= fx::db(self.dim_db.get().clamp(-60.0, 0.0));
-            }
-            if p.apply(tmp, ganancia, audible) {
-                if to_out {
-                    out.iter_mut().zip(tmp.iter()).for_each(|(o, s)| *o = [o[0] + s[0], o[1] + s[1]]);
+                // La automatización (modo lectura) mueve el fader y el panorama.
+                let read = playing && p.auto_read.load(Relaxed);
+                if let Some(v) = automation_at(&node.vol_auto, end).filter(|_| read) {
+                    p.gain.set(fader_gain(v));
                 }
-                for &(target, g) in &node.sends {
-                    if let Some(mut recv) = graph.get(target).and_then(|t| t.recv.try_lock().ok()) {
-                        recv.iter_mut().zip(tmp.iter()).for_each(|(r, s)| *r = [r[0] + s[0] * g, r[1] + s[1] * g]);
+                if let Some(v) = automation_at(&node.pan_auto, pos).filter(|_| read) {
+                    p.pan.set(v);
+                }
+                // Exportando stems, solo las pistas elegidas van a la salida (los envíos se siguen calculando).
+                let to_out = if only.is_some() { elegida(&node.params) } else { node.to_master };
+                let mut audible = !p.mute.load(Relaxed) && (!any_solo || p.solo.load(Relaxed) || node.bus || only.is_some());
+                // Dim Solo: las que no están en solo se oyen bajitas (las silenciadas siguen calladas).
+                let mut ganancia = p.gain.get() * p.vca.get();
+                if !audible && !p.mute.load(Relaxed) && any_solo && self.dim_solo.load(Relaxed) && only.is_none() {
+                    audible = true;
+                    ganancia *= fx::db(self.dim_db.get().clamp(-60.0, 0.0));
+                }
+                if p.apply(tmp, ganancia, audible) {
+                    if to_out {
+                        out.iter_mut().zip(tmp.iter()).for_each(|(o, s)| *o = [o[0] + s[0], o[1] + s[1]]);
+                    }
+                    for &(target, g) in &node.sends {
+                        if let Some(mut recv) = graph.get(target).and_then(|t| t.recv.try_lock().ok()) {
+                            recv.iter_mut().zip(tmp.iter()).for_each(|(r, s)| *r = [r[0] + s[0] * g, r[1] + s[1] * g]);
+                        }
                     }
                 }
             }
@@ -1563,5 +1625,62 @@ fn callback(e: Arc<Engine>, ch: usize, mut r: Rings) -> impl FnMut(&mut [f32], &
             let antes = e.carga.get();
             e.carga.set(if ahora > antes { ahora } else { antes + (ahora - antes) * 0.05 });
         }
+    }
+}
+
+#[cfg(test)]
+mod pruebas_paralelo {
+    use super::*;
+
+    /// Pistas con envíos a dos buses (uno manda al otro) y un sidechain: en varios núcleos tiene
+    /// que sonar igual que en uno solo.
+    fn grafo() -> Vec<Node> {
+        let audio = AudioBuf::new("p".into(), (0..48_000).map(|i| { let s = ((i as f32) * 0.031).sin() * 0.5; [s, -s] }).collect());
+        let nodo = |clips: Vec<Clip>, fx: Vec<FxKind>, sends: Vec<(usize, f32)>, bus: bool| Node {
+            params: Arc::new(Params::default()),
+            clips,
+            fx: fx.into_iter().map(|k| Arc::new(Fx::new(k, 48_000))).collect(),
+            synth: None,
+            sampler: None,
+            plugin: None,
+            input: None,
+            midi_puerto: None,
+            vol_auto: vec![],
+            pan_auto: vec![],
+            gain_auto: vec![],
+            sends,
+            to_master: true,
+            bus,
+            click: false,
+            recv: Node::recv_buffer(),
+            salida: Node::recv_buffer(),
+            salidas: None,
+        };
+        let mut g: Vec<Node> = (0..6).map(|k| nodo(vec![Clip::audio(audio.clone(), k * 100)], vec![FxKind::Eq, FxKind::Compressor], vec![(6 + k as usize % 2, 0.5)], false)).collect();
+        // La pista 5 usa la 0 como clave del compresor.
+        g[5].fx[1].clave.store(1, Relaxed);
+        g.push(nodo(vec![], vec![FxKind::Delay], vec![(7, 0.4)], true));
+        g.push(nodo(vec![], vec![FxKind::Delay], vec![], true));
+        g
+    }
+
+    fn sonar(nucleos: usize) -> Vec<[f32; 2]> {
+        let m = Engine::sin_dispositivo(48_000, nucleos);
+        m.graph.store(Arc::new(grafo()));
+        let mut todo = vec![];
+        let mut out = vec![[0f32; 2]; 128];
+        for b in 0..200 {
+            m.render(&mut out, b * 128, true, false, Live { audio: &[], midi: &[], origen: &[] }, None);
+            todo.extend_from_slice(&out);
+        }
+        todo
+    }
+
+    #[test]
+    fn en_paralelo_suena_igual_que_en_un_hilo() {
+        let (uno, varios) = (sonar(1), sonar(4));
+        let dif = uno.iter().zip(&varios).map(|(a, b)| (a[0] - b[0]).abs().max((a[1] - b[1]).abs())).fold(0f32, f32::max);
+        assert!(uno.iter().any(|s| s[0].abs() > 0.01), "la prueba no sonó");
+        assert!(dif < 1e-4, "diferencia {dif}");
     }
 }
