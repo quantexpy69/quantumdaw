@@ -551,7 +551,7 @@ impl Patron {
     }
 
     fn dibujar(&self, cr: &cairo::Context, ancho: f64, _alto: f64) {
-        cr.set_source_rgb(0.110, 0.110, 0.110);
+        cr.set_source_rgb(0.149, 0.149, 0.149);
         let _ = cr.paint();
         let Some((k, j, _, offset, _)) = self.region() else {
             cr.set_source_rgba(0.62, 0.62, 0.62, 1.0);
@@ -574,7 +574,7 @@ impl Patron {
             let (r, g, b) = COLORES[c % COLORES.len()];
             // Nombre del carril.
             if c == self.carril.get() {
-                cr.set_source_rgba(0.29, 0.48, 0.82, 0.22);
+                cr.set_source_rgba(0.094, 0.467, 0.949, 0.22);
                 cr.rectangle(0.0, y, NOMBRES, ALTO_CARRIL);
                 let _ = cr.fill();
             }

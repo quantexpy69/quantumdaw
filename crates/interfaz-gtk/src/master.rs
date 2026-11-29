@@ -128,7 +128,7 @@ impl Master {
     }
 
     fn dibujar(&self, cr: &cairo::Context, w: f64, h: f64) {
-        cr.set_source_rgb(0.110, 0.110, 0.110);
+        cr.set_source_rgb(0.149, 0.149, 0.149);
         let _ = cr.paint();
         let Some(mo) = &self.e.motor else { return };
         let med = &mo.motor.medidor;
@@ -197,7 +197,7 @@ impl Master {
         texto(cr, gx + 6.0, yo - 4.0, &format!("Objetivo {obj_lufs:.0} LUFS"), 8.5, false);
         let historia = self.historia.borrow();
         if historia.len() > 1 {
-            cr.set_source_rgb(0.29, 0.48, 0.82);
+            cr.set_source_rgb(0.094, 0.467, 0.949);
             cr.set_line_width(1.8);
             for (i, l) in historia.iter().enumerate() {
                 let x = gx + gw - (historia.len() - 1 - i) as f64 / (HISTORIA - 1) as f64 * gw;

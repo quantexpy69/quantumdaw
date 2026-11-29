@@ -58,51 +58,38 @@ fn db_txt(gain: f32) -> String {
     if gain <= 1e-6 { "−∞".into() } else { format!("{:+.1}", 20.0 * gain.log10()) }
 }
 
-/// Las ranuras de efectos (inserts) de cada tira: desde dónde y alto de cada una.
-const INSERTS: f64 = 84.0;
+/// Alto de cada ranura (insert, envío, entrada/salida) y de la franja con el título de cada sección.
 const RANURA: f64 = 16.0;
+const ETIQ: f64 = 13.0;
+/// Alto de la placa con el nombre (abajo) y de la fila de lecturas (volumen y pico).
+const PLACA: f64 = 22.0;
+const LECTURAS: f64 = 20.0;
 
-/// Texto de ruteo de la pista `k`: salida y envíos («→ Bus 1 · 2 env.»).
-fn ruteo_de(pistas: &[nucleo::pista::Pista], k: usize) -> String {
+/// Texto de la salida de la pista `k` («→ Master», «→ Bus 1»).
+fn salida_de(pistas: &[nucleo::pista::Pista], k: usize) -> String {
     let p = &pistas[k];
-    let mut salida = match p.salida.and_then(|s| pistas.get(s)) {
+    let salida = match p.salida.and_then(|s| pistas.get(s)) {
         Some(b) => b.nombre.clone(),
         None => "Master".into(),
     };
-    if salida.chars().count() > 9 {
-        salida = salida.chars().take(8).collect::<String>() + "…";
+    corto(&salida, 12)
+}
+
+/// Texto de la entrada de la pista `k`: canales de la interfaz, teclado MIDI o nada.
+fn entrada_de(pistas: &[nucleo::pista::Pista], k: usize) -> String {
+    use nucleo::pista::{EntradaAudio, TipoPista};
+    let p = &pistas[k];
+    if p.bus {
+        return "Envíos".into();
     }
-    let flecha = if p.bus { "BUS ·" } else { "Sale:" };
-    if p.envios.is_empty() { format!("{flecha} {salida}") } else { format!("{flecha} {salida} · {}", p.envios.len()) }
-}
-
-/// Alto máximo del fader (y su vúmetro): al agrandar el mixer, el lugar que sobra va a más ranuras
-/// de inserts y a los envíos, como en una consola, en vez de estirar el fader.
-const FADER_MAX: f64 = 230.0;
-/// Hasta cuántos inserts y envíos se muestran por tira.
-const MAX_INSERTS: usize = 10;
-const MAX_ENVIOS: usize = 10;
-
-/// Cuántas ranuras de inserts y de envíos caben en una tira de alto `h`.
-fn ranuras(h: f64) -> (usize, usize) {
-    if compacto(h) {
-        return (0, 0);
+    match p.tipo {
+        TipoPista::Instrumento => corto(p.teclado.as_deref().unwrap_or("MIDI: todos"), 12),
+        _ => match p.entrada {
+            EntradaAudio::Ninguna => "sin entrada".into(),
+            EntradaAudio::Mono(c) => format!("In {}", c + 1),
+            EntradaAudio::Estereo(c) => format!("In {}-{}", c + 1, c + 2),
+        },
     }
-    let libre = h - 34.0 - 14.0 - FADER_MAX - INSERTS - RANURA - 4.0;
-    let total = (libre / RANURA).floor().max(0.0) as usize;
-    let ins = total.clamp(2, MAX_INSERTS);
-    // Los envíos llevan su título («Envíos»): una ranura más.
-    let env = total.saturating_sub(ins + 1).min(MAX_ENVIOS);
-    (ins, env)
-}
-
-/// Desde dónde empiezan los envíos (su título) y el ruteo.
-fn y_envios(h: f64) -> f64 {
-    INSERTS + ranuras(h).0 as f64 * RANURA + 4.0
-}
-fn y_ruteo(h: f64) -> f64 {
-    let (_, env) = ranuras(h);
-    y_envios(h) + if env > 0 { (env + 1) as f64 * RANURA } else { 0.0 }
 }
 
 /// Envíos de la pista `k`: nombre del destino, nivel y modo (`ENVIO_PRE`, `ENVIO_APAGADO`).
@@ -110,17 +97,108 @@ fn envios_de(pistas: &[nucleo::pista::Pista], k: usize) -> Vec<(String, f32, u8)
     pistas[k].envios.iter().enumerate().map(|(i, &(d, nivel))| (pistas.get(d).map_or_else(|| "?".into(), |b| b.nombre.clone()), nivel, pistas[k].modo_envio(i))).collect()
 }
 
-/// Zona del fader en una tira de alto `h`: desde y hasta.
-fn zona_fader(h: f64) -> (f64, f64) {
-    // Aunque sobre lugar (con todas las ranuras ya a la vista), el fader no pasa de un 30 % más de
-    // su alto máximo: queda abajo, del tamaño de siempre.
-    if compacto(h) { (INSERTS + 14.0, h - 34.0) } else { ((y_ruteo(h) + RANURA + 14.0).max(h - 34.0 - FADER_MAX * 1.3), h - 34.0) }
+fn corto(t: &str, n: usize) -> String {
+    if t.chars().count() > n { t.chars().take(n - 1).collect::<String>() + "…" } else { t.to_string() }
 }
 
-/// Con poco alto (el mixer en el panel de abajo, muy bajo) no se muestran inserts ni ruteo: el
-/// fader ocupa ese lugar (los inserts se editan igual desde el botón FX de la pista o el inspector).
-fn compacto(h: f64) -> bool {
-    h < 300.0
+/// Alto máximo del fader: al agrandar el mixer, lo que sobra va a más inserts (F–J).
+const FADER_MAX: f64 = 260.0;
+/// Alto mínimo del fader con las secciones a la vista.
+const FADER_MIN: f64 = 140.0;
+
+/// Dónde va cada sección de una tira de alto `h`, de arriba abajo como en una consola: inserts,
+/// envíos, entrada/salida, automatización, panorama, botones, fader con medidor, lecturas y nombre.
+/// Con poco alto se dejan afuera secciones (primero la automatización, después los envíos…).
+#[derive(Clone, Copy)]
+struct Disp {
+    ins_y: f64,
+    n_ins: usize,
+    env_y: f64,
+    n_env: usize,
+    io_y: Option<f64>,
+    auto_y: Option<f64>,
+    pan_y: f64,
+    botones_y: f64,
+    f0: f64,
+    f1: f64,
+    lect_y: f64,
+    placa_y: f64,
+}
+
+fn disp(h: f64) -> Disp {
+    let placa_y = h - PLACA - 2.0;
+    let lect_y = placa_y - LECTURAS;
+    let seccion = |n: usize| ETIQ + n as f64 * RANURA + 4.0;
+    // Lo que va siempre: panorama (40), botones (24) y el fader.
+    let base = 6.0 + 40.0 + 24.0 + 12.0;
+    let libre = lect_y - 8.0 - base;
+    let compacto = h < 300.0;
+    let (mut n_ins, mut n_env, mut io, mut auto) = (0usize, 0usize, false, false);
+    if !compacto {
+        let mut usado = 0.0;
+        for paso in 0..4 {
+            let extra = match paso {
+                0 => seccion(5),
+                1 => seccion(2),
+                2 => seccion(5),
+                _ => seccion(1),
+            };
+            if libre - usado - extra < FADER_MIN {
+                break;
+            }
+            usado += extra;
+            match paso {
+                0 => n_ins = 5,
+                1 => io = true,
+                2 => n_env = 5,
+                _ => auto = true,
+            }
+        }
+        // Con mucho lugar, los inserts F–J.
+        if auto && libre - usado - 5.0 * RANURA > FADER_MAX {
+            n_ins = 10;
+        }
+    }
+    let mut y = 6.0;
+    let ins_y = y;
+    if n_ins > 0 {
+        y += seccion(n_ins);
+    }
+    let env_y = y;
+    if n_env > 0 {
+        y += seccion(n_env);
+    }
+    let io_y = io.then_some(y);
+    if io {
+        y += seccion(2);
+    }
+    let auto_y = auto.then_some(y);
+    if auto {
+        y += seccion(1);
+    }
+    let pan_y = y + 18.0;
+    let botones_y = y + 40.0;
+    let f1 = lect_y - 12.0;
+    let f0 = (botones_y + 24.0 + 12.0).max(f1 - FADER_MAX * 1.3);
+    Disp { ins_y, n_ins, env_y, n_env, io_y, auto_y, pan_y, botones_y, f0, f1, lect_y, placa_y }
+}
+
+impl Disp {
+    /// La ranura de inserts bajo la y.
+    fn insert_en(&self, y: f64) -> Option<usize> {
+        let y0 = self.ins_y + ETIQ;
+        (self.n_ins > 0 && y >= y0 && y < y0 + self.n_ins as f64 * RANURA).then(|| ((y - y0) / RANURA) as usize)
+    }
+    fn envio_en(&self, y: f64) -> Option<usize> {
+        let y0 = self.env_y + ETIQ;
+        (self.n_env > 0 && y >= y0 && y < y0 + self.n_env as f64 * RANURA).then(|| ((y - y0) / RANURA) as usize)
+    }
+    fn io_en(&self, y: f64) -> bool {
+        self.io_y.is_some_and(|y0| y >= y0 + ETIQ && y < y0 + ETIQ + 2.0 * RANURA)
+    }
+    fn auto_en(&self, y: f64) -> bool {
+        self.auto_y.is_some_and(|y0| y >= y0 + ETIQ && y < y0 + ETIQ + RANURA)
+    }
 }
 
 impl Mixer {
@@ -233,7 +311,7 @@ impl Mixer {
             }
             // Doble clic en el fader de un VCA: a 0 dB.
             if let Some(i) = m.vca_en(x) {
-                if y > zona_fader(m.area.height() as f64).0 - 8.0 {
+                if y > disp(m.area.height() as f64).f0 - 8.0 {
                     if let Some(v) = m.e.vcas.borrow_mut().get_mut(i) {
                         v.ganancia = 1.0;
                     }
@@ -244,7 +322,7 @@ impl Mixer {
             }
             let Some((tira, zona)) = m.tira_en(x, y) else { return };
             // Doble clic en el nombre: cambiarlo.
-            if y < 28.0 && tira.is_some() {
+            if zona == Zona::Nombre && tira.is_some() {
                 let _ = m.area.activate_action("app.renombrar", None);
                 return;
             }
@@ -271,7 +349,7 @@ impl Mixer {
                 Zona::Pan => format!("pan:{i}"),
                 Zona::Inserts => {
                     let cadena = tira.map_or(crate::efectos_ui::Cadena::Master, crate::efectos_ui::Cadena::Pista);
-                    crate::rack::menu_insert(&m.e, &m.area, x, y, cadena, ((y - INSERTS) / RANURA) as usize);
+                    crate::rack::menu_insert(&m.e, &m.area, x, y, cadena, disp(m.area.height() as f64).insert_en(y).unwrap_or(0));
                     return;
                 }
                 Zona::Envio(e_i) => {
@@ -343,7 +421,8 @@ impl Mixer {
         texto(cr, x0 + w / 2.0, 20.0, &nombre, 10.5, true, true);
         cr.set_source_rgba(0.62, 0.62, 0.62, 1.0);
         texto(cr, x0 + w / 2.0, 38.0, &format!("{n} pista{}", if n == 1 { "" } else { "s" }), 8.5, false, true);
-        redondeado(cr, x0 + 10.0, 54.0, w - 20.0, 22.0, 6.0);
+        let d = disp(h);
+        redondeado(cr, x0 + 10.0, d.botones_y, w - 20.0, 18.0, 3.0);
         if v.mute {
             cr.set_source_rgb(0.85, 0.64, 0.23);
         } else {
@@ -351,8 +430,8 @@ impl Mixer {
         }
         let _ = cr.fill();
         cr.set_source_rgba(1.0, 1.0, 1.0, if v.mute { 1.0 } else { 0.8 });
-        texto(cr, x0 + w / 2.0, 69.0, "M", 10.0, true, true);
-        let (f0, f1) = zona_fader(h);
+        texto(cr, x0 + w / 2.0, d.botones_y + 13.0, "M", 10.0, true, true);
+        let (f0, f1) = (d.f0, d.f1);
         let pos_y = |pos: f64| f1 - pos * (f1 - f0);
         let fx = x0 + w / 2.0 - 2.0;
         cr.set_source_rgba(0.56, 0.56, 0.56, 1.0);
@@ -396,24 +475,29 @@ impl Mixer {
             }
             (Some(k), k as f64 * ANCHO - self.hadj.value(), ANCHO)
         };
-        let (f0, f1) = zona_fader(h);
-        let zona = if (26.0..=56.0).contains(&y) {
+        let d = disp(h);
+        let zona = if y >= d.placa_y {
+            Zona::Nombre
+        } else if y >= d.pan_y - 15.0 && y < d.botones_y - 2.0 {
             Zona::Pan
-        } else if (54.0..=76.0).contains(&y) && tira.is_some() {
-            let tercio = (w - 20.0) / 3.0;
-            if x < x0 + 10.0 + tercio { Zona::Monitor } else if x < x0 + 10.0 + 2.0 * tercio { Zona::Mute } else { Zona::Solo }
-        } else if !compacto(h) && y >= INSERTS && y < INSERTS + ranuras(h).0 as f64 * RANURA {
+        } else if y >= d.botones_y && y <= d.botones_y + 20.0 && tira.is_some() {
+            let cuarto = (w - 12.0) / 4.0;
+            match ((x - x0 - 6.0) / cuarto).floor() as i32 {
+                i32::MIN..=0 => Zona::Arm,
+                1 => Zona::Monitor,
+                2 => Zona::Mute,
+                _ => Zona::Solo,
+            }
+        } else if d.insert_en(y).is_some() {
             Zona::Inserts
-        } else if let Some(i) = tira.filter(|_| !compacto(h)).and_then(|k| {
+        } else if let (Some(k), Some(i)) = (tira, d.envio_en(y)) {
             let n = self.e.pistas.borrow().get(k).map_or(0, |p| p.envios.len());
-            let fila = ((y - y_envios(h)) / RANURA).floor() as i64 - 1;
-            (y >= y_envios(h) && fila >= 0 && (fila as usize) < n.min(ranuras(h).1)).then_some(fila as usize)
-        }) {
-            Zona::Envio(i)
-        } else if !compacto(h) && y >= y_envios(h) && y < y_ruteo(h) + RANURA + 2.0 && tira.is_some() {
-            // Envíos y ruteo: se editan en los ajustes de la pista.
+            if i < n { Zona::Envio(i) } else { Zona::Ruteo }
+        } else if tira.is_some() && d.io_en(y) {
             Zona::Ruteo
-        } else if y >= f0 - 8.0 && y <= f1 + 8.0 {
+        } else if tira.is_some() && d.auto_en(y) {
+            Zona::Auto
+        } else if y >= d.f0 - 8.0 && y <= d.f1 + 8.0 {
             Zona::Fader
         } else {
             Zona::Nada
@@ -424,8 +508,8 @@ impl Mixer {
     fn presionar(&self, x: f64, y: f64) {
         if let Some(i) = self.vca_en(x) {
             let h = self.area.height() as f64;
-            let (f0, f1) = zona_fader(h);
-            if (54.0..=76.0).contains(&y) {
+            let Disp { f0, f1, botones_y, .. } = disp(h);
+            if (botones_y..=botones_y + 20.0).contains(&y) {
                 if let Some(v) = self.e.vcas.borrow_mut().get_mut(i) {
                     v.mute = !v.mute;
                 }
@@ -467,8 +551,9 @@ impl Mixer {
                     Some(k) => self.e.pistas.borrow().get(k).map_or(0, |p| p.fx.len()),
                     None => self.e.motor.as_ref().map_or(0, |m| m.motor.master_fx.load().len()),
                 };
-                let ranura = ((y - INSERTS) / RANURA) as usize;
-                let r = ranuras(self.area.height() as f64).0;
+                let d = disp(self.area.height() as f64);
+                let ranura = d.insert_en(y).unwrap_or(0);
+                let r = d.n_ins;
                 self.area.queue_draw();
                 if ranura < n && !(ranura == r - 1 && n > r) {
                     crate::rack::editor_rapido(&self.e, &self.area, x, y, cadena, ranura);
@@ -488,7 +573,21 @@ impl Mixer {
                     return;
                 }
             }
-            Zona::Monitor | Zona::Mute | Zona::Solo => {
+            Zona::Auto => {
+                // Modo de automatización: leer → escribir → apagada → leer.
+                if let Some(k) = tira
+                    && let Some(p) = self.e.pistas.borrow_mut().get_mut(k)
+                {
+                    (p.auto_apagada, p.auto_escribir) = match (p.auto_apagada, p.auto_escribir) {
+                        (false, false) => (false, true),
+                        (false, true) => (true, false),
+                        _ => (false, false),
+                    };
+                    p.params.auto_read.store(!p.auto_apagada && p.tiene_auto(), Relaxed);
+                    self.e.cambios.set(true);
+                }
+            }
+            Zona::Arm | Zona::Monitor | Zona::Mute | Zona::Solo => {
                 if let Some(p) = &params {
                     let de = |p| bandera(p, &zona);
                     let nuevo = !de(p).load(Relaxed);
@@ -506,7 +605,7 @@ impl Mixer {
                     self.e.cambios.set(true);
                 }
             }
-            Zona::Nada => {}
+            Zona::Nada | Zona::Nombre => {}
         }
         self.area.queue_draw();
     }
@@ -516,7 +615,7 @@ impl Mixer {
         let Some(a) = ar.as_ref() else { return };
         let h = self.area.height() as f64;
         if let Some(i) = a.vca {
-            let (f0, f1) = zona_fader(h);
+            let Disp { f0, f1, .. } = disp(h);
             let pos = (a.inicial as f64 - dy / (f1 - f0) * if fino { 0.2 } else { 1.0 }).clamp(0.0, 1.0) as f32;
             if let Some(v) = self.e.vcas.borrow_mut().get_mut(i) {
                 v.ganancia = engine::fader_gain(pos);
@@ -537,7 +636,7 @@ impl Mixer {
             self.area.queue_draw();
             return;
         }
-        let (f0, f1) = zona_fader(h);
+        let Disp { f0, f1, .. } = disp(h);
         let escala = if fino { 0.2 } else { 1.0 };
         let master = self.e.motor.as_ref().map(|m| m.motor.clone());
         let (gain, pan): (&engine::AtomicF32, &engine::AtomicF32);
@@ -569,7 +668,7 @@ impl Mixer {
     }
 
     fn dibujar(&self, cr: &cairo::Context, ancho: f64, alto: f64) {
-        cr.set_source_rgb(0.110, 0.110, 0.110);
+        cr.set_source_rgb(0.149, 0.149, 0.149);
         let _ = cr.paint();
         let pistas = self.e.pistas.borrow();
         let niveles = self.e.niveles.borrow();
@@ -585,7 +684,8 @@ impl Mixer {
             }
             let c = p.color;
             let rgb = (((c >> 16) & 255) as f64 / 255.0, ((c >> 8) & 255) as f64 / 255.0, (c & 255) as f64 / 255.0);
-            self.tira(cr, x0, ANCHO, alto, &format!("{}  {}", k + 1, p.nombre), rgb, &p.params, niveles.get(k).copied().unwrap_or(0.0), elegida == Some(k), true, Some(&p.fx), Some(&ruteo_de(&pistas, k)), &envios_de(&pistas, k));
+            let auto = if p.auto_escribir { "escribir" } else if p.auto_apagada { "apagada" } else { "leer" };
+            self.tira(cr, x0, ANCHO, alto, &InfoTira { nombre: &p.nombre, numero: Some(k + 1), color: rgb, params: &p.params, nivel: niveles.get(k).copied().unwrap_or(0.0), elegida: elegida == Some(k), con_botones: true, fx: Some(&p.fx), io: Some((entrada_de(&pistas, k), salida_de(&pistas, k))), auto: Some(auto), envios: envios_de(&pistas, k) });
             // Grupo: una franja de su color bajo el color de la pista, continua entre sus tiras.
             if let Some(g) = p.grupo.and_then(|g| self.e.grupos.borrow().get(g).map(|g| g.color)) {
                 cr.set_source_rgb(((g >> 16) & 255) as f64 / 255.0, ((g >> 8) & 255) as f64 / 255.0, (g & 255) as f64 / 255.0);
@@ -618,166 +718,217 @@ impl Mixer {
         cr.rectangle(ancho - MASTER, 0.0, 1.0, alto);
         let _ = cr.fill();
         if let Some(m) = &self.e.motor {
-            self.tira(cr, ancho - MASTER, MASTER, alto, "MASTER", (0.36, 0.55, 0.95), &m.motor.master, self.e.nivel_master.get(), false, false, Some(&m.motor.master_fx.load()), None, &[]);
+            let fx = m.motor.master_fx.load();
+            self.tira(cr, ancho - MASTER, MASTER, alto, &InfoTira { nombre: "MASTER", numero: None, color: (0.50, 0.52, 0.56), params: &m.motor.master, nivel: self.e.nivel_master.get(), elegida: false, con_botones: false, fx: Some(&fx), io: None, auto: None, envios: vec![] });
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn tira(&self, cr: &cairo::Context, x0: f64, w: f64, h: f64, nombre: &str, (r, g, b): (f64, f64, f64), p: &engine::Params, nivel: f32, elegida: bool, con_ms: bool, fx: Option<&[Arc<engine::Fx>]>, ruteo: Option<&str>, envios: &[(String, f32, u8)]) {
-        // Cada tira es un módulo de equipo: panel negro con tornillos, el color de la pista arriba y,
-        // si está elegida, apenas más clara.
-        crate::perilla::panel(cr, x0, 0.0, w, h);
-        if elegida {
-            cr.set_source_rgba(1.0, 1.0, 1.0, 0.05);
-            cr.rectangle(x0 + 1.0, 0.0, w - 2.0, h);
-            let _ = cr.fill();
-        }
-        cr.set_source_rgb(r, g, b);
-        cr.rectangle(x0 + 12.0, 1.5, w - 24.0, 3.0);
+    /// Una tira de canal, de arriba abajo como en una consola: inserts, envíos, entrada/salida,
+    /// automatización, panorama, botones R I M S, fader con medidor y escala, lecturas y la placa con
+    /// el nombre. El fondo lleva un tinte del color de la pista.
+    fn tira(&self, cr: &cairo::Context, x0: f64, w: f64, h: f64, t: &InfoTira) {
+        let (r, g, b) = t.color;
+        let d = disp(h);
+        let p = t.params;
+        // Fondo gris oscuro con un tinte del color de la pista; divisorias de 1 px.
+        let mezcla = |base: f64, c: f64, k: f64| base * (1.0 - k) + c * k;
+        let tinte = if t.elegida { 0.22 } else { 0.13 };
+        cr.set_source_rgb(mezcla(0.17, r, tinte), mezcla(0.17, g, tinte), mezcla(0.17, b, tinte));
+        cr.rectangle(x0, 0.0, w, h);
         let _ = cr.fill();
-        let mut corto = nombre.to_string();
-        if corto.chars().count() > 12 {
-            corto = corto.chars().take(11).collect::<String>() + "…";
-        }
-        cr.set_source_rgb(0.91, 0.91, 0.91);
-        texto(cr, x0 + w / 2.0, 20.0, &corto, 11.5, true, true);
-        // Panorama: una perilla de equipo (sale del centro), con su valor al costado.
-        let pan = p.pan.get() as f64;
-        crate::perilla::dibujar_perilla(cr, x0 + w / 2.0, 41.0, 10.5, (pan + 1.0) / 2.0, true, crate::perilla::GRAFITO, &[]);
-        let pan_txt = if pan.abs() < 0.02 { "C".to_string() } else if pan < 0.0 { format!("L{:.0}", -pan * 100.0) } else { format!("R{:.0}", pan * 100.0) };
-        cr.set_source_rgba(0.75, 0.77, 0.82, 1.0);
-        texto(cr, x0 + w - 16.0, 45.0, &pan_txt, 8.5, true, true);
-        cr.set_source_rgba(0.6, 0.62, 0.68, 0.9);
-        texto(cr, x0 + 15.0, 45.0, "PAN", 7.5, true, true);
-        // M y S.
-        if con_ms {
-            let botones = [("I", p.monitor.load(Relaxed), (0.3, 0.72, 0.42)), ("M", p.mute.load(Relaxed), (0.85, 0.64, 0.23)), ("S", p.solo.load(Relaxed), (0.23, 0.43, 0.88))];
-            // Teclas de equipo, las tres del mismo tamaño.
-            for (i, (t, activo, luz)) in botones.into_iter().enumerate() {
-                let tercio = (w - 20.0) / 3.0;
-                let bx = x0 + 10.0 + i as f64 * tercio + 1.5;
-                crate::perilla::tecla(cr, bx, 60.0, tercio - 3.0, 18.0, t, activo, luz, 10.0);
-            }
-        }
-        // Inserts: las ranuras de efectos (clic: agregar o editar en el panel).
-        let (n_ins, n_env) = ranuras(h);
-        if let Some(fx) = fx.filter(|_| !compacto(h)) {
-            for i in 0..n_ins {
-                let y = INSERTS + i as f64 * RANURA;
+        cr.set_source_rgba(1.0, 1.0, 1.0, 0.06);
+        cr.rectangle(x0, 0.0, 1.0, h);
+        let _ = cr.fill();
+        cr.set_source_rgb(0.05, 0.05, 0.05);
+        cr.rectangle(x0 + w - 1.0, 0.0, 1.0, h);
+        let _ = cr.fill();
+        cr.set_source_rgb(r, g, b);
+        cr.rectangle(x0, 0.0, w - 1.0, 3.0);
+        let _ = cr.fill();
+        // Inserts.
+        if let Some(fx) = t.fx.filter(|_| d.n_ins > 0) {
+            seccion(cr, x0, w, d.ins_y, if d.n_ins > 5 { "INSERTS A–J" } else { "INSERTS A–E" });
+            for i in 0..d.n_ins {
+                let y = d.ins_y + ETIQ + i as f64 * RANURA;
                 let f = fx.get(i);
-                let encendido = f.is_some_and(|f| !f.bypass.load(Relaxed));
-                // Ranura hundida; con efecto, su LED (verde encendido, apagado oscuro).
-                crate::perilla::ranura(cr, x0 + 8.0, y, w - 16.0, RANURA - 2.0, f.map(|_| (encendido, (0.3, 0.9, 0.45))));
-                let t = match f {
-                    Some(f) => {
-                        let mut n = f.nombre().to_string();
-                        if n.chars().count() > 11 {
-                            n = n.chars().take(10).collect::<String>() + "…";
-                        }
-                        n
-                    }
-                    None if i == fx.len() => "+".into(),
-                    None => String::new(),
+                let mas = i == d.n_ins - 1 && fx.len() > d.n_ins;
+                let (texto_r, luz) = match f {
+                    _ if mas => (format!("+{} más", fx.len() - (d.n_ins - 1)), None),
+                    Some(f) => (corto(f.nombre(), 11), Some(!f.bypass.load(Relaxed))),
+                    None => (String::new(), None),
                 };
-                if i == n_ins - 1 && fx.len() > n_ins {
-                    cr.set_source_rgba(0.91, 0.91, 0.91, 0.9);
-                    texto(cr, x0 + w / 2.0, y + 11.0, &format!("+{} más", fx.len() - (n_ins - 1)), 8.5, false, true);
-                    continue;
-                }
-                cr.set_source_rgba(0.91, 0.91, 0.91, if f.is_some() { 0.95 } else { 0.45 });
-                texto(cr, x0 + w / 2.0, y + 11.0, &t, 8.5, false, true);
+                casilla(cr, x0, w, y, &texto_r, luz, f.is_some() || mas);
             }
         }
-        // Ruteo: a dónde sale y cuántos envíos tiene (clic: salida, envíos y ajustes de la pista).
-        // Envíos: destino y nivel de cada uno, con una barrita del nivel.
-        if n_env > 0 && ruteo.is_some() {
-            let y = y_envios(h);
-            cr.set_source_rgba(0.62, 0.62, 0.62, 1.0);
-            texto(cr, x0 + w / 2.0, y + 11.0, "ENVÍOS", 7.5, true, true);
-            for i in 0..n_env {
-                let y = y + (i + 1) as f64 * RANURA;
-                crate::perilla::ranura(cr, x0 + 8.0, y, w - 16.0, RANURA - 2.0, None);
-                match envios.get(i) {
+        // Envíos: destino y nivel (una línea abajo: post ámbar, pre verde agua, apagado gris).
+        if d.n_env > 0 && t.io.is_some() {
+            seccion(cr, x0, w, d.env_y, "ENVÍOS A–E");
+            for i in 0..d.n_env {
+                let y = d.env_y + ETIQ + i as f64 * RANURA;
+                match t.envios.get(i) {
                     Some((nombre, nivel, modo)) => {
                         let apagado = modo & nucleo::pista::ENVIO_APAGADO != 0;
                         let pre = modo & nucleo::pista::ENVIO_PRE != 0;
-                        let ancho_n = (w - 16.0) * engine::fader_pos(*nivel).clamp(0.0, 1.0) as f64;
-                        cr.rectangle(x0 + 8.0, y + RANURA - 4.0, ancho_n, 2.0);
-                        // Nivel como una línea abajo: post ámbar, pre verde agua, apagado gris.
+                        let n = if pre { format!("pre {}", corto(nombre, 8)) } else { corto(nombre, 11) };
+                        casilla(cr, x0, w, y, &n, None, !apagado);
+                        let ancho_n = (w - 14.0) * engine::fader_pos(*nivel).clamp(0.0, 1.0) as f64;
+                        cr.rectangle(x0 + 7.0, y + RANURA - 4.5, ancho_n, 1.5);
                         match (apagado, pre) {
                             (true, _) => cr.set_source_rgba(0.5, 0.5, 0.55, 0.4),
                             (false, true) => cr.set_source_rgb(0.25, 0.8, 0.75),
                             _ => cr.set_source_rgb(0.95, 0.68, 0.25),
                         }
                         let _ = cr.fill();
-                        let mut n = nombre.clone();
-                        if n.chars().count() > 9 {
-                            n = n.chars().take(8).collect::<String>() + "…";
-                        }
-                        if pre {
-                            n = format!("PRE {n}");
-                        }
-                        cr.set_source_rgba(0.91, 0.91, 0.91, if apagado { 0.4 } else { 0.95 });
-                        texto(cr, x0 + w / 2.0, y + 11.0, &n, 8.5, false, true);
                     }
-                    None if i == envios.len() => {
-                        cr.set_source_rgba(0.91, 0.91, 0.91, 0.45);
-                        texto(cr, x0 + w / 2.0, y + 11.0, "+", 8.5, false, true);
-                    }
-                    None => {}
+                    None => casilla(cr, x0, w, y, "", None, false),
                 }
             }
         }
-        if let Some(t) = ruteo.filter(|_| !compacto(h)) {
-            let y = y_ruteo(h);
-            crate::perilla::ranura(cr, x0 + 8.0, y, w - 16.0, RANURA - 2.0, None);
-            cr.set_source_rgba(0.85, 0.89, 0.97, 0.95);
-            texto(cr, x0 + w / 2.0, y + 11.0, t, 8.5, false, true);
+        // Entrada y salida.
+        if let (Some(y0), Some((ent, sal))) = (d.io_y, &t.io) {
+            seccion(cr, x0, w, y0, "E / S");
+            casilla(cr, x0, w, y0 + ETIQ, ent, None, true);
+            casilla(cr, x0, w, y0 + ETIQ + RANURA, sal, None, true);
         }
-        // Fader con escala y medidor.
-        let (f0, f1) = zona_fader(h);
+        // Automatización.
+        if let (Some(y0), Some(modo)) = (d.auto_y, t.auto) {
+            seccion(cr, x0, w, y0, "AUTO");
+            casilla(cr, x0, w, y0 + ETIQ, modo, None, true);
+            if modo == "escribir" {
+                cr.set_source_rgb(0.90, 0.30, 0.25);
+                cr.arc(x0 + w - 13.0, y0 + ETIQ + 7.5, 2.5, 0.0, 2.0 * PI);
+                let _ = cr.fill();
+            }
+        }
+        // Panorama: perilla a la izquierda y su valor en una caja a la derecha.
+        let pan = p.pan.get() as f64;
+        crate::perilla::dibujar_perilla(cr, x0 + 20.0, d.pan_y, 10.0, (pan + 1.0) / 2.0, true, crate::perilla::GRAFITO, &[]);
+        let pan_txt = if pan.abs() < 0.02 { "C".to_string() } else if pan < 0.0 { format!("<{:.0}", -pan * 100.0) } else { format!("{:.0}>", pan * 100.0) };
+        lectura(cr, x0 + 36.0, d.pan_y - 8.0, w - 42.0, &pan_txt, (0.85, 0.87, 0.90));
+        // Botones R I M S, los cuatro del mismo tamaño.
+        if t.con_botones {
+            let botones = [("R", p.arm.load(Relaxed), (0.86, 0.26, 0.22)), ("I", p.monitor.load(Relaxed), (0.30, 0.72, 0.42)), ("M", p.mute.load(Relaxed), (0.85, 0.64, 0.23)), ("S", p.solo.load(Relaxed), (0.094, 0.467, 0.949))];
+            let cuarto = (w - 12.0) / 4.0;
+            for (i, (letra, activo, luz)) in botones.into_iter().enumerate() {
+                crate::perilla::tecla(cr, x0 + 6.0 + i as f64 * cuarto + 1.0, d.botones_y, cuarto - 2.0, 18.0, letra, activo, luz, 9.5);
+            }
+        }
+        // Fader con escala a la izquierda y el medidor a la derecha.
+        let (f0, f1) = (d.f0, d.f1);
         let pos_y = |pos: f64| f1 - pos * (f1 - f0);
-        let fx = x0 + w / 2.0 - 14.0;
-        cr.set_source_rgba(0.56, 0.56, 0.56, 1.0);
+        let fx = x0 + w / 2.0 - 10.0;
+        cr.set_source_rgba(0.62, 0.62, 0.62, 1.0);
         for db in [6.0f32, 0.0, -6.0, -12.0, -24.0, -48.0] {
             let y = pos_y(engine::fader_pos(10f32.powf(db / 20.0)) as f64);
-            cr.rectangle(fx - 8.0, y, 5.0, 1.0);
+            cr.rectangle(fx - 9.0, y, 5.0, 1.0);
             let _ = cr.fill();
-            texto(cr, x0 + 4.0, y + 3.0, &format!("{}", db as i32), 8.5, false, false);
+            texto(cr, x0 + 6.0, y + 3.0, &format!("{}", db as i32), 8.0, false, false);
         }
-        // Ranura del fader: hendidura oscura con un borde de luz abajo.
-        redondeado(cr, fx, f0 - 2.0, 4.0, f1 - f0 + 4.0, 2.0);
-        cr.set_source_rgba(0.0, 0.0, 0.0, 0.7);
-        let _ = cr.fill();
-        cr.set_source_rgba(1.0, 1.0, 1.0, 0.08);
-        cr.rectangle(fx + 4.0, f0 - 2.0, 1.0, f1 - f0 + 4.0);
+        redondeado(cr, fx - 2.0, f0 - 2.0, 4.0, f1 - f0 + 4.0, 2.0);
+        cr.set_source_rgba(0.0, 0.0, 0.0, 0.75);
         let _ = cr.fill();
         let pos = engine::fader_pos(p.gain.get()) as f64;
-        tapa_fader(cr, fx + 2.0, pos_y(pos));
-        // Medidor: riel oscuro y el nivel en degradé continuo (verde, amarillo, rojo), con la
-        // marca de 0 dB.
-        let mx = fx + 22.0;
-        let nivel_pos = engine::fader_pos(nivel) as f64;
-        redondeado(cr, mx, f0, 6.0, f1 - f0, 3.0);
-        cr.set_source_rgba(0.0, 0.0, 0.0, 0.5);
-        let _ = cr.fill();
-        if nivel_pos > 0.0 {
-            let g = cairo::LinearGradient::new(0.0, f1, 0.0, f0);
-            g.add_color_stop_rgb(0.0, 0.2, 0.75, 0.55);
-            g.add_color_stop_rgb(0.7, 0.35, 0.85, 0.45);
-            g.add_color_stop_rgb(0.85, 0.98, 0.8, 0.3);
-            g.add_color_stop_rgb(1.0, 0.98, 0.3, 0.27);
-            let alto_n = (f1 - f0) * nivel_pos;
-            redondeado(cr, mx, f1 - alto_n, 6.0, alto_n, 3.0);
-            let _ = cr.set_source(&g);
+        tapa_fader(cr, fx, pos_y(pos));
+        // Medidor: dos rieles (izquierdo y derecho) con el nivel en degradé y la marca de 0 dB.
+        let mx = fx + 18.0;
+        let nivel_pos = engine::fader_pos(t.nivel) as f64;
+        for c in 0..2 {
+            let xx = mx + c as f64 * 6.0;
+            cr.rectangle(xx, f0, 5.0, f1 - f0);
+            cr.set_source_rgb(0.04, 0.04, 0.04);
             let _ = cr.fill();
+            if nivel_pos > 0.0 {
+                let gr = cairo::LinearGradient::new(0.0, f1, 0.0, f0);
+                gr.add_color_stop_rgb(0.0, 0.16, 0.70, 0.30);
+                gr.add_color_stop_rgb(0.72, 0.30, 0.85, 0.35);
+                gr.add_color_stop_rgb(0.86, 0.98, 0.82, 0.25);
+                gr.add_color_stop_rgb(1.0, 0.98, 0.25, 0.22);
+                let alto_n = (f1 - f0) * nivel_pos;
+                cr.rectangle(xx, f1 - alto_n, 5.0, alto_n);
+                let _ = cr.set_source(&gr);
+                let _ = cr.fill();
+            }
         }
-        cr.set_source_rgba(1.0, 1.0, 1.0, 0.3);
-        cr.rectangle(mx - 2.0, pos_y(engine::fader_pos(1.0) as f64), 10.0, 1.0);
+        cr.set_source_rgba(1.0, 1.0, 1.0, 0.35);
+        cr.rectangle(mx - 2.0, pos_y(engine::fader_pos(1.0) as f64), 15.0, 1.0);
         let _ = cr.fill();
-        cr.set_source_rgb(0.91, 0.91, 0.91);
-        texto(cr, x0 + w / 2.0, h - 14.0, &format!("{} dB", db_txt(p.gain.get())), 11.5, true, true);
+        // Lecturas: volumen y pico.
+        let mitad = (w - 12.0) / 2.0;
+        lectura(cr, x0 + 5.0, d.lect_y, mitad - 1.0, &db_txt(p.gain.get()), (0.88, 0.90, 0.93));
+        let pico_rojo = t.nivel >= 1.0;
+        lectura(cr, x0 + 7.0 + mitad, d.lect_y, mitad - 1.0, &db_txt(t.nivel), if pico_rojo { (1.0, 0.35, 0.3) } else { (0.45, 0.85, 0.5) });
+        // Placa con el número y el nombre, del color de la pista.
+        cr.rectangle(x0 + 2.0, d.placa_y, w - 4.0, PLACA);
+        cr.set_source_rgb(r * 0.62, g * 0.62, b * 0.62);
+        let _ = cr.fill();
+        if t.elegida {
+            cr.set_source_rgba(1.0, 1.0, 1.0, 0.85);
+            cr.set_line_width(1.0);
+            cr.rectangle(x0 + 2.5, d.placa_y + 0.5, w - 5.0, PLACA - 1.0);
+            let _ = cr.stroke();
+        }
+        cr.set_source_rgb(1.0, 1.0, 1.0);
+        let nombre = match t.numero {
+            Some(n) => format!("{n} {}", t.nombre),
+            None => t.nombre.to_string(),
+        };
+        texto(cr, x0 + w / 2.0, d.placa_y + 15.0, &corto(&nombre, 13), 10.0, true, true);
     }
+}
+
+/// Lo que se dibuja de una tira.
+struct InfoTira<'a> {
+    nombre: &'a str,
+    numero: Option<usize>,
+    color: (f64, f64, f64),
+    params: &'a engine::Params,
+    nivel: f32,
+    elegida: bool,
+    con_botones: bool,
+    fx: Option<&'a [Arc<engine::Fx>]>,
+    io: Option<(String, String)>,
+    auto: Option<&'a str>,
+    envios: Vec<(String, f32, u8)>,
+}
+
+/// La franja con el título de una sección de la tira.
+fn seccion(cr: &cairo::Context, x0: f64, w: f64, y: f64, titulo: &str) {
+    cr.rectangle(x0 + 1.0, y, w - 2.0, ETIQ - 1.0);
+    cr.set_source_rgba(0.0, 0.0, 0.0, 0.28);
+    let _ = cr.fill();
+    cr.set_source_rgba(0.80, 0.80, 0.80, 0.9);
+    texto(cr, x0 + w / 2.0, y + 9.0, titulo, 7.5, true, true);
+}
+
+/// Una casilla de la tira (insert, envío, entrada…): caja oscura con su texto; `luz` = LED del
+/// efecto (encendido o apagado).
+fn casilla(cr: &cairo::Context, x0: f64, w: f64, y: f64, t: &str, luz: Option<bool>, activa: bool) {
+    let (x, ancho) = (x0 + 5.0, w - 10.0);
+    cr.rectangle(x, y + 1.0, ancho, RANURA - 2.0);
+    cr.set_source_rgb(0.10, 0.10, 0.10);
+    let _ = cr.fill();
+    cr.set_line_width(1.0);
+    cr.rectangle(x + 0.5, y + 1.5, ancho - 1.0, RANURA - 3.0);
+    cr.set_source_rgba(1.0, 1.0, 1.0, 0.06);
+    let _ = cr.stroke();
+    let mut tx = x + 5.0;
+    if let Some(on) = luz {
+        cr.arc(x + 6.0, y + RANURA / 2.0, 2.2, 0.0, 2.0 * PI);
+        if on { cr.set_source_rgb(0.094, 0.467, 0.949) } else { cr.set_source_rgb(0.30, 0.30, 0.30) }
+        let _ = cr.fill();
+        tx = x + 11.0;
+    }
+    cr.set_source_rgba(0.90, 0.90, 0.90, if activa { 0.95 } else { 0.4 });
+    texto(cr, tx, y + 11.0, t, 8.5, false, false);
+}
+
+/// Una caja de lectura (valor numérico): fondo negro y el texto centrado.
+fn lectura(cr: &cairo::Context, x: f64, y: f64, w: f64, t: &str, (r, g, b): (f64, f64, f64)) {
+    redondeado(cr, x, y, w, 16.0, 2.0);
+    cr.set_source_rgb(0.05, 0.05, 0.05);
+    let _ = cr.fill();
+    cr.set_source_rgb(r, g, b);
+    texto(cr, x + w / 2.0, y + 11.5, t, 8.5, true, true);
 }
 
 /// Tapa de fader de consola: cuerpo metálico con degradé, estrías horizontales, sombra y la línea
@@ -838,6 +989,11 @@ pub enum Zona {
     Monitor,
     Mute,
     Solo,
+    Arm,
+    /// El modo de automatización (leer, escribir, apagada).
+    Auto,
+    /// La placa con el nombre (abajo).
+    Nombre,
     Inserts,
     Ruteo,
     /// Un envío de la tira (índice en `Pista::envios`).
@@ -852,6 +1008,7 @@ fn bandera<'a>(p: &'a engine::Params, zona: &Zona) -> &'a std::sync::atomic::Ato
     match zona {
         Zona::Monitor => &p.monitor,
         Zona::Mute => &p.mute,
+        Zona::Arm => &p.arm,
         _ => &p.solo,
     }
 }

@@ -7,26 +7,6 @@ use gtk::{Align, Box as Caja, Button, Label, Orientation};
 use nucleo::proyecto::Ajustes;
 use std::{path::PathBuf, rc::Rc, sync::atomic::Ordering::Relaxed};
 
-fn leyenda(t: &str) -> Label {
-    let l = Label::new(Some(t));
-    l.add_css_class("leyenda");
-    l.set_halign(Align::Start);
-    l.set_margin_top(8);
-    l
-}
-
-fn fila(t: &str, w: &impl IsA<gtk::Widget>) -> Caja {
-    let f = Caja::new(Orientation::Horizontal, 8);
-    let l = Label::new(Some(t));
-    l.add_css_class("info");
-    l.set_width_chars(18);
-    l.set_xalign(0.0);
-    f.append(&l);
-    w.set_hexpand(true);
-    f.append(w);
-    f
-}
-
 /// Cambia un ajuste y lo guarda.
 fn cambiar(f: impl FnOnce(&mut Ajustes)) {
     let mut a = Ajustes::cargar();
@@ -45,14 +25,9 @@ fn elegir_carpeta(padre: Option<gtk::Window>, titulo: &str, listo: impl Fn(PathB
 
 pub fn abrir(e: &Rc<App>, padre: &gtk::ApplicationWindow) {
     let a = Ajustes::cargar();
-    let v = gtk::Window::builder().title("Preferencias").transient_for(padre).modal(true).default_width(520).build();
-    let caja = Caja::new(Orientation::Vertical, 6);
-    caja.set_margin_top(14);
-    caja.set_margin_bottom(14);
-    caja.set_margin_start(16);
-    caja.set_margin_end(16);
-
-    caja.append(&leyenda("CANCIONES"));
+    use crate::dialogo;
+    let (v, cuerpo, pie) = dialogo::ventana(Some(padre), "Preferencias", 560);
+    let g = dialogo::seccion(&cuerpo, "Canciones");
     let auto = gtk::DropDown::from_strings(&["Apagado", "Cada 1 minuto", "Cada 2 minutos", "Cada 5 minutos", "Cada 10 minutos", "Cada 15 minutos"]);
     let minutos = [0u32, 1, 2, 5, 10, 15];
     auto.set_selected(minutos.iter().position(|&m| m == a.autoguardado.unwrap_or(5)).unwrap_or(3) as u32);
@@ -60,7 +35,7 @@ pub fn abrir(e: &Rc<App>, padre: &gtk::ApplicationWindow) {
         let m = minutos[d.selected() as usize % minutos.len()];
         cambiar(|a| a.autoguardado = Some(m));
     });
-    caja.append(&fila("Autoguardado", &auto));
+    dialogo::fila(&g, "Autoguardado", &auto);
     let carpeta = Button::with_label(&a.carpeta_proyectos().display().to_string());
     carpeta.set_tooltip_text(Some("Dónde se crean las canciones y los proyectos nuevos"));
     carpeta.connect_clicked(|b| {
@@ -70,9 +45,9 @@ pub fn abrir(e: &Rc<App>, padre: &gtk::ApplicationWindow) {
             cambiar(|a| a.carpeta_proyectos = Some(p));
         });
     });
-    caja.append(&fila("Carpeta de proyectos", &carpeta));
+    dialogo::fila(&g, "Carpeta de proyectos", &carpeta);
 
-    caja.append(&leyenda("PLUGINS"));
+    let g = dialogo::seccion(&cuerpo, "Plugins");
     let lista = Caja::new(Orientation::Vertical, 2);
     let mostrar = {
         fn llenar(lista: &Caja) {
@@ -112,7 +87,7 @@ pub fn abrir(e: &Rc<App>, padre: &gtk::ApplicationWindow) {
         llenar
     };
     mostrar(&lista);
-    caja.append(&lista);
+    dialogo::fila(&g, "Carpetas extra", &lista);
     let botones = Caja::new(Orientation::Horizontal, 6);
     let agregar = Button::with_label("Agregar carpeta…");
     {
@@ -144,16 +119,16 @@ pub fn abrir(e: &Rc<App>, padre: &gtk::ApplicationWindow) {
     });
     botones.append(&agregar);
     botones.append(&buscar);
-    caja.append(&botones);
-    caja.append(&estado);
+    dialogo::fila(&g, "", &botones);
+    estado.set_xalign(0.0);
+    dialogo::fila(&g, "", &estado);
     if let Some((a3, a2, l)) = nucleo::plugins::encontrados() {
-        let t = Label::new(Some(&format!("Encontrados: {a3} VST3 · {a2} VST2 · {l} LV2")));
-        t.add_css_class("info");
-        t.set_halign(Align::Start);
-        caja.append(&t);
+        let t = Label::new(Some(&format!("{a3} VST3 · {a2} VST2 · {l} LV2")));
+        t.set_xalign(0.0);
+        dialogo::fila(&g, "Encontrados", &t);
     }
 
-    caja.append(&leyenda("MEZCLA"));
+    let g = dialogo::seccion(&cuerpo, "Mezcla y rendimiento");
     let dim = gtk::Switch::new();
     dim.set_halign(Align::Start);
     dim.set_active(a.dim_solo.unwrap_or(false));
@@ -172,8 +147,8 @@ pub fn abrir(e: &Rc<App>, padre: &gtk::ApplicationWindow) {
             cambiar(|a| a.dim_db = Some(s.value() as f32));
         });
     }
-    caja.append(&fila("Dim Solo", &dim));
-    caja.append(&fila("Nivel del Dim (dB)", &dim_db));
+    dialogo::fila(&g, "Dim Solo", &dim);
+    dialogo::fila(&g, "Nivel del Dim (dB)", &dim_db);
     let multi = gtk::Switch::new();
     multi.set_halign(Align::Start);
     multi.set_active(a.multinucleo.unwrap_or(true));
@@ -181,21 +156,15 @@ pub fn abrir(e: &Rc<App>, padre: &gtk::ApplicationWindow) {
         cambiar(|a| a.multinucleo = Some(v));
         gtk::glib::Propagation::Proceed
     });
-    caja.append(&fila("Varios núcleos (al reiniciar)", &multi));
+    dialogo::fila(&g, "Varios núcleos", &multi);
+    dialogo::nota(&g, "Reparte el audio entre los núcleos del procesador (se aplica al reiniciar).");
 
-    let nota = Label::new(Some("El dispositivo de audio, la frecuencia, el búfer y los teclados MIDI están en Inicio → Audio y MIDI."));
-    nota.add_css_class("info");
-    nota.set_wrap(true);
-    nota.set_xalign(0.0);
-    nota.set_margin_top(10);
-    caja.append(&nota);
-    let cerrar = Button::with_label("Cerrar");
-    cerrar.set_halign(Align::End);
+    let g = dialogo::seccion(&cuerpo, "Audio y MIDI");
+    dialogo::nota(&g, "El dispositivo de audio, la frecuencia, el búfer y los teclados MIDI están en Inicio → Audio y MIDI.");
+    let b = dialogo::botones(&pie, &["Cerrar"]);
     {
         let v = v.clone();
-        cerrar.connect_clicked(move |_| v.close());
+        b[0].connect_clicked(move |_| v.close());
     }
-    caja.append(&cerrar);
-    v.set_child(Some(&caja));
     v.present();
 }

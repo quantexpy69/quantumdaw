@@ -2,73 +2,82 @@
 //! o del loop, en WAV, FLAC, MP3 u OGG. La mezcla se hace en otro hilo, con avance y cancelar.
 use crate::App;
 use gtk::prelude::*;
-use gtk::{Align, Box as Caja, Button, Label, Orientation, glib};
+use gtk::{Label, glib};
 use std::{
     path::PathBuf,
     rc::Rc,
     sync::{Arc, atomic::Ordering::Relaxed, mpsc},
 };
 
-fn fila(t: &str, w: &impl IsA<gtk::Widget>) -> Caja {
-    let f = Caja::new(Orientation::Horizontal, 8);
-    let l = Label::new(Some(t));
-    l.add_css_class("info");
-    l.set_width_chars(10);
-    l.set_xalign(0.0);
-    f.append(&l);
-    w.set_hexpand(true);
-    f.append(w);
-    f
-}
-
-/// Abre la ventana de exportar sobre `padre`.
+/// Abre la ventana de exportar sobre `padre`: secciones Archivo, Rango y Detalles, y abajo
+/// Cerrar y Exportar.
 pub fn abrir(e: &Rc<App>, padre: &gtk::ApplicationWindow) {
+    use crate::dialogo;
     let Some(motor) = e.motor.as_ref().map(|m| m.motor.clone()) else { return };
     let sr = motor.sample_rate;
-    let v = gtk::Window::builder().title("Exportar").transient_for(padre).modal(true).resizable(false).default_width(420).build();
-    let caja = Caja::new(Orientation::Vertical, 8);
-    caja.set_margin_top(14);
-    caja.set_margin_bottom(14);
-    caja.set_margin_start(16);
-    caja.set_margin_end(16);
-    let titulo = Label::new(Some("EXPORTAR AUDIO"));
-    titulo.add_css_class("leyenda");
-    titulo.set_halign(Align::Start);
-    caja.append(&titulo);
+    let (v, cuerpo, pie) = dialogo::ventana(Some(padre), "Exportar", 460);
 
+    let g = dialogo::seccion(&cuerpo, "Archivo");
+    let titulo_c = e.dir.borrow().as_ref().and_then(|d| d.file_name()).map_or("Mezcla".into(), |n| n.to_string_lossy().to_string());
+    let nombre = gtk::Entry::new();
+    nombre.set_text(&titulo_c);
+    dialogo::fila(&g, "Nombre", &nombre);
     let formatos: Vec<&str> = project::Format::ALL.iter().map(|f| f.label()).collect();
     let formato = gtk::DropDown::from_strings(&formatos);
     formato.set_selected(1);
-    caja.append(&fila("Formato", &formato));
+    dialogo::fila(&g, "Formato", &formato);
     let que = gtk::DropDown::from_strings(&["Mezcla (un archivo)", "Pistas por separado (stems)"]);
-    caja.append(&fila("Qué", &que));
+    dialogo::fila(&g, "Qué exportar", &que);
+
+    let g = dialogo::seccion(&cuerpo, "Rango");
     let hay_loop = motor.loop_end.load(Relaxed) > motor.loop_start.load(Relaxed);
     let rango = gtk::DropDown::from_strings(&["Toda la canción", "Solo el loop"]);
     rango.set_sensitive(hay_loop);
-    caja.append(&fila("Rango", &rango));
+    dialogo::fila(&g, "Desde / hasta", &rango);
     let cola = gtk::SpinButton::with_range(0.0, 10.0, 0.5);
     cola.set_value(1.0);
     cola.set_tooltip_text(Some("Segundos extra al final para que terminen las reverbs y los delays"));
-    caja.append(&fila("Cola (s)", &cola));
+    dialogo::fila(&g, "Cola (segundos)", &cola);
+
+    let g = dialogo::seccion(&cuerpo, "Detalles");
+    let frecuencia = Label::new(Some(&format!("{:.1} kHz (la del proyecto)", sr as f64 / 1000.0)));
+    frecuencia.set_xalign(0.0);
+    dialogo::fila(&g, "Frecuencia", &frecuencia);
+    let duracion = Label::new(None);
+    duracion.set_xalign(0.0);
+    dialogo::fila(&g, "Duración", &duracion);
+    let destino_t = Label::new(Some(&e.dir.borrow().as_ref().map_or("Se elige al exportar".into(), |d| format!("{} (se puede cambiar)", d.display()))));
+    destino_t.set_xalign(0.0);
+    destino_t.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
+    dialogo::fila(&g, "Carpeta", &destino_t);
+    // La duración cambia con el rango y la cola.
+    let calcular = {
+        let (e, motor, rango, cola, duracion) = (e.clone(), motor.clone(), rango.clone(), cola.clone(), duracion.clone());
+        move || {
+            let (a, b) = if rango.selected() == 1 && hay_loop {
+                (motor.loop_start.load(Relaxed), motor.loop_end.load(Relaxed))
+            } else {
+                (0, e.pistas.borrow().iter().flat_map(|p| &p.clips).map(|c| c.end()).max().unwrap_or(0))
+            };
+            let s = b.saturating_sub(a) as f64 / sr as f64 + cola.value();
+            duracion.set_text(&format!("{}:{:04.1}", (s / 60.0) as u64, s % 60.0));
+        }
+    };
+    calcular();
+    {
+        let c = calcular.clone();
+        rango.connect_selected_notify(move |_| c());
+        let c = calcular.clone();
+        cola.connect_value_changed(move |_| c());
+    }
 
     let avance = gtk::ProgressBar::new();
     avance.set_visible(false);
-    caja.append(&avance);
-    let estado = Label::new(None);
-    estado.add_css_class("info");
-    estado.set_wrap(true);
-    estado.set_xalign(0.0);
-    caja.append(&estado);
+    dialogo::ancha(&g, &avance);
+    let estado = dialogo::nota(&g, "");
 
-    let botones = Caja::new(Orientation::Horizontal, 8);
-    botones.set_halign(Align::End);
-    let cancelar = Button::with_label("Cerrar");
-    let exportar = Button::with_label("Exportar…");
-    exportar.add_css_class("primario");
-    botones.append(&cancelar);
-    botones.append(&exportar);
-    caja.append(&botones);
-    v.set_child(Some(&caja));
+    let b = dialogo::botones(&pie, &["Cerrar", "Exportar…"]);
+    let (cancelar, exportar) = (b[0].clone(), b[1].clone());
 
     let trabajando = Rc::new(std::cell::Cell::new(false));
     {
@@ -97,7 +106,7 @@ pub fn abrir(e: &Rc<App>, padre: &gtk::ApplicationWindow) {
         }
         let hasta = hasta + (cola.value() * sr as f64) as u64;
         let pistas: Vec<(String, Arc<engine::Params>)> = e.pistas.borrow().iter().filter(|p| !p.bus).map(|p| (p.nombre.clone(), p.params.clone())).collect();
-        let titulo = e.dir.borrow().as_ref().and_then(|d| d.file_name()).map_or("Mezcla".into(), |n| n.to_string_lossy().to_string());
+        let titulo = Some(nombre.text().trim().to_string()).filter(|t| !t.is_empty()).unwrap_or(titulo_c.clone());
         let d = gtk::FileDialog::builder().title(if stems { "Carpeta para las pistas" } else { "Guardar la mezcla" }).initial_name(format!("{titulo}.{}", f.ext())).build();
         if let Some(dir) = e.dir.borrow().as_ref() {
             d.set_initial_folder(Some(&gtk::gio::File::for_path(dir)));

@@ -947,7 +947,7 @@ impl Roll {
     }
 
     fn dibujar(&self, cr: &cairo::Context, ancho: f64, alto_total: f64) {
-        cr.set_source_rgb(0.110, 0.110, 0.110);
+        cr.set_source_rgb(0.149, 0.149, 0.149);
         let _ = cr.paint();
         let alto = Self::alto_notas(alto_total);
         let _ = cr.save();
@@ -1044,7 +1044,7 @@ impl Roll {
         // Rectángulo de selección.
         if let Some((x0, y0, x1, y1)) = self.caja.get() {
             cr.rectangle(x0.min(x1), y0.min(y1), (x1 - x0).abs(), (y1 - y0).abs());
-            cr.set_source_rgba(0.29, 0.48, 0.82, 0.15);
+            cr.set_source_rgba(0.094, 0.467, 0.949, 0.15);
             let _ = cr.fill_preserve();
             cr.set_source_rgba(0.45, 0.7, 1.0, 0.9);
             cr.set_line_width(1.0);
@@ -1073,7 +1073,7 @@ impl Roll {
             }
         }
         // Regla.
-        cr.set_source_rgb(0.157, 0.157, 0.157);
+        cr.set_source_rgb(0.19, 0.19, 0.19);
         cr.rectangle(0.0, 0.0, ancho, REGLA);
         let _ = cr.fill();
         cr.set_source_rgba(1.0, 1.0, 1.0, 0.08);
@@ -1098,7 +1098,7 @@ impl Roll {
     /// Carril de velocidades: fondo, líneas de 32/64/96/127, un palito por nota (las elegidas en
     /// blanco) y el valor de las elegidas.
     fn dibujar_carril_vel(&self, cr: &cairo::Context, ancho: f64, y0: f64, alto: f64, notas: Option<&Vec<Note>>) {
-        cr.set_source_rgb(0.110, 0.110, 0.110);
+        cr.set_source_rgb(0.149, 0.149, 0.149);
         cr.rectangle(0.0, y0, ancho, alto - y0);
         let _ = cr.fill();
         cr.set_source_rgba(1.0, 1.0, 1.0, 0.12);

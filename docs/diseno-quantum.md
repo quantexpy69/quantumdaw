@@ -9,15 +9,15 @@ copian imágenes, íconos, textos ni marcas de nadie.
 | Uso | Color |
 |---|---|
 | Negro (huecos, bordes duros, rieles) | `#000000` |
-| Fondo de la ventana, carriles | `#1C1C1C` |
+| Fondo de la ventana, carriles | `#262626` |
 | Paneles, barras de arriba y abajo, menús | `#282828` |
 | Controles (botones, campos) | `#303030` |
 | Controles al pasar el mouse | `#383838` |
 | Bordes finos de controles | `#434343` |
 | Texto apagado, separadores | `#555555` |
-| Acento: lo elegido o encendido | `#4A7BD0` (azul sobrio, con texto blanco) |
-| Acento claro: valores, brillo | `#E6ECF5` |
-| Acento oscuro | `#2F5596` |
+| Acento: lo elegido o encendido | `#1877F2` (azul sobrio, con texto blanco) |
+| Acento claro: valores, brillo | `#E7F0FD` |
+| Acento oscuro | `#0E5FCC` |
 
 El acento fue verde menta (como la referencia) del 28 al 29-11-2026; el autor prefirió el azul.
 
@@ -68,3 +68,11 @@ Se dibujan con las funciones de `crates/interfaz-gtk/src/perilla.rs`:
 - Tema de GTK: la constante `TEMA` en `crates/interfaz-gtk/src/main.rs` (la sección «Sistema de diseño» al
   final manda sobre lo de antes).
 - Lo dibujado (arreglo, mixer, piano roll) usa los mismos grises y el mismo acento.
+
+## Estilo de consola (29-11-2026)
+
+- **Acento:** azul profesional #1877F2 (claro #E7F0FD, oscuro #0E5FCC) sobre grises oscuros (#262626 fondo, #2F2F2F paneles, #383838 controles).
+- **Mixer:** cada tira, de arriba abajo: INSERTS A–E (A–J con lugar), ENVÍOS A–E, E / S, AUTO, panorama con su valor, botones R I M S iguales, fader con escala y medidor de dos rieles, lecturas (volumen y pico) y la placa con número y nombre del color de la pista. El fondo de la tira lleva un tinte del color de la pista.
+- **Pistas:** la cabecera lleva un tinte del color de la pista y el nombre en una placa.
+- **Ventanas emergentes** (`dialogo.rs`): secciones con su franja, etiquetas a la derecha, pie con Cancelar y la acción principal en azul.
+- **Botones con ícono:** todos de 28 × 28 px; los controles de la ventana, iguales entre sí.

@@ -907,7 +907,7 @@ impl Arreglo {
         let (r, g, b) = rgb(p.color);
         for (t, toma) in p.tomas.iter().enumerate() {
             let yt = y + t as f64 * alto;
-            cr.set_source_rgb(0.110, 0.110, 0.110);
+            cr.set_source_rgb(0.149, 0.149, 0.149);
             cr.rectangle(CABECERA, yt, ancho - CABECERA, alto);
             let _ = cr.fill();
             cr.set_source_rgba(1.0, 1.0, 1.0, 0.05);
@@ -960,7 +960,7 @@ impl Arreglo {
                 && tt == t
             {
                 let (a, bb) = (CABECERA + ta * zoom - offx, CABECERA + tb * zoom - offx);
-                cr.set_source_rgba(0.29, 0.48, 0.82, 0.35);
+                cr.set_source_rgba(0.094, 0.467, 0.949, 0.35);
                 cr.rectangle(a, yt + 1.0, bb - a, alto - 2.0);
                 let _ = cr.fill();
             }
@@ -979,7 +979,7 @@ impl Arreglo {
         let alto = p.alto_toma as f64;
         for t in 0..p.tomas.len() {
             let yt = y + t as f64 * alto;
-            cr.set_source_rgb(0.130, 0.130, 0.130);
+            cr.set_source_rgb(0.165, 0.165, 0.165);
             cr.rectangle(0.0, yt, CABECERA, alto);
             let _ = cr.fill();
             cr.set_source_rgba(1.0, 1.0, 1.0, 0.05);
@@ -991,7 +991,7 @@ impl Arreglo {
             // Botón para borrarla (a la derecha de la cabecera).
             let (bx, lado) = (CABECERA - BORRAR_TOMA - 6.0, BORRAR_TOMA.min(alto - 4.0));
             redondeado(cr, bx, medio - lado / 2.0, lado, lado, 3.0);
-            cr.set_source_rgb(0.157, 0.157, 0.157);
+            cr.set_source_rgb(0.19, 0.19, 0.19);
             let _ = cr.fill();
             cr.set_source_rgb(0.70, 0.70, 0.70);
             cr.set_line_width(1.2);
@@ -3156,7 +3156,7 @@ impl Arreglo {
         let alto_carpeta = nucleo::pista::ALTO_CARPETA as f64;
         let elegida = self.e.elegida.get();
         // Gris oscuro (no negro): carriles, cabeceras y regla en tres tonos cercanos.
-        cr.set_source_rgb(0.110, 0.110, 0.110);
+        cr.set_source_rgb(0.149, 0.149, 0.149);
         let _ = cr.paint();
         // ── Carriles y regiones (recortados a la zona de carriles) ──
         let _ = cr.save();
@@ -3174,12 +3174,12 @@ impl Arreglo {
                 cr.rectangle(0.0, REGLA + alto_fijo, ancho, alto);
                 cr.clip();
             } else {
-                cr.set_source_rgb(0.130, 0.130, 0.130);
+                cr.set_source_rgb(0.165, 0.165, 0.165);
                 cr.rectangle(CABECERA, y, ancho - CABECERA, h);
                 let _ = cr.fill();
             }
             if elegida == Some(k) || p.marcada {
-                cr.set_source_rgba(0.29, 0.48, 0.82, if elegida == Some(k) { 0.10 } else { 0.07 });
+                cr.set_source_rgba(0.094, 0.467, 0.949, if elegida == Some(k) { 0.10 } else { 0.07 });
                 cr.rectangle(CABECERA, y, ancho - CABECERA, h);
                 let _ = cr.fill();
             }
@@ -3525,7 +3525,7 @@ impl Arreglo {
             && m.motor.looping.load(Relaxed)
         {
             let (a, b) = (x_de(m.motor.loop_start.load(Relaxed) as f64 / sr), x_de(m.motor.loop_end.load(Relaxed) as f64 / sr));
-            cr.set_source_rgba(0.29, 0.48, 0.82, 0.05);
+            cr.set_source_rgba(0.094, 0.467, 0.949, 0.05);
             cr.rectangle(a, REGLA, b - a, alto - REGLA);
             let _ = cr.fill();
         }
@@ -3533,7 +3533,7 @@ impl Arreglo {
             let arriba: f64 = filas.get(k0).map_or(0.0, |f| f.0);
             let alto_r: f64 = filas.get(k1).map_or(0.0, |f| f.0 + f.1) - filas.get(k0).map_or(0.0, |f| f.0);
             let (xa, xb) = (x_de(a), x_de(b));
-            cr.set_source_rgba(0.29, 0.48, 0.82, 0.22);
+            cr.set_source_rgba(0.094, 0.467, 0.949, 0.22);
             cr.rectangle(xa, arriba, xb - xa, alto_r);
             let _ = cr.fill();
             cr.set_source_rgba(0.62, 0.73, 0.92, 0.9);
@@ -3550,7 +3550,7 @@ impl Arreglo {
             && m.motor.looping.load(Relaxed)
         {
             let (a, b) = (m.motor.loop_start.load(Relaxed) as f64 / sr, m.motor.loop_end.load(Relaxed) as f64 / sr);
-            cr.set_source_rgba(0.29, 0.48, 0.82, 0.55);
+            cr.set_source_rgba(0.094, 0.467, 0.949, 0.55);
             redondeado(cr, x_de(a).max(CABECERA), 3.0, (x_de(b).min(ancho) - x_de(a).max(CABECERA)).max(0.0), 7.0, 3.0);
             let _ = cr.fill();
         }
@@ -3593,7 +3593,7 @@ impl Arreglo {
         self.dibujar_carriles(cr, ancho);
         // Botón «+ Agregar pistas» en la esquina de arriba de las cabeceras.
         redondeado(cr, 10.0, 4.0, CABECERA - 20.0, ALTO_COMPASES - 8.0, 6.0);
-        cr.set_source_rgba(0.29, 0.48, 0.82, 0.22);
+        cr.set_source_rgba(0.094, 0.467, 0.949, 0.22);
         let _ = cr.fill_preserve();
         cr.set_source_rgba(0.62, 0.73, 0.92, 0.7);
         cr.set_line_width(1.0);
@@ -3604,7 +3604,7 @@ impl Arreglo {
         if let Some((a, b, _, _)) = self.rango.get() {
             let (xa, xb) = (x_de(a).max(CABECERA), x_de(b).min(ancho));
             if xb > xa {
-                cr.set_source_rgba(0.29, 0.48, 0.82, 0.45);
+                cr.set_source_rgba(0.094, 0.467, 0.949, 0.45);
                 cr.rectangle(xa, ALTO_COMPASES - 5.0, xb - xa, 4.0);
                 let _ = cr.fill();
             }
@@ -3616,7 +3616,7 @@ impl Arreglo {
         let _ = cr.save();
         cr.rectangle(0.0, REGLA, CABECERA, alto - REGLA);
         cr.clip();
-        cr.set_source_rgb(0.157, 0.157, 0.157);
+        cr.set_source_rgb(0.19, 0.19, 0.19);
         cr.rectangle(0.0, REGLA, CABECERA, alto - REGLA);
         let _ = cr.fill();
         for (k, p) in orden.iter().map(|&k| (k, &pistas[k])) {
@@ -3648,9 +3648,13 @@ impl Arreglo {
                 let _ = cr.fill();
             }
             let (r, g, b) = rgb(p.color);
+            // Toda la cabecera lleva un tinte del color de la pista (como las tiras del mixer).
+            cr.set_source_rgba(r, g, b, if elegida == Some(k) { 0.24 } else { 0.13 });
+            cr.rectangle(0.0, y, CABECERA, h);
+            let _ = cr.fill();
             // Fila continua (como el carril): la elegida, teñida; una línea fina abajo.
             if elegida == Some(k) || p.marcada {
-                cr.set_source_rgba(0.29, 0.48, 0.82, if elegida == Some(k) { 0.16 } else { 0.11 });
+                cr.set_source_rgba(0.094, 0.467, 0.949, if elegida == Some(k) { 0.16 } else { 0.11 });
                 cr.rectangle(0.0, y, CABECERA, h);
                 let _ = cr.fill();
             }
@@ -3685,8 +3689,16 @@ impl Arreglo {
                 }
                 let _ = cr.fill();
             }
-            cr.set_source_rgba(0.62, 0.62, 0.62, 1.0);
-            texto(cr, 14.0, y + 26.0, &(k + 1).to_string(), 12.0, true);
+            // El número y el nombre van en una placa (más clara), como en una consola.
+            redondeado(cr, 12.0, y + 9.0, CABECERA - 46.0, 24.0, 3.0);
+            cr.set_source_rgba(0.0, 0.0, 0.0, 0.28);
+            let _ = cr.fill();
+            redondeado(cr, 12.5, y + 9.5, CABECERA - 47.0, 23.0, 3.0);
+            cr.set_source_rgba(1.0, 1.0, 1.0, 0.07);
+            cr.set_line_width(1.0);
+            let _ = cr.stroke();
+            cr.set_source_rgba(0.70, 0.70, 0.70, 1.0);
+            texto(cr, 17.0, y + 26.0, &(k + 1).to_string(), 11.0, true);
             // Imagen de referencia (si tiene) y el nombre a su lado.
             let x_nombre = if p.icono.is_empty() {
                 // Sin imagen elegida: el ícono del tipo de pista, en gris.

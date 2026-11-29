@@ -246,6 +246,7 @@ pub fn tornillo(cr: &cairo::Context, x: f64, y: f64) {
 }
 
 /// Panel negro de equipo, con textura fina, borde y tornillos en las esquinas.
+#[allow(dead_code)]
 pub fn panel(cr: &cairo::Context, x: f64, y: f64, w: f64, h: f64) {
     let g = cairo::LinearGradient::new(0.0, y, 0.0, y + h);
     g.add_color_stop_rgb(0.0, 0.135, 0.135, 0.145);

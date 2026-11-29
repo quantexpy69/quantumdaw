@@ -55,7 +55,7 @@ fn texto(cr: &cairo::Context, x: f64, y: f64, t: &str, tam: f64, centrado: bool)
 }
 
 fn fondo(cr: &cairo::Context, w: f64, h: f64) {
-    cr.set_source_rgb(0.110, 0.110, 0.110);
+    cr.set_source_rgb(0.149, 0.149, 0.149);
     let _ = cr.paint();
     cr.set_source_rgba(1.0, 1.0, 1.0, 0.07);
     cr.rectangle(0.5, 0.5, w - 1.0, h - 1.0);
