@@ -4,8 +4,14 @@
 //! su lugar. «Corregir» lleva todas a la escala elegida con una fuerza; «Enderezar» y «Vibrato»
 //! cambian las notas elegidas (o todas). «Aplicar» procesa la región (TD-PSOLA, sin cambiar el
 //! largo ni los formantes) y la reemplaza por la versión afinada (Ctrl+Z la devuelve).
+//! - **Tiempo por nota:** arrastrar de lado corre la nota (el primer movimiento decide si es tono o
+//!   tiempo); desde su borde derecho, se alarga o se acorta. Clic derecho: cortar la nota ahí, unirla
+//!   con la siguiente o volverla a su lugar.
+//! - **Escuchar** toca la región con todo lo cambiado, sin aplicar.
+//! - Al aplicar, las notas se guardan al lado del audio nuevo (`nucleo::afinacion_guardada`): al
+//!   volver a elegir la región (otro día también) se sigue editando desde el original.
 use crate::App;
-use engine::afinacion::{self as af, Analisis, NotaVoz};
+use engine::afinacion::{self as af, Analisis, NotaVoz, TiempoNota};
 use gtk::prelude::*;
 use gtk::{Box as Caja, Label, Orientation, cairo, gdk, glib};
 use std::{
@@ -23,6 +29,19 @@ struct Datos {
     audio: Arc<Vec<[f32; 2]>>,
     analisis: Analisis,
     notas: Vec<NotaVoz>,
+    /// Lo cambiado de cada nota en el tiempo (mismo orden que `notas`).
+    tiempos: Vec<TiempoNota>,
+    /// De qué archivo y tramo sale `audio` (el original, aunque la región ya esté afinada).
+    original: (String, u64, u64),
+}
+
+/// Qué hace el arrastre: todavía no se sabe (hasta que el mouse se mueva), tono, correr o alargar.
+#[derive(Clone, Copy, PartialEq)]
+enum Eje {
+    Nada,
+    Tono,
+    Correr,
+    Alargar,
 }
 
 pub struct Afinacion {
@@ -34,6 +53,10 @@ pub struct Afinacion {
     elegidas: RefCell<Vec<usize>>,
     /// Nota que se arrastra y cuánto se había movido al empezar.
     arrastre: Cell<Option<(usize, f32)>>,
+    eje: Cell<Eje>,
+    /// Cómo estaban los tiempos al empezar a arrastrar.
+    tiempos0: RefCell<Vec<TiempoNota>>,
+    escuchar: gtk::ToggleButton,
     escala: gtk::DropDown,
     tonica: gtk::DropDown,
     fuerza: gtk::SpinButton,
@@ -86,6 +109,10 @@ impl Afinacion {
         let restablecer = gtk::Button::with_label("Restablecer");
         restablecer.add_css_class("chico");
         controles.insert(&restablecer, -1);
+        let escuchar = gtk::ToggleButton::with_label("▶ Escuchar");
+        escuchar.add_css_class("chico");
+        escuchar.set_tooltip_text(Some("Toca la región con todo lo cambiado, sin aplicar"));
+        controles.insert(&escuchar, -1);
         let aplicar = gtk::Button::with_label("Aplicar a la región");
         aplicar.add_css_class("suggested-action");
         aplicar.add_css_class("chico");
@@ -95,7 +122,7 @@ impl Afinacion {
         area.set_vexpand(true);
         area.set_hexpand(true);
         raiz.append(&area);
-        let a = Rc::new(Self { raiz, area, titulo, datos: RefCell::new(None), elegidas: RefCell::new(vec![]), arrastre: Cell::new(None), escala, tonica, fuerza, analizando: Cell::new(None), previa: Cell::new(None), e: e.clone() });
+        let a = Rc::new(Self { raiz, area, titulo, datos: RefCell::new(None), elegidas: RefCell::new(vec![]), arrastre: Cell::new(None), eje: Cell::new(Eje::Nada), tiempos0: RefCell::new(vec![]), escuchar: escuchar.clone(), escala, tonica, fuerza, analizando: Cell::new(None), previa: Cell::new(None), e: e.clone() });
         {
             let w = Rc::downgrade(&a);
             corregir.connect_clicked(move |_| {
@@ -130,8 +157,17 @@ impl Afinacion {
                 let Some(a) = w.upgrade() else { return };
                 if let Some(d) = a.datos.borrow_mut().as_mut() {
                     d.notas = af::notas(&d.analisis);
+                    d.tiempos = vec![TiempoNota::default(); d.notas.len()];
                 }
                 a.area.queue_draw();
+            });
+        }
+        {
+            let w = Rc::downgrade(&a);
+            escuchar.connect_toggled(move |b| {
+                if let Some(a) = w.upgrade() {
+                    a.escuchar(b.is_active());
+                }
             });
         }
         {
@@ -179,17 +215,124 @@ impl Afinacion {
         4.0 + (hi - m) as f64 / (hi - lo).max(1.0) as f64 * alto
     }
 
-    /// La nota bajo (x, y).
-    fn nota_en(&self, x: f64, y: f64) -> Option<usize> {
+    /// Desde y hasta (segundos) donde queda la nota `i`, con lo corrido y alargado.
+    fn tramo_nota(d: &Datos, i: usize) -> (f32, f32) {
+        let n = &d.notas[i];
+        let t = d.tiempos.get(i).copied().unwrap_or_default();
+        let p = d.analisis.paso_s;
+        let a = (n.inicio as i64 + t.correr as i64).max(0) as f32 * p;
+        let b = a + ((n.fin - n.inicio) as i64 + t.alargar as i64).max(2) as f32 * p;
+        (a, b)
+    }
+
+    /// La nota bajo (x, y) y si está sobre su borde derecho.
+    fn nota_borde(&self, x: f64, y: f64) -> Option<(usize, bool)> {
         let (lo, hi, largo) = self.rango()?;
         let d = self.datos.borrow();
         let d = d.as_ref()?;
         let fila = (self.area.height() as f64 - 8.0) / (hi - lo).max(1.0) as f64;
-        d.notas.iter().position(|n| {
-            let (x0, x1) = (self.x_de(n.inicio as f32 * d.analisis.paso_s, largo), self.x_de(n.fin as f32 * d.analisis.paso_s, largo));
-            let yc = self.y_de(n.destino(), lo, hi);
-            x >= x0 && x <= x1 && (y - yc).abs() <= fila.max(8.0) * 0.6
+        (0..d.notas.len()).find_map(|i| {
+            let (a, b) = Self::tramo_nota(d, i);
+            let (x0, x1) = (self.x_de(a, largo), self.x_de(b, largo));
+            let yc = self.y_de(d.notas[i].destino(), lo, hi);
+            (x >= x0 && x <= x1 + 3.0 && (y - yc).abs() <= fila.max(8.0) * 0.6).then_some((i, x > x1 - 6.0))
         })
+    }
+
+    fn nota_en(&self, x: f64, y: f64) -> Option<usize> {
+        self.nota_borde(x, y).map(|n| n.0)
+    }
+
+    /// El tramo del análisis bajo la x.
+    fn tramo_en(&self, x: f64) -> Option<usize> {
+        let (_, _, largo) = self.rango()?;
+        let d = self.datos.borrow();
+        let p = d.as_ref()?.analisis.paso_s;
+        let t = (x - TECLADO) / (self.area.width() as f64 - TECLADO - 6.0) * largo as f64;
+        Some((t / p as f64).max(0.0) as usize)
+    }
+
+    /// Toca la región con lo cambiado, sin aplicar (por el canal de escucha del motor).
+    fn escuchar(self: &Rc<Self>, si: bool) {
+        let Some(m) = self.e.motor.as_ref().map(|m| m.motor.clone()) else { return };
+        if !si {
+            m.preview.store(None);
+            return;
+        }
+        let Some((audio, analisis, notas, tiempos)) = self.datos.borrow().as_ref().map(|d| (d.audio.clone(), Analisis { paso_s: d.analisis.paso_s, tono: d.analisis.tono.clone(), energia: d.analisis.energia.clone() }, d.notas.clone(), d.tiempos.clone())) else {
+            self.escuchar.set_active(false);
+            return;
+        };
+        let sr = self.sr();
+        self.titulo.set_text("AFINACIÓN · preparando para escuchar…");
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(af::aplicar_con_tiempo(&audio, sr, &analisis, &notas, &tiempos));
+        });
+        let w = Rc::downgrade(self);
+        glib::timeout_add_local(std::time::Duration::from_millis(60), move || {
+            let Some(a) = w.upgrade() else { return glib::ControlFlow::Break };
+            match rx.try_recv() {
+                Ok(audio) => {
+                    if a.escuchar.is_active() {
+                        m.preview_pos.store(0, Relaxed);
+                        m.preview_loop.store(false, Relaxed);
+                        m.preview.store(Some(Arc::new(audio)));
+                        a.titulo.set_text("AFINACIÓN · escuchando lo cambiado (sin aplicar)");
+                    }
+                    glib::ControlFlow::Break
+                }
+                Err(mpsc::TryRecvError::Empty) => glib::ControlFlow::Continue,
+                Err(_) => glib::ControlFlow::Break,
+            }
+        });
+    }
+
+    /// Clic derecho en una nota: cortarla ahí, unirla con la siguiente, volverla a su lugar.
+    fn menu_nota(self: &Rc<Self>, i: usize, x: f64, y: f64) {
+        use crate::menu::{Item, mostrar, opcion};
+        let en = self.tramo_en(x).unwrap_or(0);
+        let hacer = |f: Box<dyn Fn(&mut Datos) -> bool>| {
+            let w = Rc::downgrade(self);
+            move || {
+                let Some(a) = w.upgrade() else { return };
+                let hecho = a.datos.borrow_mut().as_mut().is_some_and(|d| f(d));
+                if hecho {
+                    a.elegidas.borrow_mut().clear();
+                }
+                a.area.queue_draw();
+            }
+        };
+        let items = vec![
+            Item::Titulo("NOTA".into()),
+            opcion("edit-cut-symbolic", "Cortar la nota aquí", "", hacer(Box::new(move |d| {
+                let t = d.tiempos.get(i).copied().unwrap_or_default();
+                // Se corta en el lugar original de la nota (el clic se ve corrido si se movió).
+                let en = (en as i64 - t.correr as i64).max(0) as usize;
+                let hecho = af::cortar(&d.analisis, &mut d.notas, i, en);
+                if hecho {
+                    d.tiempos.insert(i + 1, TiempoNota { correr: t.correr, alargar: 0 });
+                }
+                hecho
+            }))),
+            opcion("object-merge-symbolic", "Unir con la siguiente", "", hacer(Box::new(move |d| {
+                let hecho = af::unir(&d.analisis, &mut d.notas, i);
+                if hecho && i + 1 < d.tiempos.len() {
+                    d.tiempos.remove(i + 1);
+                }
+                hecho
+            }))),
+            opcion("edit-undo-symbolic", "Volver a su lugar (tono y tiempo)", "", hacer(Box::new(move |d| {
+                if let Some(n) = d.notas.get_mut(i) {
+                    n.mover = 0.0;
+                }
+                if let Some(t) = d.tiempos.get_mut(i) {
+                    *t = TiempoNota::default();
+                }
+                true
+            }))),
+        ];
+        mostrar(&self.area, x, y, items);
     }
 
     /// Analiza la región elegida si cambió (en otro hilo).
@@ -211,27 +354,43 @@ impl Afinacion {
         let Some(c) = self.e.pistas.borrow().get(k).and_then(|p| p.clips.get(j)).cloned() else { return };
         let Some(b) = c.buf() else { return };
         let (a0, z) = ((c.offset as usize).min(b.frames.len()), ((c.offset + c.len) as usize).min(b.frames.len()));
-        let audio = Arc::new(b.frames[a0..z].to_vec());
+        let mut audio = b.frames[a0..z].to_vec();
         let sr = self.sr();
-        self.titulo.set_text("AFINACIÓN · analizando la voz…");
+        // ¿Ya se afinó antes? Entonces se sigue desde el original, con las notas como quedaron.
+        let dir = self.e.dir.borrow().clone();
+        let guardado = dir.as_deref().and_then(|d| nucleo::afinacion_guardada::cargar(d, &b.file));
+        let mut original = (b.file.clone(), c.offset, c.len);
+        self.titulo.set_text(if guardado.is_some() { "AFINACIÓN · abriendo la afinación guardada…" } else { "AFINACIÓN · analizando la voz…" });
         self.analizando.set(Some((k, j)));
         let (tx, rx) = mpsc::channel();
-        let a2 = audio.clone();
         std::thread::spawn(move || {
-            let analisis = af::analizar(&a2, sr);
-            let notas = af::notas(&analisis);
-            let _ = tx.send((analisis, notas));
+            let mut previas = None;
+            if let (Some(g), Some(d)) = (guardado, dir)
+                && let Ok(todo) = engine::decode(&d.join(&g.original), sr as u32)
+            {
+                let (a, z) = ((g.offset as usize).min(todo.len()), ((g.offset + g.len) as usize).min(todo.len()));
+                audio = todo[a..z].to_vec();
+                original = (g.original.clone(), g.offset, g.len);
+                previas = Some(nucleo::afinacion_guardada::a_notas(&g.notas));
+            }
+            let analisis = af::analizar(&audio, sr);
+            let (notas, tiempos) = previas.unwrap_or_else(|| {
+                let n = af::notas(&analisis);
+                let t = vec![TiempoNota::default(); n.len()];
+                (n, t)
+            });
+            let _ = tx.send((analisis, notas, tiempos, Arc::new(audio), original));
         });
         let w = Rc::downgrade(self);
         glib::timeout_add_local(std::time::Duration::from_millis(80), move || {
             let Some(a) = w.upgrade() else { return glib::ControlFlow::Break };
             match rx.try_recv() {
-                Ok((analisis, notas)) => {
+                Ok((analisis, notas, tiempos, audio, original)) => {
                     if a.analizando.get() == Some((k, j)) {
                         let n = notas.len();
                         let nombre = a.e.pistas.borrow().get(k).map(|p| p.nombre.clone()).unwrap_or_default();
-                        a.titulo.set_text(&format!("AFINACIÓN · {nombre} · {n} notas · arrastra para moverlas (Mayús: libre) · doble clic: a su lugar"));
-                        *a.datos.borrow_mut() = Some(Datos { region: (k, j), audio: audio.clone(), analisis, notas });
+                        a.titulo.set_text(&format!("AFINACIÓN · {nombre} · {n} notas · arriba o abajo: tono (Mayús: libre) · de lado: tiempo · borde: largo · clic derecho: cortar o unir"));
+                        *a.datos.borrow_mut() = Some(Datos { region: (k, j), audio, analisis, notas, tiempos, original });
                         a.elegidas.borrow_mut().clear();
                         a.area.queue_draw();
                     }
@@ -260,16 +419,17 @@ impl Afinacion {
 
     /// Procesa la región con lo cambiado y la reemplaza (en otro hilo).
     fn aplicar(self: &Rc<Self>) {
-        let Some((region, audio, analisis, notas)) = self.datos.borrow().as_ref().map(|d| (d.region, d.audio.clone(), Analisis { paso_s: d.analisis.paso_s, tono: d.analisis.tono.clone(), energia: d.analisis.energia.clone() }, d.notas.clone())) else { return };
-        if !notas.iter().any(|n| n.corregida()) {
+        let Some((region, audio, analisis, notas, tiempos, original)) = self.datos.borrow().as_ref().map(|d| (d.region, d.audio.clone(), Analisis { paso_s: d.analisis.paso_s, tono: d.analisis.tono.clone(), energia: d.analisis.energia.clone() }, d.notas.clone(), d.tiempos.clone(), d.original.clone())) else { return };
+        if !notas.iter().any(|n| n.corregida()) && !tiempos.iter().any(|t| t.cambiado()) {
             *self.e.aviso.borrow_mut() = Some("No hay cambios para aplicar".into());
             return;
         }
         let sr = self.sr();
         self.titulo.set_text("AFINACIÓN · aplicando…");
+        let guardado = nucleo::afinacion_guardada::Guardado { original: original.0, offset: original.1, len: original.2, notas: nucleo::afinacion_guardada::de_notas(&notas, &tiempos) };
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
-            let _ = tx.send(af::aplicar(&audio, sr, &analisis, &notas, &af::Ajustes::default()));
+            let _ = tx.send(af::aplicar_con_tiempo(&audio, sr, &analisis, &notas, &tiempos));
         });
         let w = Rc::downgrade(self);
         glib::timeout_add_local(std::time::Duration::from_millis(80), move || {
@@ -277,6 +437,14 @@ impl Afinacion {
             match rx.try_recv() {
                 Ok(nuevo) => {
                     a.reemplazar(region, nuevo);
+                    // Las notas quedan guardadas al lado del audio nuevo, para seguir editándolas.
+                    let (k, j) = region;
+                    let archivo = a.e.pistas.borrow().get(k).and_then(|p| p.clips.get(j)).and_then(|c| c.buf().map(|b| b.file.clone()));
+                    if let (Some(dir), Some(archivo)) = (a.e.dir.borrow().clone(), archivo)
+                        && let Err(err) = nucleo::afinacion_guardada::guardar(&dir, &archivo, &guardado)
+                    {
+                        *a.e.aviso.borrow_mut() = Some(format!("Afinada, pero no se pudieron guardar las notas: {err}"));
+                    }
                     glib::ControlFlow::Break
                 }
                 Err(mpsc::TryRecvError::Empty) => glib::ControlFlow::Continue,
@@ -329,16 +497,48 @@ impl Afinacion {
                     }
                     let m = a.datos.borrow().as_ref().map_or(0.0, |d| d.notas[i].mover);
                     a.arrastre.set(Some((i, m)));
+                    // Desde el borde derecho, alargar; si no, lo decide el primer movimiento.
+                    let borde = a.nota_borde(x, y).is_some_and(|n| n.1);
+                    a.eje.set(if borde { Eje::Alargar } else { Eje::Nada });
+                    *a.tiempos0.borrow_mut() = a.datos.borrow().as_ref().map_or_else(Vec::new, |d| d.tiempos.clone());
                 }
                 None => a.elegidas.borrow_mut().clear(),
             }
             a.area.queue_draw();
         });
         let w = Rc::downgrade(a);
-        gesto.connect_drag_update(move |g, _, dy| {
+        gesto.connect_drag_update(move |g, dx, dy| {
             let Some(a) = w.upgrade() else { return };
             let Some((i, m0)) = a.arrastre.get() else { return };
-            let Some((lo, hi, _)) = a.rango() else { return };
+            let Some((lo, hi, largo)) = a.rango() else { return };
+            if a.eje.get() == Eje::Nada {
+                if dx.abs().max(dy.abs()) < 4.0 {
+                    return;
+                }
+                a.eje.set(if dx.abs() > dy.abs() { Eje::Correr } else { Eje::Tono });
+            }
+            // Tiempo: los tramos del análisis que entran en dx.
+            if matches!(a.eje.get(), Eje::Correr | Eje::Alargar) {
+                let ancho = (a.area.width() as f64 - TECLADO - 6.0).max(1.0);
+                let elegidas = a.elegidas.borrow().clone();
+                let t0 = a.tiempos0.borrow().clone();
+                if let Some(d) = a.datos.borrow_mut().as_mut() {
+                    let tramos = (dx / ancho * largo as f64 / d.analisis.paso_s as f64).round() as i32;
+                    let todas = if elegidas.contains(&i) { elegidas } else { vec![i] };
+                    for k in todas {
+                        let base = t0.get(k).copied().unwrap_or_default();
+                        let largo_n = d.notas.get(k).map_or(0, |n| (n.fin - n.inicio) as i32);
+                        if let Some(t) = d.tiempos.get_mut(k) {
+                            match a.eje.get() {
+                                Eje::Correr => t.correr = base.correr + tramos,
+                                _ => t.alargar = (base.alargar + tramos).max(4 - largo_n),
+                            }
+                        }
+                    }
+                }
+                a.area.queue_draw();
+                return;
+            }
             let fila = (a.area.height() as f64 - 8.0) / (hi - lo).max(1.0) as f64;
             let libre = g.current_event_state().contains(gdk::ModifierType::SHIFT_MASK);
             let delta = -(dy / fila) as f32;
@@ -361,18 +561,29 @@ impl Afinacion {
         gesto.connect_drag_end(move |_, _, _| {
             if let Some(a) = w.upgrade() {
                 a.arrastre.set(None);
+                a.eje.set(Eje::Nada);
             }
         });
         a.area.add_controller(gesto);
         let doble = gtk::GestureClick::new();
+        doble.set_button(0);
         let w = Rc::downgrade(a);
-        doble.connect_pressed(move |_, n, x, y| {
+        doble.connect_pressed(move |g, n, x, y| {
             let Some(a) = w.upgrade() else { return };
+            if g.current_button() == 3 {
+                if let Some(i) = a.nota_en(x, y) {
+                    a.menu_nota(i, x, y);
+                }
+                return;
+            }
             if n == 2
                 && let Some(i) = a.nota_en(x, y)
                 && let Some(d) = a.datos.borrow_mut().as_mut()
             {
                 d.notas[i].mover = 0.0;
+                if let Some(t) = d.tiempos.get_mut(i) {
+                    *t = TiempoNota::default();
+                }
                 a.area.queue_draw();
             }
         });
@@ -436,8 +647,12 @@ impl Afinacion {
         let fila = ((alto - 8.0) / (hi - lo).max(1.0) as f64).clamp(6.0, 26.0);
         let elegidas = self.elegidas.borrow();
         for (i, n) in d.notas.iter().enumerate() {
-            let (x0, x1) = (self.x_de(n.inicio as f32 * d.analisis.paso_s, largo), self.x_de(n.fin as f32 * d.analisis.paso_s, largo));
-            if n.mover.abs() > 1e-3 {
+            let (xo0, xo1) = (self.x_de(n.inicio as f32 * d.analisis.paso_s, largo), self.x_de(n.fin as f32 * d.analisis.paso_s, largo));
+            let (ta, tb) = Self::tramo_nota(d, i);
+            let (x0, x1) = (self.x_de(ta, largo), self.x_de(tb, largo));
+            let movida_t = d.tiempos.get(i).is_some_and(|t| t.cambiado());
+            if n.mover.abs() > 1e-3 || movida_t {
+                let (x0, x1) = (xo0, xo1);
                 let y0 = self.y_de(n.centro, lo, hi);
                 cr.set_source_rgba(1.0, 1.0, 1.0, 0.35);
                 cr.set_dash(&[3.0, 3.0], 0.0);
@@ -448,7 +663,7 @@ impl Afinacion {
             }
             let y = self.y_de(n.destino(), lo, hi);
             let elegida = elegidas.contains(&i);
-            let (r, g, b) = if n.corregida() { (0.95, 0.66, 0.32) } else { (0.42, 0.62, 0.95) };
+            let (r, g, b) = if n.corregida() || movida_t { (0.95, 0.66, 0.32) } else { (0.42, 0.62, 0.95) };
             let ancho_n = (x1 - x0).max(3.0);
             let rr = (fila * 0.4).min(ancho_n / 2.0);
             cr.new_sub_path();

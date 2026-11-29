@@ -6,6 +6,9 @@
 //!   la canción: al correr el inicio, la región empieza antes o después).
 //! - **Ganancia:** puntos de la línea de ganancia de la región; clic agrega, arrastrar mueve, clic
 //!   derecho o doble clic borra.
+//! - **Tiempo:** marcadores en los ataques de la región (se ponen solos). Arrastrar uno estira solo lo
+//!   que hay entre sus vecinos (sin cambiar el tono); doble clic agrega uno a mano; clic derecho lo
+//!   quita. Al soltar se escribe el audio nuevo (Ctrl+Z vuelve).
 //! - Rueda: desplazar; Ctrl+rueda: zoom donde está el mouse. Todo se deshace.
 use crate::App;
 use gtk::prelude::*;
@@ -26,6 +29,8 @@ enum Arrastre {
     Inicio,
     Fin,
     Punto(usize),
+    /// Un marcador de tiempo (índice).
+    Marca(usize),
 }
 
 pub struct EditorAudio {
@@ -37,6 +42,10 @@ pub struct EditorAudio {
     zoom: Cell<f64>,
     offx: Cell<f64>,
     ganancia: gtk::ToggleButton,
+    tiempo: gtk::ToggleButton,
+    /// Marcadores de tiempo (frames del archivo) y, mientras se arrastra uno, dónde va.
+    marcas: RefCell<Vec<u64>>,
+    marca_nueva: Cell<Option<u64>>,
     arrastre: Cell<Option<Arrastre>>,
     original: RefCell<Option<engine::Clip>>,
     previa: Cell<Option<(usize, usize)>>,
@@ -62,8 +71,12 @@ impl EditorAudio {
         let ganancia = gtk::ToggleButton::with_label("Ganancia");
         ganancia.set_tooltip_text(Some("Puntos de la línea de ganancia: clic agrega, arrastrar mueve, clic derecho borra"));
         ganancia.set_group(Some(&recortar));
+        let tiempo = gtk::ToggleButton::with_label("Tiempo");
+        tiempo.set_tooltip_text(Some("Marcadores en los ataques: arrastrar uno estira solo lo que hay entre sus vecinos; doble clic agrega; clic derecho quita"));
+        tiempo.set_group(Some(&recortar));
         modos.append(&recortar);
         modos.append(&ganancia);
+        modos.append(&tiempo);
         barra.append(&modos);
         let ajustar = gtk::Button::with_label("Ajustar a la región");
         ajustar.add_css_class("chico");
@@ -85,7 +98,7 @@ impl EditorAudio {
         area.set_hexpand(true);
         area.set_focusable(true);
         raiz.append(&area);
-        let ed = Rc::new(Self { raiz, area, titulo, info, zoom: Cell::new(100.0), offx: Cell::new(0.0), ganancia, arrastre: Cell::new(None), original: RefCell::new(None), previa: Cell::new(None), encuadrar: Cell::new(false), e: e.clone() });
+        let ed = Rc::new(Self { raiz, area, titulo, info, zoom: Cell::new(100.0), offx: Cell::new(0.0), ganancia, tiempo, marcas: RefCell::new(vec![]), marca_nueva: Cell::new(None), arrastre: Cell::new(None), original: RefCell::new(None), previa: Cell::new(None), encuadrar: Cell::new(false), e: e.clone() });
         let w = Rc::downgrade(&ed);
         ajustar.connect_clicked(move |_| {
             if let Some(ed) = w.upgrade() {
@@ -96,6 +109,15 @@ impl EditorAudio {
         todo.connect_clicked(move |_| {
             if let Some(ed) = w.upgrade() {
                 ed.ajustar(true);
+            }
+        });
+        // Al entrar al modo Tiempo, los marcadores se ponen en los ataques.
+        let w = Rc::downgrade(&ed);
+        ed.tiempo.connect_toggled(move |b| {
+            if let Some(ed) = w.upgrade()
+                && b.is_active()
+            {
+                ed.detectar_marcas();
             }
         });
         let w = Rc::downgrade(&ed);
@@ -114,6 +136,37 @@ impl EditorAudio {
         let c = self.e.pistas.borrow().get(k)?.clips.get(j)?.clone();
         c.buf()?;
         Some((k, j, c))
+    }
+
+    /// Marcadores en los ataques de la región (frames del archivo).
+    fn detectar_marcas(&self) {
+        let Some((_, _, c)) = self.region() else {
+            self.marcas.borrow_mut().clear();
+            return;
+        };
+        let v = nucleo::edicion::tramo(&c).map(|t| engine::find_onsets(t, self.sr() as f32, 0.5)).unwrap_or_default();
+        *self.marcas.borrow_mut() = v.into_iter().map(|a| c.offset + a as u64).filter(|&f| f > c.offset).collect();
+        self.area.queue_draw();
+    }
+
+    /// El marcador `i` se soltó en `nuevo`: lo que hay entre sus vecinos se estira (los demás quedan
+    /// fijos) y la región se reemplaza por el audio nuevo.
+    fn mover_marca(&self, i: usize, nuevo: u64) {
+        let Some((k, j, c)) = self.region() else { return };
+        let marcas = self.marcas.borrow().clone();
+        let Some(&viejo) = marcas.get(i) else { return };
+        if nuevo == viejo {
+            return;
+        }
+        let rel: Vec<(usize, usize)> = marcas
+            .iter()
+            .enumerate()
+            .map(|(m, &f)| {
+                let o = (f - c.offset) as usize;
+                (o, if m == i { (nuevo - c.offset) as usize } else { o })
+            })
+            .collect();
+        crate::region_ui::procesar_con(&self.e, k, j, "estirar entre marcadores", move |c, nombre, dir, sr| nucleo::edicion::estirar_marcas(c, &rel, nombre, dir, sr));
     }
 
     fn sr(&self) -> f64 {
@@ -179,6 +232,11 @@ impl EditorAudio {
                     let pista = self.e.pistas.borrow().get(k).map(|p| p.nombre.clone()).unwrap_or_default();
                     self.titulo.set_text(&format!("AUDIO · {pista} · {nombre}"));
                     self.encuadrar.set(true);
+                    if self.tiempo.is_active() {
+                        self.detectar_marcas();
+                    } else {
+                        self.marcas.borrow_mut().clear();
+                    }
                 }
                 None => self.titulo.set_text("Doble clic en una región de audio para editarla."),
             }
@@ -221,6 +279,22 @@ impl EditorAudio {
         let w = Rc::downgrade(ed);
         gesto.connect_drag_end(move |_, _, _| {
             if let Some(ed) = w.upgrade()
+                && let Some(Arrastre::Marca(i)) = ed.arrastre.get()
+            {
+                ed.arrastre.set(None);
+                if let Some(n) = ed.marca_nueva.take()
+                    && let Some((_, _, c)) = ed.region()
+                {
+                    ed.mover_marca(i, n);
+                    // El audio nuevo empieza al principio de su archivo: los marcadores pasan a
+                    // contarse desde ahí, con el movido en su lugar nuevo.
+                    let nuevas: Vec<u64> = ed.marcas.borrow().iter().enumerate().map(|(m, &f)| if m == i { n } else { f } - c.offset).collect();
+                    *ed.marcas.borrow_mut() = nuevas;
+                }
+                ed.area.queue_draw();
+                return;
+            }
+            if let Some(ed) = w.upgrade()
                 && ed.arrastre.take().is_some()
             {
                 ed.original.borrow_mut().take();
@@ -234,6 +308,29 @@ impl EditorAudio {
         let w = Rc::downgrade(ed);
         clic.connect_pressed(move |g, n, x, y| {
             let Some(ed) = w.upgrade() else { return };
+            if ed.tiempo.is_active() {
+                let sr = ed.sr();
+                if g.current_button() == 3 {
+                    if let Some(Arrastre::Marca(i)) = ed.zona(x, y) {
+                        ed.marcas.borrow_mut().remove(i);
+                        ed.arrastre.set(None);
+                        ed.area.queue_draw();
+                    }
+                } else if n == 2
+                    && let Some((_, _, c)) = ed.region()
+                {
+                    let f = (ed.s_de(x) * sr).round().max(0.0) as u64;
+                    if f > c.offset && f < c.offset + c.len {
+                        let mut m = ed.marcas.borrow_mut();
+                        m.push(f);
+                        m.sort();
+                        m.dedup();
+                    }
+                    ed.arrastre.set(None);
+                    ed.area.queue_draw();
+                }
+                return;
+            }
             if (g.current_button() == 3 || n == 2) && ed.ganancia.is_active()
                 && let Some(i) = ed.punto_en(x, y)
             {
@@ -263,6 +360,7 @@ impl EditorAudio {
                     let nombre = match ed.zona(x, y) {
                         Some(Arrastre::Inicio | Arrastre::Fin) => "col-resize",
                         Some(Arrastre::Punto(_)) => "move",
+                        Some(Arrastre::Marca(_)) => "col-resize",
                         None if ed.ganancia.is_active() => "crosshair",
                         None => "default",
                     };
@@ -297,6 +395,9 @@ impl EditorAudio {
         if self.ganancia.is_active() {
             return self.punto_en(x, y).map(Arrastre::Punto);
         }
+        if self.tiempo.is_active() {
+            return self.marcas.borrow().iter().position(|&f| (self.x_de(f as f64 / sr) - x).abs() <= 6.0).map(Arrastre::Marca);
+        }
         let (xa, xb) = (self.x_de(c.offset as f64 / sr), self.x_de((c.offset + c.len) as f64 / sr));
         if (x - xa).abs() <= 7.0 {
             Some(Arrastre::Inicio)
@@ -319,6 +420,10 @@ impl EditorAudio {
         let sr = self.sr();
         let alto = self.area.height() as f64;
         match self.zona(x, y) {
+            Some(Arrastre::Marca(i)) => {
+                self.marca_nueva.set(self.marcas.borrow().get(i).copied());
+                self.arrastre.set(Some(Arrastre::Marca(i)));
+            }
             Some(z) => {
                 self.e.paso(false);
                 *self.original.borrow_mut() = Some(c);
@@ -346,6 +451,19 @@ impl EditorAudio {
 
     fn arrastrar(&self, x: f64, y: f64) {
         let Some(z) = self.arrastre.get() else { return };
+        // Marcador: entre sus vecinos (o los bordes de la región), con 10 ms de margen.
+        if let Arrastre::Marca(i) = z {
+            let Some((_, _, c)) = self.region() else { return };
+            let sr = self.sr();
+            let margen = (0.01 * sr) as u64;
+            let m = self.marcas.borrow();
+            let antes = if i == 0 { c.offset } else { m[i - 1] } + margen;
+            let despues = m.get(i + 1).copied().unwrap_or(c.offset + c.len).saturating_sub(margen);
+            let f = (self.s_de(x) * sr).round().max(0.0) as u64;
+            self.marca_nueva.set(Some(f.clamp(antes.min(despues), despues.max(antes))));
+            self.area.queue_draw();
+            return;
+        }
         let Some(o) = self.original.borrow().clone() else { return };
         let sr = self.sr();
         let alto = self.area.height() as f64;
@@ -388,6 +506,7 @@ impl EditorAudio {
                 }
                 self.con_region(|c| c.ganancia = Some(Arc::new(v)));
             }
+            Arrastre::Marca(_) => {}
         }
     }
 
@@ -520,6 +639,42 @@ impl EditorAudio {
         for &(f, db) in &puntos {
             cr.arc(self.x_de(f as f64 / sr), self.y_db(db, alto), 4.0, 0.0, std::f64::consts::TAU);
             let _ = cr.fill();
+        }
+        // Marcadores de tiempo: líneas con su tirador arriba; el que se arrastra, en su lugar nuevo
+        // (el de antes queda tenue).
+        if self.tiempo.is_active() {
+            let arr = match self.arrastre.get() {
+                Some(Arrastre::Marca(i)) => Some(i),
+                _ => None,
+            };
+            for (i, &f) in self.marcas.borrow().iter().enumerate() {
+                let x = self.x_de(f as f64 / sr);
+                if arr == Some(i) {
+                    cr.set_source_rgba(0.95, 0.75, 0.3, 0.3);
+                    cr.rectangle(x - 0.5, REGLA, 1.0, alto - REGLA);
+                    let _ = cr.fill();
+                    if let Some(n) = self.marca_nueva.get() {
+                        let xn = self.x_de(n as f64 / sr);
+                        cr.set_source_rgb(0.98, 0.78, 0.3);
+                        cr.rectangle(xn - 1.0, REGLA, 2.0, alto - REGLA);
+                        let _ = cr.fill();
+                        cr.move_to(xn - 6.0, REGLA);
+                        cr.line_to(xn + 6.0, REGLA);
+                        cr.line_to(xn, REGLA + 9.0);
+                        cr.close_path();
+                        let _ = cr.fill();
+                    }
+                    continue;
+                }
+                cr.set_source_rgba(0.95, 0.75, 0.3, 0.85);
+                cr.rectangle(x - 0.5, REGLA, 1.0, alto - REGLA);
+                let _ = cr.fill();
+                cr.move_to(x - 5.0, REGLA);
+                cr.line_to(x + 5.0, REGLA);
+                cr.line_to(x, REGLA + 8.0);
+                cr.close_path();
+                let _ = cr.fill();
+            }
         }
         // Cursor de reproducción (en tiempo del archivo).
         if let Some(m) = &self.e.motor {

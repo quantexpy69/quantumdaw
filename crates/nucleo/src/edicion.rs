@@ -109,6 +109,69 @@ pub fn procesar(c: &Clip, p: Proceso, nombre: &str, dir: Option<&Path>, sr: u32)
     Ok(r)
 }
 
+/// Estira la región por tramos con `marcas` (frame dentro de la región → frame donde tiene que
+/// quedar; ver `engine::estirar_por_tramos`) y devuelve la región nueva, con el audio escrito en la
+/// carpeta de la canción si hay una.
+pub fn estirar_marcas(c: &Clip, marcas: &[(usize, usize)], nombre: &str, dir: Option<&Path>, sr: u32) -> Result<Clip, String> {
+    let t = tramo(c).ok_or("la región no es de audio")?;
+    let nuevo = engine::estirar_por_tramos(t, marcas, sr as f32);
+    if nuevo.is_empty() {
+        return Err("no quedó audio".into());
+    }
+    escribir_region(c, nuevo, &format!("{nombre} tiempo"), dir, sr)
+}
+
+/// Escribe `audio` como WAV «<base> <hora>» en la canción (si hay carpeta) y devuelve la región con
+/// él, en el lugar de `c` y con su ganancia y fundidos (proporcionales al largo nuevo).
+fn escribir_region(c: &Clip, audio: Vec<[f32; 2]>, base: &str, dir: Option<&Path>, sr: u32) -> Result<Clip, String> {
+    let marca = chrono::Local::now().format("%H%M%S").to_string();
+    let base = format!("{base} {marca}").replace(['/', '\\'], "_");
+    let rel = format!("{}/{base}.wav", project::AUDIO_DIR);
+    if let Some(dir) = dir {
+        let muestras: Vec<f32> = audio.iter().flat_map(|f| [f[0], f[1]]).collect();
+        let _ = std::fs::create_dir_all(dir.join(project::AUDIO_DIR));
+        project::write_wav(&dir.join(&rel), sr, 2, 24, &muestras).map_err(|e| format!("no se pudo escribir el audio: {e}"))?;
+    }
+    let largo = audio.len() as u64;
+    let escala = largo as f64 / c.len.max(1) as f64;
+    let mut r = Clip::audio(AudioBuf::new(rel, audio), c.start);
+    r.gain = c.gain;
+    r.fade_in = ((c.fade_in as f64 * escala) as u64).min(largo / 2);
+    r.fade_out = ((c.fade_out as f64 * escala) as u64).min(largo / 2);
+    Ok(r)
+}
+
+/// Marcas para que una región de `bpm_propio` siga el mapa de tempo de la canción (`mapa`: frame y BPM
+/// de cada cambio): cada tiempo de la región va adonde la canción llega a ese tiempo, contando desde
+/// donde empieza la región (`inicio`, frame de la canción). `largo`: frames de la región.
+pub fn marcas_mapa(bpm_propio: f32, inicio: u64, largo: u64, mapa: &[(u64, f32)], sr: u32) -> Vec<(usize, usize)> {
+    let srf = sr as f64;
+    let paso = srf * 60.0 / bpm_propio.max(1.0) as f64;
+    let base = engine::beats_at(mapa, srf, 4, inicio as f64);
+    let mut v = vec![];
+    let mut k = 1u32;
+    while (k as f64 * paso) < largo as f64 {
+        let destino = engine::frame_at_beat(mapa, srf, 4, base + k as f64) - inicio as f64;
+        if destino > 0.0 {
+            v.push(((k as f64 * paso).round() as usize, destino.round() as usize));
+        }
+        k += 1;
+    }
+    v
+}
+
+/// La región sigue el mapa de tempo de la canción: detecta su tempo (o su mitad o doble, el más
+/// cercano al de la canción donde empieza) y estira cada tiempo hasta donde cae en el mapa.
+pub fn seguir_mapa(c: &Clip, mapa: &[(u64, f32)], nombre: &str, dir: Option<&Path>, sr: u32) -> Result<Clip, String> {
+    let t = tramo(c).ok_or("la región no es de audio")?;
+    let propio = engine::detect_bpm(t, sr as f32).ok_or("no se pudo detectar el tempo de la región")?;
+    let bpm = engine::bpm_at(mapa, c.start as f64);
+    let propio = [propio / 2.0, propio, propio * 2.0].into_iter().min_by(|a, b| (a - bpm).abs().total_cmp(&(b - bpm).abs())).unwrap_or(propio);
+    let marcas = marcas_mapa(propio, c.start, c.len, mapa, sr);
+    let nuevo = engine::estirar_por_tramos(t, &marcas, sr as f32);
+    escribir_region(c, nuevo, &format!("{nombre} a tempo"), dir, sr)
+}
+
 /// Audio a MIDI: las notas de la región de audio `c` en una región MIDI nueva, en el mismo lugar y
 /// del mismo largo (las notas, desde el comienzo de la región). `None` si no es de audio o no se
 /// encontró nada.
@@ -174,6 +237,15 @@ mod pruebas_a_midi {
         assert_eq!(n.len(), 1);
         assert_eq!(n[0].key, 69);
         assert!(n[0].start < 2_000, "empieza al principio de la región: {}", n[0].start);
+    }
+
+    #[test]
+    fn las_marcas_siguen_un_cambio_de_tempo() {
+        // La región a 120 BPM (24 000 frames por tiempo); la canción a 120 y desde el frame 48 000 a 60.
+        let mapa = [(0u64, 120.0f32), (48_000, 60.0)];
+        let m = marcas_mapa(120.0, 0, 120_000, &mapa, 48_000);
+        // Los dos primeros tiempos quedan; después cada tiempo dura el doble.
+        assert_eq!(&m[..4], &[(24_000, 24_000), (48_000, 48_000), (72_000, 96_000), (96_000, 144_000)]);
     }
 }
 

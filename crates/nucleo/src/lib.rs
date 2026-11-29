@@ -22,6 +22,7 @@ pub mod proyecto;
 pub mod separar;
 pub mod masterizacion;
 pub mod acordes;
+pub mod afinacion_guardada;
 pub mod asistente;
 pub mod sync_voces;
 pub mod tipos;

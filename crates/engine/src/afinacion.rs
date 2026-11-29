@@ -576,6 +576,94 @@ pub fn al_semitono(notas: &mut [NotaVoz], fuerza: f32) {
     }
 }
 
+/// Tono central de un tramo del análisis (media ponderada por la energía), si tiene voz.
+pub fn centro_de(a: &Analisis, inicio: usize, fin: usize) -> Option<f32> {
+    let (mut suma, mut peso) = (0.0f32, 0.0f32);
+    for i in inicio..fin.min(a.tono.len()) {
+        if let Some(t) = a.tono[i] {
+            let p = a.energia.get(i).copied().unwrap_or(1.0).max(1e-6);
+            suma += t * p;
+            peso += p;
+        }
+    }
+    (peso > 0.0).then(|| suma / peso)
+}
+
+/// Corta la nota `i` en dos en el tramo `en` del análisis; cada mitad con su tono central y con lo
+/// que se le había cambiado. Devuelve si cortó.
+pub fn cortar(a: &Analisis, notas: &mut Vec<NotaVoz>, i: usize, en: usize) -> bool {
+    let Some(n) = notas.get(i).cloned() else { return false };
+    let minimo = (0.02 / a.paso_s).ceil() as usize;
+    if en < n.inicio + minimo || en + minimo > n.fin {
+        return false;
+    }
+    let mut primera = NotaVoz { fin: en, ..n.clone() };
+    let mut segunda = NotaVoz { inicio: en, ..n };
+    primera.centro = centro_de(a, primera.inicio, primera.fin).unwrap_or(primera.centro);
+    segunda.centro = centro_de(a, segunda.inicio, segunda.fin).unwrap_or(segunda.centro);
+    notas[i] = primera;
+    notas.insert(i + 1, segunda);
+    true
+}
+
+/// Une la nota `i` con la siguiente: una sola nota de punta a punta, con el tono central de las dos y
+/// lo cambiado de la primera. Devuelve si unió.
+pub fn unir(a: &Analisis, notas: &mut Vec<NotaVoz>, i: usize) -> bool {
+    if i + 1 >= notas.len() {
+        return false;
+    }
+    let segunda = notas.remove(i + 1);
+    let n = &mut notas[i];
+    n.fin = segunda.fin;
+    n.centro = centro_de(a, n.inicio, n.fin).unwrap_or(n.centro);
+    true
+}
+
+/// Lo que se cambió de una nota en el tiempo, en tramos del análisis: cuánto se corre y cuánto se
+/// alarga (negativo: se acorta).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct TiempoNota {
+    pub correr: i32,
+    pub alargar: i32,
+}
+
+impl TiempoNota {
+    pub fn cambiado(&self) -> bool {
+        self.correr != 0 || self.alargar != 0
+    }
+}
+
+/// Marcas (frame del audio → frame donde queda) para correr y alargar notas; las que no cambian
+/// quedan en su lugar salvo que una anterior las empuje. Vacío si no se cambió ninguna en el tiempo.
+pub fn marcas_tiempo(a: &Analisis, notas: &[NotaVoz], tiempos: &[TiempoNota], sr: f32) -> Vec<(usize, usize)> {
+    if !tiempos.iter().any(|t| t.cambiado()) {
+        return vec![];
+    }
+    let f = |tramos: i64| (tramos as f64 * a.paso_s as f64 * sr as f64).round() as i64;
+    let separacion = (sr * 0.01) as i64;
+    let mut v = vec![];
+    let mut ultimo = -separacion;
+    for (n, t) in notas.iter().zip(tiempos.iter().chain(std::iter::repeat(&TiempoNota::default()))) {
+        let (a0, a1) = (f(n.inicio as i64), f(n.fin as i64));
+        let largo = (a1 - a0 + f(t.alargar as i64)).max(separacion);
+        let b0 = (a0 + f(t.correr as i64)).max(ultimo + separacion).max(0);
+        let b1 = b0 + largo;
+        if a0 > 0 {
+            v.push((a0 as usize, b0 as usize));
+        }
+        v.push((a1 as usize, b1 as usize));
+        ultimo = b1;
+    }
+    v
+}
+
+/// Afina (tono por nota) y después corre y alarga las notas en el tiempo, sin cambiar el timbre.
+pub fn aplicar_con_tiempo(audio: &[[f32; 2]], sr: f32, a: &Analisis, notas: &[NotaVoz], tiempos: &[TiempoNota]) -> Vec<[f32; 2]> {
+    let afinado = if notas.iter().any(|n| n.corregida()) { aplicar(audio, sr, a, notas, &Ajustes::default()) } else { audio.to_vec() };
+    let marcas = marcas_tiempo(a, notas, tiempos, sr);
+    if marcas.is_empty() { afinado } else { crate::estirar_por_tramos(&afinado, &marcas, sr) }
+}
+
 #[cfg(test)]
 mod pruebas {
     use super::*;
@@ -674,4 +762,34 @@ mod pruebas {
         eprintln!("enderezar: vibrato ±40 centésimas y +30 de desafinación → desvío máximo {:.1} centésimas", max_desvio * 100.0);
         assert!(max_desvio < 0.15, "queda un desvío de {:.0} centésimas", max_desvio * 100.0);
     }
+
+    #[test]
+    fn cortar_y_unir_una_nota() {
+        let a = Analisis { paso_s: 0.005, tono: (0..200).map(|i| Some(if i < 100 { 60.0 } else { 62.0 })).collect(), energia: vec![1.0; 200] };
+        let mut notas = vec![NotaVoz::nueva(0, 200, 61.0)];
+        notas[0].mover = 1.0;
+        assert!(cortar(&a, &mut notas, 0, 100));
+        assert_eq!(notas.len(), 2);
+        assert_eq!((notas[0].fin, notas[1].inicio), (100, 100));
+        assert!((notas[0].centro - 60.0).abs() < 1e-4 && (notas[1].centro - 62.0).abs() < 1e-4);
+        assert_eq!(notas[1].mover, 1.0, "las dos mitades conservan lo cambiado");
+        assert!(unir(&a, &mut notas, 0));
+        assert_eq!((notas.len(), notas[0].inicio, notas[0].fin), (1, 0, 200));
+        assert!((notas[0].centro - 61.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn correr_y_alargar_una_nota_en_el_tiempo() {
+        let sr = 16_000.0;
+        let a = Analisis { paso_s: 0.005, tono: vec![Some(60.0); 400], energia: vec![1.0; 400] };
+        // Dos notas: 0–100 y 200–300 tramos (0–8000 y 16 000–24 000 frames).
+        let notas = vec![NotaVoz::nueva(0, 100, 60.0), NotaVoz::nueva(200, 300, 60.0)];
+        let sin = vec![TiempoNota::default(); 2];
+        assert!(marcas_tiempo(&a, &notas, &sin, sr).is_empty());
+        // La segunda se corre 20 tramos (1600 frames) y se alarga 50 (4000 frames).
+        let t = vec![TiempoNota::default(), TiempoNota { correr: 20, alargar: 50 }];
+        let m = marcas_tiempo(&a, &notas, &t, sr);
+        assert_eq!(m, vec![(8_000, 8_000), (16_000, 17_600), (24_000, 29_600)]);
+    }
 }
+

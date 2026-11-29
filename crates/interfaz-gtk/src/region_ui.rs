@@ -5,7 +5,10 @@ use crate::App;
 use gtk::prelude::*;
 use gtk::glib;
 use nucleo::edicion::{self, Proceso};
-use std::{rc::Rc, sync::mpsc};
+use std::{
+    rc::Rc,
+    sync::{Arc, mpsc},
+};
 
 fn sr(e: &App) -> u32 {
     e.motor.as_ref().map_or(48_000, |m| m.motor.sample_rate)
@@ -51,7 +54,7 @@ pub fn normalizar(e: &Rc<App>, k: usize, j: usize, lufs: Option<f32>) {
 
 /// Tono, velocidad o invertir. Las regiones MIDI cambian al momento; las de audio en otro hilo.
 pub fn procesar(e: &Rc<App>, k: usize, j: usize, p: Proceso) {
-    let Some((c, nombre)) = region(e, k, j) else { return };
+    let Some((c, _)) = region(e, k, j) else { return };
     if c.notes().is_some() {
         let Some(nuevo) = edicion::procesar_midi(&c, p) else { return };
         e.paso(false);
@@ -61,12 +64,19 @@ pub fn procesar(e: &Rc<App>, k: usize, j: usize, p: Proceso) {
         listo(e, "Región MIDI cambiada");
         return;
     }
+    procesar_con(e, k, j, &format!("{p:?}"), move |c, nombre, dir, sr| edicion::procesar(c, p, nombre, dir, sr));
+}
+
+/// Procesa la región de audio (k, j) con `f` en otro hilo y la reemplaza por el resultado (un paso de
+/// deshacer). Si la región cambió mientras tanto, no se aplica.
+pub fn procesar_con(e: &Rc<App>, k: usize, j: usize, que: &str, f: impl FnOnce(&engine::Clip, &str, Option<&std::path::Path>, u32) -> Result<engine::Clip, String> + Send + 'static) {
+    let Some((c, nombre)) = region(e, k, j) else { return };
     let (dir, sr) = (e.dir.borrow().clone(), sr(e));
-    *e.aviso.borrow_mut() = Some(format!("Procesando «{nombre}»… ({p:?})"));
+    *e.aviso.borrow_mut() = Some(format!("Procesando «{nombre}»… ({que})"));
     let (tx, rx) = mpsc::channel();
     let original = c.clone();
     std::thread::spawn(move || {
-        let _ = tx.send(edicion::procesar(&c, p, &nombre, dir.as_deref(), sr));
+        let _ = tx.send(f(&c, &nombre, dir.as_deref(), sr));
     });
     let e = e.clone();
     glib::timeout_add_local(std::time::Duration::from_millis(80), move || match rx.try_recv() {
@@ -142,51 +152,179 @@ pub fn borrar(e: &Rc<App>, k: usize, j: usize) {
     listo(e, "Región borrada");
 }
 
-/// Convierte la región de audio (k, j) a MIDI en otro hilo y pone el resultado en una pista de
-/// instrumento nueva (al final), en el mismo lugar. En modo ritmo, el sintetizador va como batería.
-pub fn a_midi(e: &Rc<App>, k: usize, j: usize, modo: engine::a_midi::Modo) {
+/// Recuadro de «Convertir a MIDI»: modo (melodía, ritmo, acordes), sensibilidad y la vista previa de
+/// las notas que se encuentran (se vuelve a analizar al cambiar algo). «Crear pista» pone el resultado
+/// en una pista de instrumento nueva.
+pub fn convertir_a_midi(e: &Rc<App>, k: usize, j: usize, sobre: &gtk::Widget, x: f64, y: f64) {
+    use engine::a_midi::Modo;
+    use std::cell::{Cell, RefCell};
     let Some((c, nombre)) = region(e, k, j) else { return };
     if c.buf().is_none() {
         return;
     }
-    let sr = sr(e);
-    *e.aviso.borrow_mut() = Some(format!("Convirtiendo «{nombre}» a MIDI…"));
-    let (tx, rx) = mpsc::channel();
-    std::thread::spawn(move || {
-        let _ = tx.send(edicion::a_midi(&c, sr, modo, 0.5));
-    });
-    let e = e.clone();
-    glib::timeout_add_local(std::time::Duration::from_millis(80), move || match rx.try_recv() {
-        Ok(Some(clip)) => {
-            let n = clip.notes().map_or(0, |n| n.len());
-            e.paso(false);
-            {
-                let mut pistas = e.pistas.borrow_mut();
-                let color = pistas.get(k).map_or(0x6DB4F2, |p| p.color);
-                let sufijo = match modo {
-                    engine::a_midi::Modo::Melodia => "melodía",
-                    engine::a_midi::Modo::Ritmo => "ritmo",
-                    engine::a_midi::Modo::Acordes => "acordes",
-                };
-                let mut p = nucleo::pista::Pista::nueva(format!("{nombre} · {sufijo}"), color, nucleo::pista::TipoPista::Instrumento, vec![clip]);
-                if modo == engine::a_midi::Modo::Ritmo
-                    && let Some(s) = &p.synth
-                {
-                    s.kit.store(true, std::sync::atomic::Ordering::Relaxed);
-                }
-                p.alto = pistas.get(k).map_or(p.alto, |q| q.alto);
-                pistas.push(p);
+    let srate = sr(e);
+    let pop = gtk::Popover::new();
+    pop.set_parent(sobre);
+    pop.set_pointing_to(Some(&gtk::gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
+    let caja = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    caja.add_css_class("inspector");
+    caja.set_size_request(420, -1);
+    let t = gtk::Label::new(Some(&format!("CONVERTIR A MIDI · {nombre}")));
+    t.add_css_class("menu-titulo");
+    t.set_xalign(0.0);
+    caja.append(&t);
+    let modos = gtk::DropDown::from_strings(&["Melodía (una voz)", "Ritmo (batería)", "Acordes (varias notas)"]);
+    let sens = gtk::Scale::with_range(gtk::Orientation::Horizontal, 0.0, 100.0, 1.0);
+    sens.set_value(50.0);
+    sens.set_hexpand(true);
+    for (texto, w) in [("Modo", modos.clone().upcast::<gtk::Widget>()), ("Sensibilidad", sens.clone().upcast())] {
+        let f = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        let l = gtk::Label::new(Some(texto));
+        l.add_css_class("info");
+        l.set_width_chars(11);
+        l.set_xalign(0.0);
+        w.set_hexpand(true);
+        f.append(&l);
+        f.append(&w);
+        caja.append(&f);
+    }
+    // Vista previa: las notas encontradas sobre el largo de la región.
+    let notas: Rc<RefCell<Vec<engine::a_midi::NotaMidi>>> = Rc::new(RefCell::new(vec![]));
+    let vista = gtk::DrawingArea::new();
+    vista.set_content_height(150);
+    vista.set_hexpand(true);
+    {
+        let (notas, largo) = (notas.clone(), c.len.max(1) as f64);
+        vista.set_draw_func(move |_, cr, w, h| {
+            let (w, h) = (w as f64, h as f64);
+            cr.set_source_rgb(0.08, 0.08, 0.08);
+            cr.rectangle(0.0, 0.0, w, h);
+            let _ = cr.fill();
+            let n = notas.borrow();
+            if n.is_empty() {
+                return;
             }
-            listo(&e, &format!("MIDI listo: {n} notas en una pista nueva (Ctrl+Z para quitarla)"));
-            glib::ControlFlow::Break
-        }
-        Ok(None) => {
-            *e.aviso.borrow_mut() = Some("No se encontraron notas en la región".into());
-            glib::ControlFlow::Break
-        }
-        Err(mpsc::TryRecvError::Empty) => glib::ControlFlow::Continue,
-        Err(_) => glib::ControlFlow::Break,
+            let (lo, hi) = n.iter().fold((127u8, 0u8), |(a, b), x| (a.min(x.nota), b.max(x.nota)));
+            let rango = (hi.saturating_sub(lo) as f64 + 1.0).max(12.0);
+            for x in n.iter() {
+                let x0 = x.inicio as f64 / largo * w;
+                let x1 = (x.fin as f64 / largo * w).max(x0 + 2.0);
+                let y = 6.0 + (h - 16.0) * (1.0 - (x.nota - lo) as f64 / rango);
+                let v = x.vel as f64 / 127.0;
+                cr.set_source_rgb(0.29 + 0.4 * v, 0.48 + 0.2 * v, 0.82);
+                cr.rectangle(x0, y, x1 - x0, 4.0);
+                let _ = cr.fill();
+            }
+        });
+    }
+    caja.append(&vista);
+    let info = gtk::Label::new(Some("Analizando…"));
+    info.add_css_class("info");
+    info.set_xalign(0.0);
+    caja.append(&info);
+    let crear = gtk::Button::with_label("Crear pista con estas notas");
+    crear.add_css_class("primario");
+    crear.set_sensitive(false);
+    caja.append(&crear);
+    pop.set_child(Some(&caja));
+    let modo_de = |d: &gtk::DropDown| match d.selected() {
+        1 => Modo::Ritmo,
+        2 => Modo::Acordes,
+        _ => Modo::Melodia,
+    };
+    // Analiza en otro hilo; si mientras tanto se pidió otro análisis, el viejo se descarta.
+    let turno = Rc::new(Cell::new(0u32));
+    let analizar: Rc<dyn Fn()> = {
+        let (c, notas, vista, info, crear, modos, sens, turno) = (c.clone(), notas.clone(), vista.clone(), info.clone(), crear.clone(), modos.clone(), sens.clone(), turno.clone());
+        Rc::new(move || {
+            let mio = turno.get() + 1;
+            turno.set(mio);
+            info.set_text("Analizando…");
+            crear.set_sensitive(false);
+            let (c, modo, s) = (c.clone(), modo_de(&modos), sens.value() as f32 / 100.0);
+            let (tx, rx) = mpsc::channel();
+            std::thread::spawn(move || {
+                let r = edicion::tramo(&c).map(|t| engine::a_midi::convertir(t, srate as f32, modo, s)).unwrap_or_default();
+                let _ = tx.send(r);
+            });
+            let (notas, vista, info, crear, turno) = (notas.clone(), vista.clone(), info.clone(), crear.clone(), turno.clone());
+            glib::timeout_add_local(std::time::Duration::from_millis(60), move || match rx.try_recv() {
+                Ok(r) => {
+                    if turno.get() == mio {
+                        info.set_text(&format!("{} notas encontradas", r.len()));
+                        crear.set_sensitive(!r.is_empty());
+                        *notas.borrow_mut() = r;
+                        vista.queue_draw();
+                    }
+                    glib::ControlFlow::Break
+                }
+                Err(mpsc::TryRecvError::Empty) => glib::ControlFlow::Continue,
+                Err(_) => glib::ControlFlow::Break,
+            });
+        })
+    };
+    {
+        let a = analizar.clone();
+        modos.connect_selected_notify(move |_| a());
+    }
+    {
+        // La sensibilidad vuelve a analizar al soltarla (no en cada píxel).
+        let (a, espera) = (analizar.clone(), Rc::new(Cell::new(None::<glib::SourceId>)));
+        sens.connect_value_changed(move |_| {
+            if let Some(id) = espera.take() {
+                id.remove();
+            }
+            let (a, e2) = (a.clone(), espera.clone());
+            espera.set(Some(glib::timeout_add_local_once(std::time::Duration::from_millis(250), move || {
+                e2.set(None);
+                a();
+            })));
+        });
+    }
+    {
+        let (e, notas, modos, pop2, nombre) = (e.clone(), notas.clone(), modos.clone(), pop.clone(), nombre.clone());
+        let (inicio, largo) = (c.start, c.len);
+        crear.connect_clicked(move |_| {
+            let n: Vec<engine::Note> = notas.borrow().iter().map(|x| engine::Note::new(x.inicio as u64, (x.fin - x.inicio).max(1) as u64, x.nota, x.vel)).collect();
+            if n.is_empty() {
+                return;
+            }
+            let clip = engine::Clip::new(engine::Source::Midi(Arc::new(n)), inicio, largo);
+            poner_pista_midi(&e, k, &nombre, modo_de(&modos), clip);
+            pop2.popdown();
+        });
+    }
+    pop.connect_closed(|p| {
+        let p = p.clone();
+        glib::idle_add_local_once(move || p.unparent());
     });
+    pop.popup();
+    analizar();
+}
+
+/// Pone una región MIDI en una pista de instrumento nueva (al final), con el color y el alto de la
+/// pista `k`; en modo ritmo, el sintetizador va como batería.
+fn poner_pista_midi(e: &Rc<App>, k: usize, nombre: &str, modo: engine::a_midi::Modo, clip: engine::Clip) {
+    let n = clip.notes().map_or(0, |n| n.len());
+    e.paso(false);
+    {
+        let mut pistas = e.pistas.borrow_mut();
+        let color = pistas.get(k).map_or(0x6DB4F2, |p| p.color);
+        let sufijo = match modo {
+            engine::a_midi::Modo::Melodia => "melodía",
+            engine::a_midi::Modo::Ritmo => "ritmo",
+            engine::a_midi::Modo::Acordes => "acordes",
+        };
+        let mut p = nucleo::pista::Pista::nueva(format!("{nombre} · {sufijo}"), color, nucleo::pista::TipoPista::Instrumento, vec![clip]);
+        if modo == engine::a_midi::Modo::Ritmo
+            && let Some(s) = &p.synth
+        {
+            s.kit.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        p.alto = pistas.get(k).map_or(p.alto, |q| q.alto);
+        pistas.push(p);
+    }
+    listo(e, &format!("MIDI listo: {n} notas en una pista nueva (Ctrl+Z para quitarla)"));
 }
 
 /// Menú de la región (clic derecho), apuntando a (x, y) de `sobre`.
@@ -209,9 +347,11 @@ pub fn menu(e: &Rc<App>, k: usize, j: usize, sobre: &impl IsA<gtk::Widget>, x: f
             let _ = s3.activate_action("app.abrir-afinacion", None);
         }));
         items.push(opcion("view-dual-symbolic", "Separar en pistas (IA)…", "", con(Box::new(move |e| crate::separar_ui::abrir(e, k, j)))));
-        // Audio a MIDI: el resultado va en una pista de instrumento nueva, alineada con la región.
-        for (texto, modo) in [("Convertir a MIDI: melodía", engine::a_midi::Modo::Melodia), ("Convertir a MIDI: ritmo (batería)", engine::a_midi::Modo::Ritmo), ("Convertir a MIDI: acordes", engine::a_midi::Modo::Acordes)] {
-            items.push(opcion("audio-x-generic-symbolic", texto, "", con(Box::new(move |e| a_midi(e, k, j, modo)))));
+        // Audio a MIDI: un recuadro con el modo, la sensibilidad y la vista previa de las notas; el
+        // resultado va en una pista de instrumento nueva, alineada con la región.
+        {
+            let s4: gtk::Widget = sobre.clone().upcast();
+            items.push(opcion("audio-x-generic-symbolic", "Convertir a MIDI…", "", con(Box::new(move |e| convertir_a_midi(e, k, j, &s4, x, y)))));
         }
         items.push(Item::Separador);
         items.push(opcion("audio-volume-high-symbolic", "Normalizar a −1 dBFS (pico)", "", con(Box::new(move |e| normalizar(e, k, j, None)))));
@@ -240,9 +380,10 @@ pub fn menu(e: &Rc<App>, k: usize, j: usize, sobre: &impl IsA<gtk::Widget>, x: f
                 procesar(e, k, j, Proceso::Cuantizar { grilla: grilla.round() as u64, inicio: c.start, fuerza });
             }))));
         }
-        items.push(opcion("media-playlist-repeat-symbolic", "Seguir el tempo de la canción", "", con(Box::new(move |e| {
-            let bpm = e.bpm.get();
-            procesar(e, k, j, Proceso::SeguirTempo(bpm));
+        items.push(opcion("media-playlist-repeat-symbolic", "Seguir el tempo de la canción (con sus cambios)", "", con(Box::new(move |e| {
+            // El mapa de tempo de la canción (con un solo tempo, es ese).
+            let mapa: Vec<(u64, f32)> = e.motor.as_ref().map_or_else(|| vec![(0, e.bpm.get())], |m| m.motor.tempo.load().as_ref().clone());
+            procesar_con(e, k, j, "seguir el tempo", move |c, nombre, dir, sr| edicion::seguir_mapa(c, &mapa, nombre, dir, sr));
         }))));
     }
     items.push(Item::Separador);

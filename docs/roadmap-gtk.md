@@ -350,9 +350,9 @@ El estado sale de revisar el código (`crates/engine`, `crates/nucleo`, `crates/
 | 9 | Automatización de volumen, panorama y parámetros de efectos | ✅ con puntos; falta escribir en vivo y los modos Tocar/Mantener | C |
 | 10 | Pistas carpeta con bus | ✅ (faltan carpetas dentro de carpetas) | C |
 | 11 | Efectos MIDI: arpegiador, acordes y escalar la velocidad | ✅ faltan presets y seguir la pista de acordes | D |
-| 12 | Estirar el tiempo del audio sin regrabar | 🟡 cuantizar el audio y seguir el tempo; faltan los marcadores a mano | E |
-| 13 | Edición de afinación por nota | 🟡 pestaña «Afinación» (voz, una nota a la vez) | E |
-| 14 | Audio a MIDI | ✅ melodía, ritmo y acordes; falta la vista previa con sensibilidad | E |
+| 12 | Estirar el tiempo del audio sin regrabar | ✅ marcadores a mano, cuantizar y seguir el mapa de tempo | E |
+| 13 | Edición de afinación por nota | ✅ tono, tiempo, largo, cortar y unir, escuchar y guardado; faltan formantes y seguir los acordes | E |
+| 14 | Audio a MIDI | ✅ melodía, ritmo y acordes, con vista previa y sensibilidad | E |
 
 **Orden de las fases:**
 
@@ -623,7 +623,7 @@ Dentro de cada fase, las funciones se pueden hacer en cualquier orden.
   - un loop de otro tempo sigue al de la canción, también con cambios de tempo;
   - se puede volver al original en cualquier momento.
 
-**13. Edición de afinación por nota** 🟡
+**13. Edición de afinación por nota** ✅ — 29-11-2026 (ver «Avance: lo que faltaba de la fase E»)
 
 - **Hay:** pestaña «Afinación» (`afinacion_ui.rs`, `engine::afinacion`), para una voz, una nota a la
   vez:
@@ -1246,4 +1246,16 @@ Fuente: vandeta-audio.com (home y manual, este último leído en parte). Referen
   - marcadores de tiempo a mano dentro de la región (arrastrarlos) y que siga los cambios del mapa de tempo;
   - vista previa y sensibilidad al convertir a MIDI;
   - **edición de afinación por nota** (punto 13): sigue como estaba (la pestaña «Afinación»); faltan mover notas en el tiempo, cortarlas y unirlas, escuchar sin aplicar y guardar las ediciones con la región.
+
+### Avance: lo que faltaba de la fase E (29-11-2026)
+- **Convertir a MIDI con vista previa:** «Convertir a MIDI…» en el menú de la región abre un recuadro con el modo (melodía, ritmo, acordes), la **sensibilidad** y la **vista previa** de las notas encontradas. Se vuelve a analizar al cambiar algo (la sensibilidad, al soltarla), en otro hilo. «Crear pista con estas notas» pone el resultado en una pista de instrumento nueva.
+- **Marcadores de tiempo a mano** (editor de audio, modo **Tiempo**): marcadores en los ataques, que se ponen solos. Arrastrar uno estira solo lo que hay entre sus vecinos, sin cambiar el tono; doble clic agrega uno; clic derecho lo quita. Al soltar se escribe el audio nuevo (`edicion::estirar_marcas`; se vuelve con Ctrl+Z).
+- **Seguir el mapa de tempo:** «Seguir el tempo de la canción (con sus cambios)» pone cada tiempo de la región donde la canción llega a ese tiempo, también con cambios de tempo (`edicion::marcas_mapa`, `seguir_mapa`; prueba con un cambio de 120 a 60 BPM).
+- **Afinación por nota** (`afinacion::cortar`, `unir`, `TiempoNota`, `marcas_tiempo`, `aplicar_con_tiempo`):
+  - arrastrar arriba o abajo cambia el tono, como antes; **de lado corre la nota en el tiempo** (el primer movimiento decide); **desde el borde derecho, la alarga o la acorta**. El tiempo se aplica después del tono, estirando por tramos, sin cambiar el timbre;
+  - clic derecho en una nota: **cortarla ahí**, **unirla con la siguiente** o volverla a su lugar; doble clic vuelve el tono y el tiempo;
+  - **«▶ Escuchar»** toca la región con todo lo cambiado, sin aplicar (por el canal de escucha del motor);
+  - **guardado:** al aplicar, las notas se escriben al lado del audio nuevo (`<archivo>.afinacion.json`, `nucleo::afinacion_guardada`) con el audio original y su tramo. Al volver a elegir la región, otro día también, se sigue editando desde el original con las notas donde quedaron. Probado con una copia de la Demo: después de aplicar, la región usa el audio afinado y la pestaña vuelve a mostrar las notas movidas y editables.
+- **Falta:** formantes y volumen por nota, y que la afinación siga la pista de acordes y la tonalidad.
+- **Captura:** `capturas-gtk/62-afinacion-guardada.png`.
 
