@@ -551,10 +551,10 @@ impl Patron {
     }
 
     fn dibujar(&self, cr: &cairo::Context, ancho: f64, _alto: f64) {
-        cr.set_source_rgb(0.105, 0.112, 0.13);
+        cr.set_source_rgb(0.110, 0.110, 0.110);
         let _ = cr.paint();
         let Some((k, j, _, offset, _)) = self.region() else {
-            cr.set_source_rgba(0.6, 0.64, 0.7, 1.0);
+            cr.set_source_rgba(0.62, 0.62, 0.62, 1.0);
             texto(cr, 16.0, 30.0, "Elige una región MIDI en el arreglo (o doble clic en una pista de instrumento para crear una).", 11.0, false);
             return;
         };
@@ -574,7 +574,7 @@ impl Patron {
             let (r, g, b) = COLORES[c % COLORES.len()];
             // Nombre del carril.
             if c == self.carril.get() {
-                cr.set_source_rgba(0.23, 0.43, 0.88, 0.22);
+                cr.set_source_rgba(0.70, 0.78, 0.65, 0.22);
                 cr.rectangle(0.0, y, NOMBRES, ALTO_CARRIL);
                 let _ = cr.fill();
             }
@@ -617,7 +617,7 @@ impl Patron {
         }
         // Fila de velocidad del carril elegido.
         let yv = self.y_velocidad();
-        cr.set_source_rgba(0.6, 0.64, 0.7, 1.0);
+        cr.set_source_rgba(0.62, 0.62, 0.62, 1.0);
         texto(cr, 10.0, yv + 14.0, "Velocidad", 10.0, true);
         texto(cr, 10.0, yv + 30.0, &teclas[self.carril.get()].1, 9.0, false);
         cr.set_source_rgba(1.0, 1.0, 1.0, 0.04);
@@ -637,7 +637,7 @@ impl Patron {
 }
 
 fn texto(cr: &cairo::Context, x: f64, y: f64, t: &str, tam: f64, negrita: bool) {
-    cr.select_font_face("Noto Sans", cairo::FontSlant::Normal, if negrita { cairo::FontWeight::Bold } else { cairo::FontWeight::Normal });
+    cr.select_font_face("Rubik", cairo::FontSlant::Normal, if negrita { cairo::FontWeight::Bold } else { cairo::FontWeight::Normal });
     cr.set_font_size(tam);
     cr.move_to(x, y);
     let _ = cr.show_text(t);

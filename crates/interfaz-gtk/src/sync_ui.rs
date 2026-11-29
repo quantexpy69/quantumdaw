@@ -756,11 +756,11 @@ impl Sync {
     }
 
     fn dibujar(&self, cr: &cairo::Context, ancho: f64, alto: f64) {
-        cr.set_source_rgb(0.085, 0.09, 0.105);
+        cr.set_source_rgb(0.090, 0.090, 0.090);
         let _ = cr.paint();
         let sr = self.sr() as f64;
         let (a, b) = self.vista.get();
-        cr.select_font_face("Noto Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
+        cr.select_font_face("Rubik", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
         cr.set_font_size(10.0);
         // Regla en segundos.
         cr.set_source_rgb(0.12, 0.125, 0.145);
@@ -840,7 +840,7 @@ impl Sync {
                 cr.set_source_rgba(0.0, 0.0, 0.0, 0.5);
                 cr.rectangle(6.0, y0 + 5.0, ext + 10.0, 15.0);
                 let _ = cr.fill();
-                cr.set_source_rgb(0.92, 0.94, 0.97);
+                cr.set_source_rgb(0.93, 0.93, 0.93);
                 cr.move_to(11.0, y0 + 16.0);
                 let _ = cr.show_text(etiqueta);
                 cr.set_font_size(10.0);
@@ -852,19 +852,19 @@ impl Sync {
             cr.set_source_rgba(0.35, 0.55, 1.0, 0.15);
             cr.rectangle(x0, 0.0, x1 - x0, alto);
             let _ = cr.fill();
-            cr.set_source_rgba(0.45, 0.65, 1.0, 0.95);
+            cr.set_source_rgba(0.91, 1.0, 0.85, 0.95);
             cr.rectangle(x0, 0.0, 1.5, alto);
             cr.rectangle(x1 - 1.5, 0.0, 1.5, alto);
             cr.rectangle(x0, 0.0, x1 - x0, 3.0);
             let _ = cr.fill();
-            cr.set_source_rgb(0.85, 0.9, 1.0);
+            cr.set_source_rgb(0.91, 1.0, 0.85);
             cr.move_to(x0 + 6.0, alto - 8.0);
             let _ = cr.show_text(&format!("rango {:.2} s", (rb - ra) as f64 / sr));
         }
         // Cursor de lo que se escucha.
         if let (Some(desde), Some(m)) = (self.escucha.get(), &self.e.motor) {
             let x = self.x_de(desde + m.motor.preview_pos.load(Relaxed), ancho);
-            cr.set_source_rgb(0.97, 0.98, 1.0);
+            cr.set_source_rgb(0.97, 0.97, 0.97);
             cr.rectangle(x, 0.0, 1.5, alto);
             let _ = cr.fill();
         }

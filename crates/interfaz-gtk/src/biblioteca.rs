@@ -448,7 +448,7 @@ impl Biblioteca {
 
     /// La onda del audio del reproductor: lo ya escuchado en azul, el resto en gris, y el cursor.
     fn dibujar_onda(&self, cr: &gtk::cairo::Context, ancho: f64, alto: f64) {
-        cr.set_source_rgb(0.085, 0.09, 0.105);
+        cr.set_source_rgb(0.090, 0.090, 0.090);
         let _ = cr.paint();
         let Some((_, audio)) = self.onda.borrow().clone() else {
             cr.set_source_rgba(1.0, 1.0, 1.0, 0.08);
@@ -473,7 +473,7 @@ impl Biblioteca {
             if (px as f64) < x_cursor {
                 cr.set_source_rgb(0.42, 0.65, 1.0);
             } else {
-                cr.set_source_rgba(0.7, 0.74, 0.8, 0.55);
+                cr.set_source_rgba(0.74, 0.74, 0.74, 0.55);
             }
             let h = (pico as f64 * (medio - 3.0)).max(0.5);
             cr.rectangle(px as f64, medio - h, 1.0, h * 2.0);

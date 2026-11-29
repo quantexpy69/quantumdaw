@@ -395,7 +395,7 @@ impl EditorAudio {
         cr.set_source_rgb(0.075, 0.08, 0.095);
         let _ = cr.paint();
         let Some((k, _, c)) = self.region() else {
-            cr.set_source_rgba(0.6, 0.64, 0.7, 1.0);
+            cr.set_source_rgba(0.62, 0.62, 0.62, 1.0);
             texto(cr, 16.0, 40.0, "Doble clic en una región de audio del arreglo para verla aquí.", 11.0);
             return;
         };
@@ -426,7 +426,7 @@ impl EditorAudio {
             cr.set_source_rgba(1.0, 1.0, 1.0, 0.07);
             cr.rectangle(x, REGLA, 1.0, alto - REGLA);
             let _ = cr.fill();
-            cr.set_source_rgba(0.7, 0.74, 0.8, 1.0);
+            cr.set_source_rgba(0.74, 0.74, 0.74, 1.0);
             texto(cr, x + 3.0, 14.0, &if paso < 1.0 { format!("{t:.3}") } else { format!("{t:.0} s") }, 9.0);
             t += paso;
         }
@@ -440,7 +440,7 @@ impl EditorAudio {
                 cr.rectangle(0.0, REGLA + carril, ancho, 1.0);
             }
             let _ = cr.fill();
-            cr.set_source_rgba(0.6, 0.64, 0.7, 0.8);
+            cr.set_source_rgba(0.62, 0.62, 0.62, 0.8);
             texto(cr, 4.0, REGLA + carril * canal as f64 + 12.0, if canal == 0 { "L" } else { "R" }, 9.0);
             let amp = carril / 2.0 - 4.0;
             let por_px = sr / self.zoom.get();
@@ -478,7 +478,7 @@ impl EditorAudio {
         cr.rectangle(xa, REGLA, xb - xa, alto - REGLA);
         let _ = cr.fill();
         for (x, nombre) in [(xa, "Inicio"), (xb, "Fin")] {
-            cr.set_source_rgb(0.95, 0.96, 0.98);
+            cr.set_source_rgb(0.95, 0.95, 0.95);
             cr.rectangle(x - 1.0, REGLA, 2.0, alto - REGLA);
             let _ = cr.fill();
             let tx = if nombre == "Inicio" { x } else { x - 46.0 };
@@ -526,7 +526,7 @@ impl EditorAudio {
             let pos = m.motor.pos.load(Relaxed) as f64 - c.origin() as f64;
             let x = self.x_de(pos / sr);
             if (0.0..ancho).contains(&x) {
-                cr.set_source_rgb(0.95, 0.96, 0.98);
+                cr.set_source_rgb(0.95, 0.95, 0.95);
                 cr.rectangle(x, 0.0, 1.5, alto);
                 let _ = cr.fill();
             }
@@ -535,7 +535,7 @@ impl EditorAudio {
 }
 
 fn texto(cr: &cairo::Context, x: f64, y: f64, t: &str, tam: f64) {
-    cr.select_font_face("Noto Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
+    cr.select_font_face("Rubik", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
     cr.set_font_size(tam);
     cr.move_to(x, y);
     let _ = cr.show_text(t);

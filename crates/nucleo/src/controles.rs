@@ -120,6 +120,30 @@ pub fn aplicar(d: &str, v: f32, pistas: &[Pista], master: &Params, master_fx: &[
     }
 }
 
+/// La pista y el carril de automatización (0 volumen, 1 panorama) de un destino `vol:i` o `pan:i`
+/// de una pista (no del Master), y el valor como se guarda en el carril.
+pub fn carril_de(d: &str, v: f32) -> Option<(usize, u8, f32)> {
+    let (que, i, _, _) = partes(d);
+    let i = usize::try_from(i).ok()?;
+    match que.as_str() {
+        "vol" => Some((i, 0, v.clamp(0.0, 1.0))),
+        "pan" => Some((i, 1, (v * 2.0 - 1.0).clamp(-1.0, 1.0))),
+        _ => None,
+    }
+}
+
+/// Escribe un punto de automatización en `t` mientras se mueve una perilla: lo que había desde el
+/// punto anterior escrito (`desde`) hasta `t` se reemplaza, así la curva queda como se movió.
+pub fn escribir_punto(puntos: &mut Vec<(u64, f32)>, desde: Option<u64>, t: u64, v: f32) {
+    match desde {
+        // El punto anterior (ya escrito) queda; lo de después, hasta `t`, se reemplaza.
+        Some(a) => puntos.retain(|&(f, _)| f <= a.min(t) || f > t),
+        None => puntos.retain(|&(f, _)| f != t),
+    }
+    puntos.push((t, v));
+    puntos.sort_by_key(|p| p.0);
+}
+
 /// Qué es un destino, en palabras («volumen de «Voz»», «Mezcla de Delay en el Master»…).
 pub fn nombre(d: &str, pistas: &[Pista], master_fx: &[Arc<Fx>]) -> String {
     let (que, i, f, k) = partes(d);
@@ -172,6 +196,14 @@ mod pruebas {
         let fx = vec![Arc::new(Fx::new(engine::FxKind::Delay, 48_000))];
         aplicar("pan:0", 1.0, &pistas, &master, &fx);
         assert_eq!(pistas[0].params.pan.get(), 1.0);
+        assert_eq!(carril_de("vol:2", 0.5), Some((2, 0, 0.5)));
+        assert_eq!(carril_de("pan:0", 1.0), Some((0, 1, 1.0)));
+        assert_eq!(carril_de("vol:-1", 0.5), None);
+        // Escribir reemplaza lo que había en el tramo que se movió.
+        let mut p = vec![(0, 0.1), (100, 0.2), (200, 0.3), (300, 0.4)];
+        escribir_punto(&mut p, None, 150, 0.9);
+        escribir_punto(&mut p, Some(150), 250, 0.8);
+        assert_eq!(p, vec![(0, 0.1), (100, 0.2), (150, 0.9), (250, 0.8), (300, 0.4)]);
         aplicar("vol:-1", 0.0, &pistas, &master, &fx);
         assert!(master.gain.get() < 0.01);
         aplicar("fx:-1:0:2", 0.5, &pistas, &master, &fx);

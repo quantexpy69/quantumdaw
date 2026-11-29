@@ -201,7 +201,7 @@ impl Teclado {
     }
 
     fn dibujar(&self, cr: &cairo::Context, ancho: f64, alto: f64) {
-        cr.set_source_rgb(0.125, 0.133, 0.153);
+        cr.set_source_rgb(0.110, 0.110, 0.110);
         let _ = cr.paint();
         let (blancas, w) = self.blancas(ancho);
         let sonando = self.sonando.borrow();
@@ -211,7 +211,7 @@ impl Teclado {
         for (i, &k) in blancas.iter().enumerate() {
             let x = 10.0 + i as f64 * w;
             if sonando.contains(&k) {
-                cr.set_source_rgb(0.36, 0.55, 0.95);
+                cr.set_source_rgb(0.70, 0.78, 0.65);
             } else {
                 cr.set_source_rgb(0.88, 0.9, 0.93);
             }
@@ -220,7 +220,7 @@ impl Teclado {
             cr.set_source_rgb(0.35, 0.37, 0.42);
             texto(cr, x + 4.0, alto - 10.0, &if k % 12 == 0 { nombre(k) } else { String::new() }, 9.0);
             if modo && let Some(c) = etiqueta(k) {
-                cr.set_source_rgb(0.23, 0.43, 0.88);
+                cr.set_source_rgb(0.70, 0.78, 0.65);
                 texto(cr, x + w / 2.0 - 3.0, alto - 24.0, &c.to_string(), 10.0);
             }
         }
@@ -230,9 +230,9 @@ impl Teclado {
             }
             let x = 10.0 + (i as f64 + 0.65) * w;
             if sonando.contains(&(k + 1)) {
-                cr.set_source_rgb(0.36, 0.55, 0.95);
+                cr.set_source_rgb(0.70, 0.78, 0.65);
             } else {
-                cr.set_source_rgb(0.12, 0.13, 0.15);
+                cr.set_source_rgb(0.120, 0.120, 0.120);
             }
             cr.rectangle(x, 4.0, w * 0.7, (alto - 8.0) * 0.6);
             let _ = cr.fill();

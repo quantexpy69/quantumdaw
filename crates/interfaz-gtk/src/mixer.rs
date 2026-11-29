@@ -47,7 +47,7 @@ fn redondeado(cr: &cairo::Context, x: f64, y: f64, w: f64, h: f64, r: f64) {
 }
 
 fn texto(cr: &cairo::Context, x: f64, y: f64, t: &str, tam: f64, negrita: bool, centrado: bool) {
-    cr.select_font_face("Noto Sans", cairo::FontSlant::Normal, if negrita { cairo::FontWeight::Bold } else { cairo::FontWeight::Normal });
+    cr.select_font_face("Rubik", cairo::FontSlant::Normal, if negrita { cairo::FontWeight::Bold } else { cairo::FontWeight::Normal });
     cr.set_font_size(tam);
     let x = if centrado { x - cr.text_extents(t).map_or(0.0, |e| e.width() / 2.0) } else { x };
     cr.move_to(x, y);
@@ -339,9 +339,9 @@ impl Mixer {
         if nombre.chars().count() > 9 {
             nombre = nombre.chars().take(8).collect::<String>() + "…";
         }
-        cr.set_source_rgb(0.9, 0.92, 0.95);
+        cr.set_source_rgb(0.91, 0.91, 0.91);
         texto(cr, x0 + w / 2.0, 20.0, &nombre, 10.5, true, true);
-        cr.set_source_rgba(0.6, 0.64, 0.7, 1.0);
+        cr.set_source_rgba(0.62, 0.62, 0.62, 1.0);
         texto(cr, x0 + w / 2.0, 38.0, &format!("{n} pista{}", if n == 1 { "" } else { "s" }), 8.5, false, true);
         redondeado(cr, x0 + 10.0, 54.0, w - 20.0, 22.0, 6.0);
         if v.mute {
@@ -355,7 +355,7 @@ impl Mixer {
         let (f0, f1) = zona_fader(h);
         let pos_y = |pos: f64| f1 - pos * (f1 - f0);
         let fx = x0 + w / 2.0 - 2.0;
-        cr.set_source_rgba(0.55, 0.58, 0.64, 1.0);
+        cr.set_source_rgba(0.56, 0.56, 0.56, 1.0);
         for db in [6.0f32, 0.0, -6.0, -12.0, -24.0, -48.0] {
             let y = pos_y(engine::fader_pos(10f32.powf(db / 20.0)) as f64);
             cr.rectangle(fx - 8.0, y, 5.0, 1.0);
@@ -366,9 +366,9 @@ impl Mixer {
         cr.set_source_rgba(0.0, 0.0, 0.0, 0.7);
         let _ = cr.fill();
         tapa_fader(cr, fx + 2.0, pos_y(engine::fader_pos(v.ganancia) as f64));
-        cr.set_source_rgb(0.9, 0.92, 0.95);
+        cr.set_source_rgb(0.91, 0.91, 0.91);
         texto(cr, x0 + w / 2.0, h - 14.0, &format!("{} dB", db_txt(v.ganancia)), 10.0, true, true);
-        cr.set_source_rgba(0.6, 0.64, 0.7, 1.0);
+        cr.set_source_rgba(0.62, 0.62, 0.62, 1.0);
         texto(cr, x0 + w / 2.0, h - 2.0, "VCA", 7.5, true, true);
     }
 
@@ -397,7 +397,7 @@ impl Mixer {
             (Some(k), k as f64 * ANCHO - self.hadj.value(), ANCHO)
         };
         let (f0, f1) = zona_fader(h);
-        let zona = if (28.0..=48.0).contains(&y) {
+        let zona = if (26.0..=56.0).contains(&y) {
             Zona::Pan
         } else if (54.0..=76.0).contains(&y) && tira.is_some() {
             let tercio = (w - 20.0) / 3.0;
@@ -461,8 +461,7 @@ impl Mixer {
                 *self.arrastre.borrow_mut() = Some(Arrastre { tira, fader: false, inicial: engine::fader_pos(nivel), vca: None, envio: Some(i) });
             }
             Zona::Inserts => {
-                // Un efecto: se edita aquí con barritas; un lugar libre (o «+N más»): la vista de
-                // efectos para agregar.
+                // Un efecto: se edita aquí con barritas; un lugar libre: elegir el efecto ahí mismo.
                 let cadena = tira.map_or(crate::efectos_ui::Cadena::Master, crate::efectos_ui::Cadena::Pista);
                 let n = match tira {
                     Some(k) => self.e.pistas.borrow().get(k).map_or(0, |p| p.fx.len()),
@@ -473,8 +472,12 @@ impl Mixer {
                 self.area.queue_draw();
                 if ranura < n && !(ranura == r - 1 && n > r) {
                     crate::rack::editor_rapido(&self.e, &self.area, x, y, cadena, ranura);
-                } else {
+                } else if ranura == r - 1 && n > r {
+                    // «+N más»: los que no entran se ven en la vista de efectos.
                     let _ = self.area.activate_action(if tira.is_some() { "app.abrir-efectos" } else { "app.abrir-efectos-master" }, None);
+                } else {
+                    // Un lugar libre: el buscador de efectos ahí mismo; el elegido va al final.
+                    crate::rack::agregar_efecto_en(&self.e, &self.area, x, y, cadena, None);
                 }
                 return;
             }
@@ -558,14 +561,15 @@ impl Mixer {
             }
             gain.set(engine::fader_gain(pos));
         } else {
-            pan.set((a.inicial as f64 + dx / 70.0 * 2.0 * escala).clamp(-1.0, 1.0) as f32);
+            // Perilla: arriba o a la derecha gira a la derecha.
+            pan.set((a.inicial as f64 + (dx - dy) / 70.0 * 2.0 * escala).clamp(-1.0, 1.0) as f32);
         }
         self.e.cambios.set(true);
         self.area.queue_draw();
     }
 
     fn dibujar(&self, cr: &cairo::Context, ancho: f64, alto: f64) {
-        cr.set_source_rgb(0.125, 0.133, 0.153);
+        cr.set_source_rgb(0.110, 0.110, 0.110);
         let _ = cr.paint();
         let pistas = self.e.pistas.borrow();
         let niveles = self.e.niveles.borrow();
@@ -620,55 +624,39 @@ impl Mixer {
 
     #[allow(clippy::too_many_arguments)]
     fn tira(&self, cr: &cairo::Context, x0: f64, w: f64, h: f64, nombre: &str, (r, g, b): (f64, f64, f64), p: &engine::Params, nivel: f32, elegida: bool, con_ms: bool, fx: Option<&[Arc<engine::Fx>]>, ruteo: Option<&str>, envios: &[(String, f32, u8)]) {
-        // Fondo, separador y el color arriba.
-        cr.set_source_rgba(1.0, 1.0, 1.0, if elegida { 0.06 } else { 0.0 });
-        cr.rectangle(x0, 0.0, w, h);
-        let _ = cr.fill();
-        // Separador entre canales: una ranura fina (sombra y luz), visible pero sutil.
-        cr.set_source_rgba(0.0, 0.0, 0.0, 0.45);
-        cr.rectangle(x0 + w - 2.0, 0.0, 1.0, h);
-        let _ = cr.fill();
-        cr.set_source_rgba(1.0, 1.0, 1.0, 0.13);
-        cr.rectangle(x0 + w - 1.0, 0.0, 1.0, h);
-        let _ = cr.fill();
+        // Cada tira es un módulo de equipo: panel negro con tornillos, el color de la pista arriba y,
+        // si está elegida, apenas más clara.
+        crate::perilla::panel(cr, x0, 0.0, w, h);
+        if elegida {
+            cr.set_source_rgba(1.0, 1.0, 1.0, 0.05);
+            cr.rectangle(x0 + 1.0, 0.0, w - 2.0, h);
+            let _ = cr.fill();
+        }
         cr.set_source_rgb(r, g, b);
-        cr.rectangle(x0, 0.0, w - 1.0, 4.0);
+        cr.rectangle(x0 + 12.0, 1.5, w - 24.0, 3.0);
         let _ = cr.fill();
         let mut corto = nombre.to_string();
         if corto.chars().count() > 12 {
             corto = corto.chars().take(11).collect::<String>() + "…";
         }
-        cr.set_source_rgb(0.9, 0.92, 0.95);
+        cr.set_source_rgb(0.91, 0.91, 0.91);
         texto(cr, x0 + w / 2.0, 20.0, &corto, 11.5, true, true);
-        // Panorama.
+        // Panorama: una perilla de equipo (sale del centro), con su valor al costado.
         let pan = p.pan.get() as f64;
-        let (px0, pw, py) = (x0 + 10.0, w - 20.0, 36.0);
-        redondeado(cr, px0, py, pw, 5.0, 2.5);
-        cr.set_source_rgba(0.0, 0.0, 0.0, 0.35);
-        let _ = cr.fill();
-        let centro = px0 + pw / 2.0;
-        let pos = centro + pan * pw / 2.0;
-        cr.set_source_rgb(0.36, 0.55, 0.95);
-        cr.rectangle(centro.min(pos), py, (pos - centro).abs().max(1.0), 5.0);
-        let _ = cr.fill();
-        cr.arc(pos, py + 2.5, 5.0, 0.0, 2.0 * PI);
-        cr.set_source_rgb(0.92, 0.93, 0.96);
-        let _ = cr.fill();
+        crate::perilla::dibujar_perilla(cr, x0 + w / 2.0, 41.0, 10.5, (pan + 1.0) / 2.0, true, crate::perilla::GRAFITO, &[]);
         let pan_txt = if pan.abs() < 0.02 { "C".to_string() } else if pan < 0.0 { format!("L{:.0}", -pan * 100.0) } else { format!("R{:.0}", pan * 100.0) };
-        cr.set_source_rgba(0.6, 0.64, 0.7, 1.0);
-        texto(cr, x0 + w / 2.0, 54.0, &pan_txt, 8.5, false, true);
+        cr.set_source_rgba(0.75, 0.77, 0.82, 1.0);
+        texto(cr, x0 + w - 16.0, 45.0, &pan_txt, 8.5, true, true);
+        cr.set_source_rgba(0.6, 0.62, 0.68, 0.9);
+        texto(cr, x0 + 15.0, 45.0, "PAN", 7.5, true, true);
         // M y S.
         if con_ms {
             let botones = [("I", p.monitor.load(Relaxed), (0.3, 0.72, 0.42)), ("M", p.mute.load(Relaxed), (0.85, 0.64, 0.23)), ("S", p.solo.load(Relaxed), (0.23, 0.43, 0.88))];
-            for (i, (t, activo, (ar, ag, ab))) in botones.into_iter().enumerate() {
+            // Teclas de equipo, las tres del mismo tamaño.
+            for (i, (t, activo, luz)) in botones.into_iter().enumerate() {
                 let tercio = (w - 20.0) / 3.0;
-                let bx = x0 + 10.0 + i as f64 * tercio + 1.0;
-                let bw = tercio - 2.0;
-                redondeado(cr, bx, 60.0, bw, 18.0, 5.0);
-                if activo { cr.set_source_rgb(ar, ag, ab) } else { cr.set_source_rgba(1.0, 1.0, 1.0, 0.07) }
-                let _ = cr.fill();
-                cr.set_source_rgba(1.0, 1.0, 1.0, if activo { 1.0 } else { 0.75 });
-                texto(cr, bx + bw / 2.0, 73.0, t, 10.0, true, true);
+                let bx = x0 + 10.0 + i as f64 * tercio + 1.5;
+                crate::perilla::tecla(cr, bx, 60.0, tercio - 3.0, 18.0, t, activo, luz, 10.0);
             }
         }
         // Inserts: las ranuras de efectos (clic: agregar o editar en el panel).
@@ -676,11 +664,10 @@ impl Mixer {
         if let Some(fx) = fx.filter(|_| !compacto(h)) {
             for i in 0..n_ins {
                 let y = INSERTS + i as f64 * RANURA;
-                redondeado(cr, x0 + 8.0, y, w - 16.0, RANURA - 2.0, 3.0);
                 let f = fx.get(i);
                 let encendido = f.is_some_and(|f| !f.bypass.load(Relaxed));
-                if encendido { cr.set_source_rgba(0.18, 0.62, 0.6, 0.55) } else { cr.set_source_rgba(0.0, 0.0, 0.0, 0.28) }
-                let _ = cr.fill();
+                // Ranura hundida; con efecto, su LED (verde encendido, apagado oscuro).
+                crate::perilla::ranura(cr, x0 + 8.0, y, w - 16.0, RANURA - 2.0, f.map(|_| (encendido, (0.3, 0.9, 0.45))));
                 let t = match f {
                     Some(f) => {
                         let mut n = f.nombre().to_string();
@@ -693,11 +680,11 @@ impl Mixer {
                     None => String::new(),
                 };
                 if i == n_ins - 1 && fx.len() > n_ins {
-                    cr.set_source_rgba(0.9, 0.92, 0.95, 0.9);
+                    cr.set_source_rgba(0.91, 0.91, 0.91, 0.9);
                     texto(cr, x0 + w / 2.0, y + 11.0, &format!("+{} más", fx.len() - (n_ins - 1)), 8.5, false, true);
                     continue;
                 }
-                cr.set_source_rgba(0.9, 0.92, 0.95, if f.is_some() { 0.95 } else { 0.45 });
+                cr.set_source_rgba(0.91, 0.91, 0.91, if f.is_some() { 0.95 } else { 0.45 });
                 texto(cr, x0 + w / 2.0, y + 11.0, &t, 8.5, false, true);
             }
         }
@@ -705,24 +692,22 @@ impl Mixer {
         // Envíos: destino y nivel de cada uno, con una barrita del nivel.
         if n_env > 0 && ruteo.is_some() {
             let y = y_envios(h);
-            cr.set_source_rgba(0.6, 0.64, 0.7, 1.0);
-            texto(cr, x0 + 10.0, y + 11.0, "Envíos", 8.5, true, false);
+            cr.set_source_rgba(0.62, 0.62, 0.62, 1.0);
+            texto(cr, x0 + w / 2.0, y + 11.0, "ENVÍOS", 7.5, true, true);
             for i in 0..n_env {
                 let y = y + (i + 1) as f64 * RANURA;
-                redondeado(cr, x0 + 8.0, y, w - 16.0, RANURA - 2.0, 3.0);
-                cr.set_source_rgba(0.0, 0.0, 0.0, 0.28);
-                let _ = cr.fill();
+                crate::perilla::ranura(cr, x0 + 8.0, y, w - 16.0, RANURA - 2.0, None);
                 match envios.get(i) {
                     Some((nombre, nivel, modo)) => {
                         let apagado = modo & nucleo::pista::ENVIO_APAGADO != 0;
                         let pre = modo & nucleo::pista::ENVIO_PRE != 0;
                         let ancho_n = (w - 16.0) * engine::fader_pos(*nivel).clamp(0.0, 1.0) as f64;
-                        redondeado(cr, x0 + 8.0, y, ancho_n, RANURA - 2.0, 3.0);
-                        // Después del fader: violeta; antes (pre): verde agua; apagado: gris.
+                        cr.rectangle(x0 + 8.0, y + RANURA - 4.0, ancho_n, 2.0);
+                        // Nivel como una línea abajo: post ámbar, pre verde agua, apagado gris.
                         match (apagado, pre) {
-                            (true, _) => cr.set_source_rgba(0.5, 0.5, 0.55, 0.25),
-                            (false, true) => cr.set_source_rgba(0.18, 0.62, 0.6, 0.55),
-                            _ => cr.set_source_rgba(0.55, 0.42, 0.9, 0.45),
+                            (true, _) => cr.set_source_rgba(0.5, 0.5, 0.55, 0.4),
+                            (false, true) => cr.set_source_rgb(0.25, 0.8, 0.75),
+                            _ => cr.set_source_rgb(0.95, 0.68, 0.25),
                         }
                         let _ = cr.fill();
                         let mut n = nombre.clone();
@@ -732,11 +717,11 @@ impl Mixer {
                         if pre {
                             n = format!("PRE {n}");
                         }
-                        cr.set_source_rgba(0.9, 0.92, 0.95, if apagado { 0.4 } else { 0.95 });
+                        cr.set_source_rgba(0.91, 0.91, 0.91, if apagado { 0.4 } else { 0.95 });
                         texto(cr, x0 + w / 2.0, y + 11.0, &n, 8.5, false, true);
                     }
                     None if i == envios.len() => {
-                        cr.set_source_rgba(0.9, 0.92, 0.95, 0.45);
+                        cr.set_source_rgba(0.91, 0.91, 0.91, 0.45);
                         texto(cr, x0 + w / 2.0, y + 11.0, "+", 8.5, false, true);
                     }
                     None => {}
@@ -745,9 +730,7 @@ impl Mixer {
         }
         if let Some(t) = ruteo.filter(|_| !compacto(h)) {
             let y = y_ruteo(h);
-            redondeado(cr, x0 + 8.0, y, w - 16.0, RANURA - 2.0, 3.0);
-            cr.set_source_rgba(0.36, 0.55, 0.95, 0.22);
-            let _ = cr.fill();
+            crate::perilla::ranura(cr, x0 + 8.0, y, w - 16.0, RANURA - 2.0, None);
             cr.set_source_rgba(0.85, 0.89, 0.97, 0.95);
             texto(cr, x0 + w / 2.0, y + 11.0, t, 8.5, false, true);
         }
@@ -755,7 +738,7 @@ impl Mixer {
         let (f0, f1) = zona_fader(h);
         let pos_y = |pos: f64| f1 - pos * (f1 - f0);
         let fx = x0 + w / 2.0 - 14.0;
-        cr.set_source_rgba(0.55, 0.58, 0.64, 1.0);
+        cr.set_source_rgba(0.56, 0.56, 0.56, 1.0);
         for db in [6.0f32, 0.0, -6.0, -12.0, -24.0, -48.0] {
             let y = pos_y(engine::fader_pos(10f32.powf(db / 20.0)) as f64);
             cr.rectangle(fx - 8.0, y, 5.0, 1.0);
@@ -792,7 +775,7 @@ impl Mixer {
         cr.set_source_rgba(1.0, 1.0, 1.0, 0.3);
         cr.rectangle(mx - 2.0, pos_y(engine::fader_pos(1.0) as f64), 10.0, 1.0);
         let _ = cr.fill();
-        cr.set_source_rgb(0.9, 0.92, 0.95);
+        cr.set_source_rgb(0.91, 0.91, 0.91);
         texto(cr, x0 + w / 2.0, h - 14.0, &format!("{} dB", db_txt(p.gain.get())), 11.5, true, true);
     }
 }

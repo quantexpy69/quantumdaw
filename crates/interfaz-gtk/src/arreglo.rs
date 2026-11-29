@@ -150,7 +150,7 @@ fn redondeado(cr: &cairo::Context, x: f64, y: f64, w: f64, h: f64, r: f64) {
 }
 
 fn texto(cr: &cairo::Context, x: f64, y: f64, t: &str, tam: f64, negrita: bool) {
-    cr.select_font_face("Noto Sans", cairo::FontSlant::Normal, if negrita { cairo::FontWeight::Bold } else { cairo::FontWeight::Normal });
+    cr.select_font_face("Rubik", cairo::FontSlant::Normal, if negrita { cairo::FontWeight::Bold } else { cairo::FontWeight::Normal });
     cr.set_font_size(tam);
     cr.move_to(x, y);
     let _ = cr.show_text(t);
@@ -203,7 +203,7 @@ impl Arreglo {
             cr.set_source_rgba(0.0, 0.0, 0.0, 0.35);
             cr.rectangle(x + 1.0, 0.0, 1.0, alto as f64);
             let _ = cr.fill();
-            cr.set_source_rgb(0.97, 0.98, 1.0);
+            cr.set_source_rgb(0.97, 0.97, 0.97);
             cr.rectangle(x - 0.5, 0.0, 1.6, alto as f64);
             let _ = cr.fill();
             // Cabeza en la regla.
@@ -815,7 +815,7 @@ impl Arreglo {
         let (r, g, b) = rgb(p.color);
         for (t, toma) in p.tomas.iter().enumerate() {
             let yt = y + t as f64 * alto;
-            cr.set_source_rgb(0.105, 0.112, 0.13);
+            cr.set_source_rgb(0.110, 0.110, 0.110);
             cr.rectangle(CABECERA, yt, ancho - CABECERA, alto);
             let _ = cr.fill();
             cr.set_source_rgba(1.0, 1.0, 1.0, 0.05);
@@ -868,14 +868,14 @@ impl Arreglo {
                 && tt == t
             {
                 let (a, bb) = (CABECERA + ta * zoom - offx, CABECERA + tb * zoom - offx);
-                cr.set_source_rgba(0.35, 0.6, 1.0, 0.35);
+                cr.set_source_rgba(0.70, 0.78, 0.65, 0.35);
                 cr.rectangle(a, yt + 1.0, bb - a, alto - 2.0);
                 let _ = cr.fill();
             }
             redondeado(cr, CABECERA + 4.0, yt + 4.0, 52.0, 14.0, 4.0);
             cr.set_source_rgba(0.0, 0.0, 0.0, 0.55);
             let _ = cr.fill();
-            cr.set_source_rgb(0.9, 0.92, 0.95);
+            cr.set_source_rgb(0.91, 0.91, 0.91);
             texto(cr, CABECERA + 9.0, yt + 14.5, &format!("Toma {}", t + 1), 9.0, true);
         }
     }
@@ -885,13 +885,13 @@ impl Arreglo {
         let alto = nucleo::pista::ALTO_TOMA as f64;
         for t in 0..p.tomas.len() {
             let yt = y + t as f64 * alto;
-            cr.set_source_rgb(0.115, 0.122, 0.142);
+            cr.set_source_rgb(0.130, 0.130, 0.130);
             cr.rectangle(0.0, yt, CABECERA, alto);
             let _ = cr.fill();
             cr.set_source_rgba(1.0, 1.0, 1.0, 0.05);
             cr.rectangle(0.0, yt + alto - 1.0, CABECERA, 1.0);
             let _ = cr.fill();
-            cr.set_source_rgba(0.75, 0.78, 0.84, 1.0);
+            cr.set_source_rgba(0.78, 0.78, 0.78, 1.0);
             texto(cr, 28.0, yt + alto / 2.0 + 3.5, &format!("Toma {} · clic: usarla entera", t + 1), 9.5, false);
         }
     }
@@ -2502,7 +2502,7 @@ impl Arreglo {
                 }
             }
             _ => {
-                cr.set_source_rgba(0.75, 0.79, 0.85, 0.9);
+                cr.set_source_rgba(0.79, 0.79, 0.79, 0.9);
                 texto(cr, x0.max(CABECERA) + 8.0, ry + 16.0 + alto_c / 2.0 + 4.0, "Preparando los fotogramas…", 10.0, true);
             }
         }
@@ -2931,7 +2931,7 @@ impl Arreglo {
             cr.set_source_rgba(1.0, 1.0, 1.0, 0.06);
             cr.rectangle(0.0, y + CARRIL - 1.0, ancho, 1.0);
             let _ = cr.fill();
-            cr.set_source_rgba(0.55, 0.58, 0.64, 1.0);
+            cr.set_source_rgba(0.56, 0.56, 0.56, 1.0);
             texto(cr, 14.0, y + 14.5, nombre, 9.0, true);
         }
         let _ = cr.save();
@@ -3019,7 +3019,7 @@ impl Arreglo {
         let alto_carpeta = nucleo::pista::ALTO_CARPETA as f64;
         let elegida = self.e.elegida.get();
         // Gris oscuro (no negro): carriles, cabeceras y regla en tres tonos cercanos.
-        cr.set_source_rgb(0.125, 0.133, 0.153);
+        cr.set_source_rgb(0.110, 0.110, 0.110);
         let _ = cr.paint();
         // ── Carriles y regiones (recortados a la zona de carriles) ──
         let _ = cr.save();
@@ -3037,12 +3037,12 @@ impl Arreglo {
                 cr.rectangle(0.0, REGLA + alto_fijo, ancho, alto);
                 cr.clip();
             } else {
-                cr.set_source_rgb(0.135, 0.143, 0.165);
+                cr.set_source_rgb(0.130, 0.130, 0.130);
                 cr.rectangle(CABECERA, y, ancho - CABECERA, h);
                 let _ = cr.fill();
             }
             if elegida == Some(k) || p.marcada {
-                cr.set_source_rgba(0.23, 0.43, 0.88, if elegida == Some(k) { 0.10 } else { 0.07 });
+                cr.set_source_rgba(0.70, 0.78, 0.65, if elegida == Some(k) { 0.10 } else { 0.07 });
                 cr.rectangle(CABECERA, y, ancho - CABECERA, h);
                 let _ = cr.fill();
             }
@@ -3084,7 +3084,7 @@ impl Arreglo {
                 cr.clip();
                 let nombre = c.buf().map(|b| std::path::Path::new(&b.file).file_stem().map_or(b.file.clone(), |s| s.to_string_lossy().to_string())).unwrap_or_else(|| "MIDI".into());
                 let nombre = if silenciada { format!("{nombre} · silenciada") } else { nombre };
-                cr.select_font_face("Noto Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
+                cr.select_font_face("Rubik", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
                 cr.set_font_size(10.5);
                 let ancho_n = cr.text_extents(&nombre).map_or(40.0, |t| t.x_advance()).min((x1 - x0 - 8.0).max(0.0));
                 let lx = x0.max(CABECERA) + 3.0;
@@ -3138,7 +3138,7 @@ impl Arreglo {
                         let _ = cr.fill();
                         let t = texto_db(c.gain);
                         redondeado(cr, cx + 9.0, yg - 8.0, 56.0, 15.0, 3.0);
-                        cr.set_source_rgba(0.08, 0.09, 0.11, 0.9);
+                        cr.set_source_rgba(0.090, 0.090, 0.090, 0.9);
                         let _ = cr.fill();
                         cr.set_source_rgb(1.0, 1.0, 1.0);
                         texto(cr, cx + 14.0, yg + 3.0, &t, 10.0, true);
@@ -3322,7 +3322,7 @@ impl Arreglo {
                     }
                 }
                 let etiqueta = format!("{} · cambiar", p.nombre_auto(param));
-                cr.select_font_face("Noto Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
+                cr.select_font_face("Rubik", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
                 cr.set_font_size(9.5);
                 let ancho_e = cr.text_extents(&etiqueta).map_or(100.0, |e| e.width()).min(200.0) + 12.0;
                 redondeado(cr, CABECERA + 4.0, y + 3.0, ancho_e, 14.0, 4.0);
@@ -3332,7 +3332,7 @@ impl Arreglo {
                 texto(cr, CABECERA + 10.0, y + 13.5, &etiqueta, 9.5, true);
             }
             if p.desactivada {
-                cr.set_source_rgba(0.08, 0.085, 0.1, 0.6);
+                cr.set_source_rgba(0.085, 0.085, 0.085, 0.6);
                 cr.rectangle(CABECERA, y, ancho - CABECERA, h);
                 let _ = cr.fill();
             }
@@ -3373,7 +3373,7 @@ impl Arreglo {
         let _ = cr.restore();
         // La zona de las fijadas termina con una línea.
         if alto_fijo > 0.0 {
-            cr.set_source_rgba(0.45, 0.68, 1.0, 0.6);
+            cr.set_source_rgba(0.91, 1.0, 0.85, 0.6);
             cr.rectangle(0.0, REGLA + alto_fijo - 1.0, ancho, 2.0);
             let _ = cr.fill();
         }
@@ -3388,7 +3388,7 @@ impl Arreglo {
             && m.motor.looping.load(Relaxed)
         {
             let (a, b) = (x_de(m.motor.loop_start.load(Relaxed) as f64 / sr), x_de(m.motor.loop_end.load(Relaxed) as f64 / sr));
-            cr.set_source_rgba(0.23, 0.43, 0.88, 0.05);
+            cr.set_source_rgba(0.70, 0.78, 0.65, 0.05);
             cr.rectangle(a, REGLA, b - a, alto - REGLA);
             let _ = cr.fill();
         }
@@ -3396,10 +3396,10 @@ impl Arreglo {
             let arriba: f64 = filas.get(k0).map_or(0.0, |f| f.0);
             let alto_r: f64 = filas.get(k1).map_or(0.0, |f| f.0 + f.1) - filas.get(k0).map_or(0.0, |f| f.0);
             let (xa, xb) = (x_de(a), x_de(b));
-            cr.set_source_rgba(0.3, 0.55, 1.0, 0.22);
+            cr.set_source_rgba(0.70, 0.78, 0.65, 0.22);
             cr.rectangle(xa, arriba, xb - xa, alto_r);
             let _ = cr.fill();
-            cr.set_source_rgba(0.45, 0.68, 1.0, 0.9);
+            cr.set_source_rgba(0.91, 1.0, 0.85, 0.9);
             cr.set_line_width(1.0);
             cr.rectangle(xa + 0.5, arriba + 0.5, xb - xa - 1.0, alto_r - 1.0);
             let _ = cr.stroke();
@@ -3413,7 +3413,7 @@ impl Arreglo {
             && m.motor.looping.load(Relaxed)
         {
             let (a, b) = (m.motor.loop_start.load(Relaxed) as f64 / sr, m.motor.loop_end.load(Relaxed) as f64 / sr);
-            cr.set_source_rgba(0.23, 0.43, 0.88, 0.55);
+            cr.set_source_rgba(0.70, 0.78, 0.65, 0.55);
             redondeado(cr, x_de(a).max(CABECERA), 3.0, (x_de(b).min(ancho) - x_de(a).max(CABECERA)).max(0.0), 7.0, 3.0);
             let _ = cr.fill();
         }
@@ -3436,7 +3436,7 @@ impl Arreglo {
                 cr.set_source_rgba(1.0, 1.0, 1.0, 0.45);
                 cr.rectangle(x, 12.0, 1.0, ALTO_COMPASES - 12.0);
                 let _ = cr.fill();
-                cr.set_source_rgba(0.85, 0.88, 0.92, 0.9);
+                cr.set_source_rgba(0.88, 0.88, 0.88, 0.9);
                 texto(cr, x + 4.0, 20.0, &(k + 1).to_string(), 11.0, true);
             } else if compas * zoom >= 10.0 {
                 cr.set_source_rgba(1.0, 1.0, 1.0, 0.18);
@@ -3456,18 +3456,18 @@ impl Arreglo {
         self.dibujar_carriles(cr, ancho);
         // Botón «+ Agregar pistas» en la esquina de arriba de las cabeceras.
         redondeado(cr, 10.0, 4.0, CABECERA - 20.0, ALTO_COMPASES - 8.0, 6.0);
-        cr.set_source_rgba(0.23, 0.43, 0.88, 0.22);
+        cr.set_source_rgba(0.70, 0.78, 0.65, 0.22);
         let _ = cr.fill_preserve();
-        cr.set_source_rgba(0.45, 0.65, 1.0, 0.7);
+        cr.set_source_rgba(0.91, 1.0, 0.85, 0.7);
         cr.set_line_width(1.0);
         let _ = cr.stroke();
-        cr.set_source_rgb(0.85, 0.9, 1.0);
+        cr.set_source_rgb(0.91, 1.0, 0.85);
         texto(cr, 22.0, 17.5, "+  Agregar pistas", 10.5, true);
         // El rango elegido también en la regla.
         if let Some((a, b, _, _)) = self.rango.get() {
             let (xa, xb) = (x_de(a).max(CABECERA), x_de(b).min(ancho));
             if xb > xa {
-                cr.set_source_rgba(0.3, 0.55, 1.0, 0.45);
+                cr.set_source_rgba(0.70, 0.78, 0.65, 0.45);
                 cr.rectangle(xa, ALTO_COMPASES - 5.0, xb - xa, 4.0);
                 let _ = cr.fill();
             }
@@ -3479,7 +3479,7 @@ impl Arreglo {
         let _ = cr.save();
         cr.rectangle(0.0, REGLA, CABECERA, alto - REGLA);
         cr.clip();
-        cr.set_source_rgb(0.149, 0.157, 0.18);
+        cr.set_source_rgb(0.157, 0.157, 0.157);
         cr.rectangle(0.0, REGLA, CABECERA, alto - REGLA);
         let _ = cr.fill();
         for (k, p) in orden.iter().map(|&k| (k, &pistas[k])) {
@@ -3500,11 +3500,11 @@ impl Arreglo {
                 cr.rectangle(0.0, REGLA + alto_fijo, CABECERA, alto);
                 cr.clip();
             } else {
-                cr.set_source_rgb(0.16, 0.168, 0.193);
+                cr.set_source_rgb(0.170, 0.170, 0.170);
                 cr.rectangle(0.0, y, CABECERA, h);
                 let _ = cr.fill();
                 // Chinche: la pista está fijada arriba.
-                cr.set_source_rgb(0.45, 0.68, 1.0);
+                cr.set_source_rgb(0.91, 1.0, 0.85);
                 cr.arc(CABECERA - 24.0, y + 12.0, 3.5, 0.0, 2.0 * PI);
                 let _ = cr.fill();
                 cr.rectangle(CABECERA - 24.75, y + 12.0, 1.5, 7.0);
@@ -3513,7 +3513,7 @@ impl Arreglo {
             let (r, g, b) = rgb(p.color);
             // Fila continua (como el carril): la elegida, teñida; una línea fina abajo.
             if elegida == Some(k) || p.marcada {
-                cr.set_source_rgba(0.23, 0.43, 0.88, if elegida == Some(k) { 0.16 } else { 0.11 });
+                cr.set_source_rgba(0.70, 0.78, 0.65, if elegida == Some(k) { 0.16 } else { 0.11 });
                 cr.rectangle(0.0, y, CABECERA, h);
                 let _ = cr.fill();
             }
@@ -3548,7 +3548,7 @@ impl Arreglo {
                 }
                 let _ = cr.fill();
             }
-            cr.set_source_rgba(0.6, 0.64, 0.7, 1.0);
+            cr.set_source_rgba(0.62, 0.62, 0.62, 1.0);
             texto(cr, 14.0, y + 26.0, &(k + 1).to_string(), 12.0, true);
             // Imagen de referencia (si tiene) y el nombre a su lado.
             let x_nombre = if p.icono.is_empty() {
@@ -3564,7 +3564,7 @@ impl Arreglo {
                 crate::iconos_pista::dibujar(cr, &p.icono, 33.0, y + 12.0, 18.0, (r, g, b));
                 56.0
             };
-            cr.set_source_rgba(0.92, 0.94, 0.97, 1.0);
+            cr.set_source_rgba(0.93, 0.93, 0.93, 1.0);
             let mut nombre = p.nombre.clone();
             let max = if p.icono.is_empty() { 20 } else { 17 };
             if nombre.chars().count() > max {
@@ -3577,12 +3577,12 @@ impl Arreglo {
                 nucleo::pista::TipoPista::Audio => "Audio",
             };
             if h >= 64.0 {
-                cr.set_source_rgba(0.55, 0.58, 0.64, 1.0);
+                cr.set_source_rgba(0.56, 0.56, 0.56, 1.0);
                 texto(cr, 34.0, y + 41.0, tipo, 10.5, false);
                 // El nombre del grupo, en una cápsula de su color.
                 if let Some(gr) = grupo {
                     let ancho_tipo = cr.text_extents(tipo).map_or(50.0, |t| t.x_advance());
-                    cr.select_font_face("Noto Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
+                    cr.select_font_face("Rubik", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
                     cr.set_font_size(8.5);
                     let ancho_g = cr.text_extents(&gr.nombre).map_or(40.0, |t| t.x_advance()).min(CABECERA - 34.0 - ancho_tipo - 30.0);
                     let px = 34.0 + ancho_tipo + 8.0;
@@ -3606,38 +3606,26 @@ impl Arreglo {
                 ("M", p.params.mute.load(Relaxed), (0.85, 0.64, 0.23)),
                 ("S", p.params.solo.load(Relaxed), (0.23, 0.43, 0.88)),
             ];
-            for (i, (t, activo, (ar, ag, ab))) in botones.into_iter().enumerate() {
+            // Teclas de equipo, todas del mismo tamaño (las del mixer son iguales).
+            for (i, (t, activo, luz)) in botones.into_iter().enumerate() {
                 let bx = BOTONES + i as f64 * 28.0;
                 let by = y + h - 30.0;
-                redondeado(cr, bx, by, 24.0, 20.0, 5.0);
-                if activo {
-                    cr.set_source_rgb(ar, ag, ab);
-                } else {
-                    cr.set_source_rgba(1.0, 1.0, 1.0, 0.07);
-                }
-                let _ = cr.fill_preserve();
-                // Borde: botones bien distinguibles aunque estén apagados.
-                cr.set_source_rgba(1.0, 1.0, 1.0, if activo { 0.25 } else { 0.16 });
-                cr.set_line_width(1.0);
-                let _ = cr.stroke();
-                cr.set_source_rgba(1.0, 1.0, 1.0, if activo { 1.0 } else { 0.75 });
                 if t == "●" {
-                    // Armar: un círculo dibujado (la fuente simple no trae el carácter).
-                    if !activo {
-                        cr.set_source_rgba(0.92, 0.36, 0.3, 0.9);
-                    }
-                    cr.arc(bx + 12.0, by + 10.0, 4.5, 0.0, std::f64::consts::TAU);
+                    // Armar: la tecla con un punto rojo dibujado (encendido si está armada).
+                    crate::perilla::tecla(cr, bx, by, 24.0, 20.0, "", activo, luz, 10.0);
+                    cr.set_source_rgba(0.92, 0.32, 0.27, if activo { 1.0 } else { 0.55 });
+                    cr.arc(bx + 12.0, by + 11.0, 4.0, 0.0, std::f64::consts::TAU);
                     let _ = cr.fill();
                     continue;
                 }
-                texto(cr, bx + if t == "FX" { 5.0 } else if t == "●" { 7.0 } else { 9.0 }, by + 14.0, t, if t == "FX" { 9.0 } else { 10.0 }, true);
+                crate::perilla::tecla(cr, bx, by, 24.0, 20.0, t, activo, luz, if t == "FX" { 9.0 } else { 10.0 });
             }
             // Desactivada: toda la fila apagada.
             if p.desactivada {
-                cr.set_source_rgba(0.08, 0.085, 0.1, 0.6);
+                cr.set_source_rgba(0.085, 0.085, 0.085, 0.6);
                 cr.rectangle(0.0, y, CABECERA, h);
                 let _ = cr.fill();
-                cr.set_source_rgba(0.85, 0.88, 0.92, 0.9);
+                cr.set_source_rgba(0.88, 0.88, 0.88, 0.9);
                 texto(cr, CABECERA - 82.0, y + 26.0, "desactivada", 9.0, true);
             }
             let _ = cr.restore();
@@ -3660,7 +3648,7 @@ impl Arreglo {
             cr.rectangle(0.0, y, 6.0, alto_carpeta);
             let _ = cr.fill();
             // Flecha: abajo si está abierta, a la derecha si está plegada.
-            cr.set_source_rgb(0.92, 0.94, 0.97);
+            cr.set_source_rgb(0.93, 0.93, 0.93);
             let (ax, ay) = (16.0, y + alto_carpeta / 2.0);
             if carpeta.plegada {
                 cr.move_to(ax - 3.0, ay - 5.0);
@@ -3679,9 +3667,9 @@ impl Arreglo {
                 nombre = nombre.chars().take(15).collect::<String>() + "…";
             }
             texto(cr, 30.0, y + 19.0, &nombre, 11.5, true);
-            cr.set_source_rgba(0.75, 0.78, 0.84, 1.0);
+            cr.set_source_rgba(0.78, 0.78, 0.78, 1.0);
             let ancho_n = cr.text_extents(&nombre).map_or(60.0, |t| t.x_advance());
-            let con_bus = if nucleo::pista::bus_de_carpeta(&pistas, c).is_some() { " · con bus" } else { "" };
+            let con_bus = if nucleo::pista::bus_de_carpeta(&pistas, c).is_some() { " · bus" } else { "" };
             texto(cr, 30.0 + ancho_n + 8.0, y + 19.0, &format!("{} pistas{con_bus}", miembros.len()), 9.0, false);
             let todas = |f: &dyn Fn(&engine::Params) -> bool| !miembros.is_empty() && miembros.iter().all(|&k| f(&pistas[k].params));
             for (i, (t, activo, (ar, ag, ab))) in [("M", todas(&|p| p.mute.load(Relaxed)), (0.85, 0.64, 0.23)), ("S", todas(&|p| p.solo.load(Relaxed)), (0.23, 0.43, 0.88))].into_iter().enumerate() {
@@ -3702,7 +3690,7 @@ impl Arreglo {
         }
         let _ = cr.restore();
         if alto_fijo > 0.0 {
-            cr.set_source_rgba(0.45, 0.68, 1.0, 0.6);
+            cr.set_source_rgba(0.91, 1.0, 0.85, 0.6);
             cr.rectangle(0.0, REGLA + alto_fijo - 1.0, CABECERA, 2.0);
             let _ = cr.fill();
         }

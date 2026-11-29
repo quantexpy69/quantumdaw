@@ -365,115 +365,137 @@ impl Rack {
         b.set_label("+  Agregar efecto");
         b.set_vexpand(true);
         b.set_size_request(150, -1);
-        let pop = gtk::Popover::new();
-        let caja = Caja::new(Orientation::Vertical, 4);
-        let buscar = gtk::SearchEntry::new();
-        buscar.set_placeholder_text(Some("Buscar efecto o plugin…"));
-        caja.append(&buscar);
-        let lista = gtk::ListBox::new();
-        lista.add_css_class("biblioteca-lista");
-        let todos = nucleo::efectos::Efecto::todos();
-        let mut categoria = String::new();
-        // Herramientas de QUANTUM (se abren en su ventana o panel).
-        let cabeza = |t: &str| {
-            let l = Label::new(Some(t));
+        b.set_popover(Some(&selector_efectos(&self.e, c, None)));
+        b.upcast()
+    }
+}
+
+/// Buscador de efectos y plugins: al elegir uno, se agrega a la cadena `c` (en el lugar `pos`, o al
+/// final). Las herramientas de QUANTUM se abren en su ventana o panel.
+pub fn selector_efectos(e: &Rc<App>, c: Cadena, pos: Option<usize>) -> gtk::Popover {
+    let pop = gtk::Popover::new();
+    let caja = Caja::new(Orientation::Vertical, 4);
+    let buscar = gtk::SearchEntry::new();
+    buscar.set_placeholder_text(Some("Buscar efecto o plugin…"));
+    caja.append(&buscar);
+    let lista = gtk::ListBox::new();
+    lista.add_css_class("biblioteca-lista");
+    let todos = nucleo::efectos::Efecto::todos();
+    let mut categoria = String::new();
+    // Herramientas de QUANTUM (se abren en su ventana o panel).
+    let cabeza = |t: &str| {
+        let l = Label::new(Some(t));
+        l.add_css_class("leyenda");
+        l.set_xalign(0.0);
+        let fila = gtk::ListBoxRow::new();
+        fila.set_child(Some(&l));
+        fila.set_selectable(false);
+        fila.set_activatable(false);
+        fila.set_widget_name(&t.to_lowercase());
+        fila
+    };
+    lista.append(&cabeza("QUANTUM · HERRAMIENTAS"));
+    for (id, nombre, ayuda, _) in nucleo::efectos::HERRAMIENTAS {
+        let l = Label::new(Some(nombre));
+        l.set_xalign(0.0);
+        let fila = gtk::ListBoxRow::new();
+        fila.set_child(Some(&l));
+        fila.set_tooltip_text(Some(ayuda));
+        fila.set_widget_name(&format!("h:{id}|{}", nombre.to_lowercase()));
+        lista.append(&fila);
+    }
+    let mut con_plugins = false;
+    for (i, ef) in todos.iter().enumerate() {
+        if matches!(ef, nucleo::efectos::Efecto::Herramienta(_)) || ef.es_instrumento() {
+            continue;
+        }
+        let interno = matches!(ef, nucleo::efectos::Efecto::Interno(_));
+        if !interno {
+            if !con_plugins {
+                lista.append(&cabeza("PLUGINS (VST3 · VST2 · LV2)"));
+                con_plugins = true;
+            }
+            categoria = String::from("plugins");
+        }
+        let cat = if interno { format!("QUANTUM · {}", ef.detalle()) } else { categoria.clone() };
+        if cat != categoria {
+            let l = Label::new(Some(&cat.to_uppercase()));
             l.add_css_class("leyenda");
             l.set_xalign(0.0);
             let fila = gtk::ListBoxRow::new();
             fila.set_child(Some(&l));
             fila.set_selectable(false);
             fila.set_activatable(false);
-            fila.set_widget_name(&t.to_lowercase());
-            fila
-        };
-        lista.append(&cabeza("QUANTUM · HERRAMIENTAS"));
-        for (id, nombre, ayuda, _) in nucleo::efectos::HERRAMIENTAS {
-            let l = Label::new(Some(nombre));
-            l.set_xalign(0.0);
-            let fila = gtk::ListBoxRow::new();
-            fila.set_child(Some(&l));
-            fila.set_tooltip_text(Some(ayuda));
-            fila.set_widget_name(&format!("h:{id}|{}", nombre.to_lowercase()));
+            fila.set_widget_name(&cat.to_lowercase());
             lista.append(&fila);
+            categoria = cat;
         }
-        let mut con_plugins = false;
-        for (i, ef) in todos.iter().enumerate() {
-            if matches!(ef, nucleo::efectos::Efecto::Herramienta(_)) || ef.es_instrumento() {
-                continue;
-            }
-            let interno = matches!(ef, nucleo::efectos::Efecto::Interno(_));
-            if !interno {
-                if !con_plugins {
-                    lista.append(&cabeza("PLUGINS (VST3 · VST2 · LV2)"));
-                    con_plugins = true;
-                }
-                categoria = String::from("plugins");
-            }
-            let cat = if interno { format!("QUANTUM · {}", ef.detalle()) } else { categoria.clone() };
-            if cat != categoria {
-                let l = Label::new(Some(&cat.to_uppercase()));
-                l.add_css_class("leyenda");
-                l.set_xalign(0.0);
-                let fila = gtk::ListBoxRow::new();
-                fila.set_child(Some(&l));
-                fila.set_selectable(false);
-                fila.set_activatable(false);
-                fila.set_widget_name(&cat.to_lowercase());
-                lista.append(&fila);
-                categoria = cat;
-            }
-            let l = Label::new(Some(&ef.nombre()));
-            l.set_xalign(0.0);
-            let fila = gtk::ListBoxRow::new();
-            fila.set_child(Some(&l));
-            fila.set_tooltip_text(Some(&ef.descripcion()));
-            fila.set_widget_name(&format!("{i}|{}", ef.detalle_corto().to_lowercase()));
-            lista.append(&fila);
-        }
-        let s = buscar.clone();
-        lista.set_filter_func(move |f| {
-            let t = s.text().to_lowercase();
-            t.is_empty() || f.widget_name().contains(t.as_str())
-        });
-        let l2 = lista.clone();
-        buscar.connect_search_changed(move |_| l2.invalidate_filter());
-        let desplazar = gtk::ScrolledWindow::new();
-        desplazar.set_min_content_height(360);
-        desplazar.set_min_content_width(280);
-        desplazar.set_child(Some(&lista));
-        caja.append(&desplazar);
-        pop.set_child(Some(&caja));
-        b.set_popover(Some(&pop));
-        let (e, pop2) = (self.e.clone(), pop.clone());
-        lista.connect_row_activated(move |_, f| {
-            if let Some(id) = f.widget_name().split('|').next().and_then(|n| n.strip_prefix("h:")) {
-                pop2.popdown();
-                crate::biblioteca::abrir_herramienta(&e, id, None);
-                return;
-            }
-            let Some(i) = f.widget_name().split('|').next().and_then(|n| n.parse::<usize>().ok()) else { return };
-            let Some(ef) = nucleo::efectos::Efecto::todos().into_iter().nth(i) else { return };
-            let sr = e.motor.as_ref().map_or(48_000, |m| m.motor.sample_rate);
-            match ef.crear(sr) {
-                Ok(nuevo) => {
-                    e.paso(false);
-                    crate::efectos_ui::cambiar(&e, c, |v| v.push(Arc::new(nuevo)));
-                    e.cambios.set(true);
-                    let f = e.al_cambiar.borrow().clone();
-                    if let Some(f) = f {
-                        f();
-                    }
-                }
-                Err(t) => *e.aviso.borrow_mut() = Some(format!("No se pudo abrir «{}»: {t}", ef.nombre())),
-            }
-            pop2.popdown();
-        });
-        b.upcast()
+        let l = Label::new(Some(&ef.nombre()));
+        l.set_xalign(0.0);
+        let fila = gtk::ListBoxRow::new();
+        fila.set_child(Some(&l));
+        fila.set_tooltip_text(Some(&ef.descripcion()));
+        fila.set_widget_name(&format!("{i}|{}", ef.detalle_corto().to_lowercase()));
+        lista.append(&fila);
     }
+    let s = buscar.clone();
+    lista.set_filter_func(move |f| {
+        let t = s.text().to_lowercase();
+        t.is_empty() || f.widget_name().contains(t.as_str())
+    });
+    let l2 = lista.clone();
+    buscar.connect_search_changed(move |_| l2.invalidate_filter());
+    let desplazar = gtk::ScrolledWindow::new();
+    desplazar.set_min_content_height(360);
+    desplazar.set_min_content_width(280);
+    desplazar.set_child(Some(&lista));
+    caja.append(&desplazar);
+    pop.set_child(Some(&caja));
+    let (e, pop2) = (e.clone(), pop.clone());
+    lista.connect_row_activated(move |_, f| {
+        if let Some(id) = f.widget_name().split('|').next().and_then(|n| n.strip_prefix("h:")) {
+            pop2.popdown();
+            crate::biblioteca::abrir_herramienta(&e, id, None);
+            return;
+        }
+        let Some(i) = f.widget_name().split('|').next().and_then(|n| n.parse::<usize>().ok()) else { return };
+        let Some(ef) = nucleo::efectos::Efecto::todos().into_iter().nth(i) else { return };
+        let sr = e.motor.as_ref().map_or(48_000, |m| m.motor.sample_rate);
+        match ef.crear(sr) {
+            Ok(nuevo) => {
+                e.paso(false);
+                crate::efectos_ui::cambiar(&e, c, |v| match pos {
+                    Some(p) if p < v.len() => v.insert(p, Arc::new(nuevo)),
+                    _ => v.push(Arc::new(nuevo)),
+                });
+                e.cambios.set(true);
+                let f = e.al_cambiar.borrow().clone();
+                if let Some(f) = f {
+                    f();
+                }
+            }
+            Err(t) => *e.aviso.borrow_mut() = Some(format!("No se pudo abrir «{}»: {t}", ef.nombre())),
+        }
+        pop2.popdown();
+    });
+    pop
+}
+
+/// El buscador de efectos abierto junto a (x, y) de `sobre` (el «+» de un insert en el mixer): se
+/// agrega ahí mismo, sin pasar por la vista de efectos.
+pub fn agregar_efecto_en(e: &Rc<App>, sobre: &impl IsA<gtk::Widget>, x: f64, y: f64, c: Cadena, pos: Option<usize>) {
+    let pop = selector_efectos(e, c, pos);
+    pop.set_parent(sobre);
+    pop.set_pointing_to(Some(&gtk::gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
+    pop.connect_closed(|p| {
+        let p = p.clone();
+        glib::idle_add_local_once(move || p.unparent());
+    });
+    pop.popup();
 }
 
 fn texto(cr: &cairo::Context, x: f64, y: f64, t: &str, tam: f64, negrita: bool) {
-    cr.select_font_face("Noto Sans", cairo::FontSlant::Normal, if negrita { cairo::FontWeight::Bold } else { cairo::FontWeight::Normal });
+    cr.select_font_face("Rubik", cairo::FontSlant::Normal, if negrita { cairo::FontWeight::Bold } else { cairo::FontWeight::Normal });
     cr.set_font_size(tam);
     let w = cr.text_extents(t).map_or(0.0, |e| e.x_advance());
     cr.move_to(x - w / 2.0, y);
@@ -519,7 +541,7 @@ fn perilla(f: &Arc<engine::Fx>, j: usize, nombre: &'static str, min: f32, max: f
             let (w, h) = (w as f64, h as f64);
             // Asignada a una perilla del teclado: «CC n» arriba a la derecha.
             if let Some(cc) = e.controles.borrow().de(&destino) {
-                cr.set_source_rgba(0.45, 0.68, 1.0, 0.95);
+                cr.set_source_rgba(0.91, 1.0, 0.85, 0.95);
                 texto(cr, w - 13.0, 9.0, &format!("CC{cc}"), 7.5, true);
             }
             let v = f.params.get(j).map_or(defecto, |a| a.get());
@@ -548,7 +570,7 @@ fn perilla(f: &Arc<engine::Fx>, j: usize, nombre: &'static str, min: f32, max: f
             // Indicador.
             let ang = a0 + (a1 - a0) * t;
             cr.set_line_width(2.5);
-            cr.set_source_rgb(0.95, 0.96, 0.98);
+            cr.set_source_rgb(0.95, 0.95, 0.95);
             cr.move_to(cx + (rad - 15.0) * ang.cos(), cy + (rad - 15.0) * ang.sin());
             cr.line_to(cx + (rad - 7.0) * ang.cos(), cy + (rad - 7.0) * ang.sin());
             let _ = cr.stroke();
@@ -763,7 +785,7 @@ fn grafica(f: &Arc<engine::Fx>, color: (f64, f64, f64)) -> Option<gtk::DrawingAr
                     amp *= fb;
                     k += 1;
                 }
-                cr.set_source_rgba(0.93, 0.95, 0.98, 0.95);
+                cr.set_source_rgba(0.93, 0.93, 0.93, 0.95);
                 texto_izq(cr, 6.0, 12.0, &format!("{:.0} ms · {:.0} %", tiempo * 1000.0, fb * 100.0));
             }
             // Reverb: silencio hasta el pre-delay y la caída (más larga con más tamaño), con la
@@ -784,7 +806,7 @@ fn grafica(f: &Arc<engine::Fx>, color: (f64, f64, f64)) -> Option<gtk::DrawingAr
                 }
                 let _ = cr.fill();
                 curva(cr, &|t| h - 4.0 - env(t * total) * (h - 10.0), h - 4.0);
-                cr.set_source_rgba(0.93, 0.95, 0.98, 0.95);
+                cr.set_source_rgba(0.93, 0.93, 0.93, 0.95);
                 texto_izq(cr, 6.0, 12.0, &format!("caída {:.1} s · pre {:.0} ms", caida, pre * 1000.0));
             }
             // Respuesta en frecuencia (20 Hz – 20 kHz, ±18 dB).
@@ -828,7 +850,7 @@ fn grafica(f: &Arc<engine::Fx>, color: (f64, f64, f64)) -> Option<gtk::DrawingAr
                 cr.rectangle(0.0, h / 2.0, w, 1.0);
                 let _ = cr.fill();
                 curva(cr, &|t| y(db(fx(t))), h / 2.0);
-                cr.set_source_rgba(0.75, 0.79, 0.85, 1.0);
+                cr.set_source_rgba(0.79, 0.79, 0.79, 1.0);
                 for (hz, t) in [("100", 100.0f64), ("1k", 1000.0), ("10k", 10000.0)] {
                     texto_izq(cr, (t / 20.0).log10() / 3.0 * w + 3.0, h - 4.0, hz);
                 }
@@ -852,7 +874,7 @@ fn grafica(f: &Arc<engine::Fx>, color: (f64, f64, f64)) -> Option<gtk::DrawingAr
                 cr.set_source_rgb(r, g, b);
                 cr.set_line_width(2.2);
                 let _ = cr.stroke();
-                cr.set_source_rgba(0.93, 0.95, 0.98, 0.95);
+                cr.set_source_rgba(0.93, 0.93, 0.93, 0.95);
                 texto_izq(cr, 6.0, 12.0, &format!("drive {:+.0} dB", v("Drive", 12.0)));
             }
             // LFO: la onda que mueve el efecto (dos segundos).
@@ -869,7 +891,7 @@ fn grafica(f: &Arc<engine::Fx>, color: (f64, f64, f64)) -> Option<gtk::DrawingAr
                     }
                 };
                 curva(cr, &|t| h / 2.0 - onda(t) * prof * (h / 2.0 - 6.0), h / 2.0);
-                cr.set_source_rgba(0.93, 0.95, 0.98, 0.95);
+                cr.set_source_rgba(0.93, 0.93, 0.93, 0.95);
                 texto_izq(cr, 6.0, 12.0, &format!("{vel:.2} Hz · {:.0} %", prof * 100.0));
             }
             // Puerta rítmica: los 16 pasos del patrón.
@@ -905,7 +927,7 @@ fn grafica(f: &Arc<engine::Fx>, color: (f64, f64, f64)) -> Option<gtk::DrawingAr
                     let s = (tq * 4.0 * PI).sin();
                     h / 2.0 - (s * niveles).round() / niveles * (h / 2.0 - 6.0)
                 }, h / 2.0);
-                cr.set_source_rgba(0.93, 0.95, 0.98, 0.95);
+                cr.set_source_rgba(0.93, 0.93, 0.93, 0.95);
                 texto_izq(cr, 6.0, 12.0, &format!("{bits:.0} bits · ÷{red:.0}"));
             }
             // Campo estéreo: más ancho, más abierto.
@@ -928,7 +950,7 @@ fn grafica(f: &Arc<engine::Fx>, color: (f64, f64, f64)) -> Option<gtk::DrawingAr
                     cr.rectangle(x, y, 2.0, 2.0);
                     let _ = cr.fill();
                 }
-                cr.set_source_rgba(0.93, 0.95, 0.98, 0.95);
+                cr.set_source_rgba(0.93, 0.93, 0.93, 0.95);
                 texto_izq(cr, 6.0, 12.0, &format!("ancho {:.0} %", anchura * 100.0));
             }
         }
@@ -937,7 +959,7 @@ fn grafica(f: &Arc<engine::Fx>, color: (f64, f64, f64)) -> Option<gtk::DrawingAr
 }
 
 fn texto_izq(cr: &cairo::Context, x: f64, y: f64, t: &str) {
-    cr.select_font_face("Noto Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
+    cr.select_font_face("Rubik", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
     cr.set_font_size(10.5);
     cr.move_to(x, y);
     let _ = cr.show_text(t);

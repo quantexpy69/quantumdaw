@@ -947,7 +947,7 @@ impl Roll {
     }
 
     fn dibujar(&self, cr: &cairo::Context, ancho: f64, alto_total: f64) {
-        cr.set_source_rgb(0.125, 0.133, 0.153);
+        cr.set_source_rgb(0.110, 0.110, 0.110);
         let _ = cr.paint();
         let alto = Self::alto_notas(alto_total);
         let _ = cr.save();
@@ -987,7 +987,7 @@ impl Roll {
             cr.rectangle(x, REGLA, 1.0, alto - REGLA);
             let _ = cr.fill();
             if s % por_compas == 0 && x > TECLADO {
-                cr.set_source_rgba(0.6, 0.64, 0.7, 1.0);
+                cr.set_source_rgba(0.62, 0.62, 0.62, 1.0);
                 texto(cr, x + 3.0, 13.0, &(s / por_compas + 1).to_string(), 9.0);
             }
         }
@@ -1032,7 +1032,7 @@ impl Roll {
                 }
                 // Con filas altas, el nombre de la nota adentro.
                 if self.alto_nota.get() >= 18.0 && x1 - x0c > 26.0 {
-                    cr.set_source_rgba(0.08, 0.09, 0.11, 0.85);
+                    cr.set_source_rgba(0.090, 0.090, 0.090, 0.85);
                     texto(cr, x0c + 4.0, y + self.alto_nota.get() / 2.0 + 3.5, &nombre_nota(n.key), 9.5);
                 }
                 // Barra de velocidad dentro de la nota.
@@ -1044,7 +1044,7 @@ impl Roll {
         // Rectángulo de selección.
         if let Some((x0, y0, x1, y1)) = self.caja.get() {
             cr.rectangle(x0.min(x1), y0.min(y1), (x1 - x0).abs(), (y1 - y0).abs());
-            cr.set_source_rgba(0.35, 0.6, 1.0, 0.15);
+            cr.set_source_rgba(0.70, 0.78, 0.65, 0.15);
             let _ = cr.fill_preserve();
             cr.set_source_rgba(0.45, 0.7, 1.0, 0.9);
             cr.set_line_width(1.0);
@@ -1058,7 +1058,7 @@ impl Roll {
             }
             let y = self.y_de(k as u8);
             if es_negra(k as u8) {
-                cr.set_source_rgb(0.12, 0.13, 0.15);
+                cr.set_source_rgb(0.120, 0.120, 0.120);
             } else {
                 cr.set_source_rgb(0.86, 0.88, 0.91);
             }
@@ -1073,7 +1073,7 @@ impl Roll {
             }
         }
         // Regla.
-        cr.set_source_rgb(0.15, 0.16, 0.185);
+        cr.set_source_rgb(0.157, 0.157, 0.157);
         cr.rectangle(0.0, 0.0, ancho, REGLA);
         let _ = cr.fill();
         cr.set_source_rgba(1.0, 1.0, 1.0, 0.08);
@@ -1088,7 +1088,7 @@ impl Roll {
             let pos = m.motor.pos.load(Relaxed) as i64 - origen;
             let x = self.x_de(pos as f64);
             if x > TECLADO && x < ancho {
-                cr.set_source_rgb(0.95, 0.96, 0.98);
+                cr.set_source_rgb(0.95, 0.95, 0.95);
                 cr.rectangle(x, 0.0, 1.5, alto_total);
                 let _ = cr.fill();
             }
@@ -1098,7 +1098,7 @@ impl Roll {
     /// Carril de velocidades: fondo, líneas de 32/64/96/127, un palito por nota (las elegidas en
     /// blanco) y el valor de las elegidas.
     fn dibujar_carril_vel(&self, cr: &cairo::Context, ancho: f64, y0: f64, alto: f64, notas: Option<&Vec<Note>>) {
-        cr.set_source_rgb(0.105, 0.112, 0.13);
+        cr.set_source_rgb(0.110, 0.110, 0.110);
         cr.rectangle(0.0, y0, ancho, alto - y0);
         let _ = cr.fill();
         cr.set_source_rgba(1.0, 1.0, 1.0, 0.12);
@@ -1109,7 +1109,7 @@ impl Roll {
             cr.set_source_rgba(1.0, 1.0, 1.0, if v == 64 { 0.08 } else { 0.04 });
             cr.rectangle(TECLADO, y, ancho - TECLADO, 1.0);
             let _ = cr.fill();
-            cr.set_source_rgba(0.6, 0.64, 0.7, 0.8);
+            cr.set_source_rgba(0.62, 0.62, 0.62, 0.8);
             texto(cr, TECLADO - 22.0, y + 3.0, &v.to_string(), 8.0);
         }
         let Some(notas) = notas else { return };
@@ -1139,7 +1139,7 @@ impl Roll {
             (Some(a), Some(b)) => format!("VELOCIDAD · {a}–{b} ({} notas)", elegidas.len()),
             _ => "VELOCIDAD · arrastra un palito · dibuja · Mayús: recta · doble clic: valor · clic derecho: más".into(),
         };
-        cr.set_source_rgba(0.75, 0.78, 0.84, 1.0);
+        cr.set_source_rgba(0.78, 0.78, 0.78, 1.0);
         texto(cr, TECLADO + 6.0, y0 + 13.0, &t, 9.0);
     }
 

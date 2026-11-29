@@ -1177,3 +1177,35 @@ Fuente: vandeta-audio.com (home y manual, este último leído en parte). Referen
 - **Pruebas:** envío pre fader, automatización de un efecto, guardar y abrir la automatización de efectos y los modos de envío, carpeta con bus (salidas, quitar una pista, carpeta vacía).
 - **Capturas:** `capturas-gtk/52-mixer-envios-carpeta-bus.png` y `capturas-gtk/53-automatizar-efecto.png`. No se probó con el mouse en esta sesión.
 
+### Avance: inspector más visual y agregar efectos ahí mismo (28-11-2026)
+- **Inspector:**
+  - más ancho (300 px) y con letra más grande;
+  - arriba, una tarjeta teñida con el color de la pista: nombre grande, número y tipo, volumen y panorama con barras grandes y su valor, el vúmetro de la pista en vivo y los colores;
+  - secciones con títulos más claros, controles más altos;
+  - inserts como tarjetas («n de 10 lugares»), con un solo botón «+ Agregar efecto» al final.
+- **Agregar un efecto sin ir a la vista de efectos:** el «+» de un insert libre en el mixer, y el de los inserts del inspector, abren el buscador de efectos y plugins ahí mismo (`rack::selector_efectos`, `rack::agregar_efecto_en`). «+N más» sigue abriendo la vista de efectos.
+- **Captura:** `capturas-gtk/54-inspector-nuevo.png`.
+
+### Avance: perillas de consola y perilla MIDI que escribe al grabar (28-11-2026)
+- **Perillas redondas** (`perilla.rs`): volumen y panorama en la tarjeta del inspector, y la ganancia de entrada, son perillas de consola. Tienen cuerpo de metal con estrías, el arco del valor en el color de la pista (el panorama sale del centro), la marca blanca y el valor escrito debajo. Se giran arrastrando (Mayús: fino) o con la rueda; doble clic vuelve al valor por defecto (0 dB, centro).
+- **Perilla MIDI y automatización** (`controles::carril_de`, `controles::escribir_punto`):
+  - al moverla, el volumen o el panorama de la pista le hacen caso aunque haya automatización (antes el motor la volvía a poner en cada bloque y no se oía el cambio, por ejemplo tocando un instrumento);
+  - grabando en una pista armada, de audio o de instrumento, lo que se mueve queda escrito como puntos de automatización (reemplaza lo que había en ese tramo);
+  - lo mismo en el modo nuevo **Escribir** del inspector (Automatización: Leer · Apagada · Escribir), sin grabar;
+  - al parar, la automatización escrita pasa al motor y vuelve a leerse.
+- **Captura:** `capturas-gtk/55-inspector-perillas.png`.
+
+### Avance: aspecto de equipo y sistema de diseño (28-11-2026)
+- **Guía de diseño:** `docs/diseno-quantum.md` (colores, letra, medidas y controles de equipo).
+- **Controles de equipo** (`perilla.rs`): perillas con falda de color, tapa moleteada, escala y números; teclas rectangulares todas del mismo tamaño; paneles negros con tornillos; ranuras con LED. Se usan en el mixer (panorama, I/M/S, inserts, envíos, salida), en las cabeceras de pista (●, FX, I, A, M, S) y en la tarjeta del inspector (volumen, panorama, ganancia).
+- **Tema nuevo:** grises neutros de `#000000` a `#555555` en lugar del azulado, acento verde menta `#B2C6A5` / `#E7FFD9` en lugar del azul, esquinas de 3 px, todos los botones de 26 px (20 px los chicos), letra Rubik (con Noto Sans si no está instalada). Lo dibujado a mano usa los mismos colores.
+- **Capturas:** `capturas-gtk/56-perillas-equipo.png`, `57-tema-arreglo.png` y `58-tema-mixer.png`.
+- **Falta:**
+  - pasar los editores de efectos y el piano roll a los controles de equipo;
+  - las secciones plegables del mixer (plegado, semiplegado, desplegado).
+
+### Avance: fuente Rubik (29-11-2026)
+- Rubik (variable, de Light a Black) va dentro del programa (`assets/fonts/rubik/`, con `OFL.txt`). Al arrancar se escribe en `~/.cache/quantum/` y se registra en fontconfig solo para QUANTUM (`registrar_fuente`). La usan el tema de GTK y todo lo dibujado a mano.
+- **Al empaquetar:** copiar `assets/fonts/rubik/OFL.txt` a la carpeta de licencias (lo pide la licencia OFL). En Windows y macOS todavía no se registra (se ve la fuente de respaldo).
+- Captura: `capturas-gtk/59-fuente-rubik.png`.
+

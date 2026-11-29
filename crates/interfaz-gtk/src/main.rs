@@ -16,6 +16,7 @@ mod inspector;
 mod exportar;
 mod preferencias;
 mod patron;
+mod perilla;
 mod pianoroll;
 mod rack;
 mod teclado;
@@ -42,35 +43,35 @@ const ID: &str = "app.quantum.daw.gtk";
 /// 28 px con radio de 7 px, íconos de 16 px.
 const TEMA: &str = r#"
 window.inicio-ventana { background: transparent; }
-.inicio-marco { background: #1b2130; border-radius: 22px; border: 1px solid rgba(59,111,224,0.5); margin: 10px; box-shadow: 0 8px 30px rgba(0,0,0,0.55); }
+.inicio-marco { background: #1C1C1C; border-radius: 6px; border: 1px solid rgba(178,198,165,0.5); margin: 10px; box-shadow: 0 8px 30px rgba(0,0,0,0.55); }
 window.quantum {
-    background: #24272d;
-    color: #e6e9ef;
-    font-family: "Noto Sans", sans-serif;
+    background: #1C1C1C;
+    color: #E4E4E4;
+    font-family: "Rubik", "Noto Sans", sans-serif;
     font-size: 12px;
 }
 /* Base pareja para todos los controles: misma altura, mismo radio, misma letra. */
-button { min-height: 26px; border-radius: 7px; font-size: 12px; padding: 0 10px; }
+button { min-height: 26px; border-radius: 3px; font-size: 12px; padding: 0 10px; }
 button.chico { min-height: 24px; padding: 0 8px; font-size: 11.5px; }
 dropdown > button { min-height: 26px; padding: 0 8px; }
 spinbutton { min-height: 26px; }
 spinbutton > button { min-height: 24px; min-width: 22px; padding: 0; }
 entry { min-height: 26px; }
 /* Menús y listas desplegables: un solo estilo, resaltado suave al pasar el mouse. */
-popover > contents { background: #2a2e36; border: 1px solid rgba(255,255,255,0.10); border-radius: 10px; box-shadow: 0 8px 28px rgba(0,0,0,0.5); padding: 4px; }
+popover > contents { background: #282828; border: 1px solid rgba(255,255,255,0.10); border-radius: 3px; box-shadow: 0 8px 28px rgba(0,0,0,0.5); padding: 4px; }
 popover listview, popover list, popover scrolledwindow, popover viewport { background: transparent; }
-popover listview > row, popover list > row { padding: 5px 10px; border-radius: 6px; min-height: 22px; color: #dfe3ea; outline: none; box-shadow: none; }
+popover listview > row, popover list > row { padding: 5px 10px; border-radius: 3px; min-height: 22px; color: #E0E0E0; outline: none; box-shadow: none; }
 popover listview > row:hover, popover list > row:hover { background: rgba(255,255,255,0.07); }
-popover listview > row:selected, popover list > row:selected { background: rgba(59,111,224,0.55); color: white; }
+popover listview > row:selected, popover list > row:selected { background: #B2C6A5; color: #1C1C1C; }
 popover listview > row:focus, popover list > row:focus { outline: none; }
-popover modelbutton { padding: 6px 10px; border-radius: 6px; min-height: 24px; }
+popover modelbutton { padding: 6px 10px; border-radius: 3px; min-height: 24px; }
 popover modelbutton:hover { background: rgba(255,255,255,0.07); }
 popovermenubar { background: transparent; padding: 0 6px; border-bottom: 1px solid rgba(255,255,255,0.05); }
-popovermenubar > item { padding: 4px 10px; border-radius: 6px; color: #c9ced8; }
+popovermenubar > item { padding: 4px 10px; border-radius: 3px; color: #CFCFCF; }
 popovermenubar > item:selected { background: rgba(255,255,255,0.08); color: white; }
-.barra { padding: 2px 8px; min-height: 56px; background: linear-gradient(180deg, #1c2638, #151c2a); border-bottom: 1px solid rgba(59,111,224,0.45); box-shadow: 0 2px 6px rgba(0,0,0,0.35); }
+.barra { padding: 2px 8px; min-height: 56px; background: #282828; border-bottom: 1px solid rgba(178,198,165,0.45); box-shadow: 0 2px 6px rgba(0,0,0,0.35); }
 .logo { font-size: 15px; font-weight: 800; letter-spacing: 1.5px; }
-.version { font-size: 9px; color: #6b7280; }
+.version { font-size: 9px; color: #6A6A6A; }
 /* Grupos de una franja continua: sin cajas propias, separados por una línea fina. */
 .capsula {
     min-height: 36px;
@@ -85,18 +86,18 @@ popovermenubar > item:selected { background: rgba(255,255,255,0.08); color: whit
     min-width: 28px;
     padding: 0 6px;
     margin: 4px 1px;
-    border-radius: 7px;
+    border-radius: 3px;
     border: none;
     box-shadow: none;
     background: transparent;
-    color: #c9ced8;
+    color: #CFCFCF;
     font-weight: 600;
 }
 .capsula > button:hover, .capsula > menubutton > button:hover { background: rgba(255,255,255,0.08); }
-.capsula > button:checked { background: #3b6fe0; color: white; }
+.capsula > button:checked { background: #B2C6A5; color: #1C1C1C; }
 .capsula > button.ambar:checked { background: #d9a43a; }
-.capsula > button.play { background: #3b6fe0; min-width: 34px; border-radius: 9px; }
-.capsula > button.play:hover { background: #4d80f0; }
+.capsula > button.play { background: #B2C6A5; min-width: 34px; border-radius: 3px; }
+.capsula > button.play:hover { background: #E7FFD9; }
 .capsula > button.grabar:checked { background: #d9473e; }
 .separador { min-width: 1px; margin: 9px 3px; background: rgba(255,255,255,0.10); }
 .rejilla { font-size: 10px; font-weight: 700; }
@@ -110,74 +111,74 @@ popovermenubar > item:selected { background: rgba(255,255,255,0.08); color: whit
 }
 .valor { font-size: 15px; font-weight: 800; font-feature-settings: "tnum"; }
 .valor.sonando { color: #4cc38a; }
-.leyenda { font-size: 9.5px; font-weight: 700; letter-spacing: 1px; color: #7c8494; }
+.leyenda { font-size: 9.5px; font-weight: 700; letter-spacing: 1px; color: #7A7A7A; }
 /* Paneles pegados entre sí, separados por líneas finas (sin márgenes ni bordes redondeados). */
 .panel {
-    background: #202227;
+    background: #1C1C1C;
     border: none;
     border-right: 1px solid rgba(255,255,255,0.08);
     border-radius: 0;
     margin: 0;
 }
-.panel .titulo { font-size: 11px; font-weight: 800; letter-spacing: 1px; color: #8b93a3; margin: 10px 12px; }
+.panel .titulo { font-size: 11px; font-weight: 800; letter-spacing: 1px; color: #8A8A8A; margin: 10px 12px; }
 .grande { font-size: 18px; font-weight: 800; }
-.centro .detalle { color: #8b93a3; }
+.centro .detalle { color: #8A8A8A; }
 button.reciente { background: transparent; border: none; border-bottom: 1px solid rgba(255,255,255,0.11); border-radius: 0; padding: 4px 8px; min-height: 0; box-shadow: none; }
 button.reciente:hover { background: rgba(255,255,255,0.07); }
 .nombre { font-size: 11.5px; font-weight: 700; }
-.info { color: #9aa2b1; font-size: 11px; }
-.fila-pista { background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.07); border-radius: 8px; padding: 6px 12px; min-width: 440px; }
-.fila-pista.elegida { background: rgba(59,111,224,0.22); border-color: rgba(59,111,224,0.7); }
-button.ms { min-width: 24px; min-height: 22px; padding: 0; border-radius: 6px; font-size: 10px; font-weight: 800; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.10); box-shadow: none; color: #c9ced8; }
+.info { color: #9A9A9A; font-size: 11px; }
+.fila-pista { background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.07); border-radius: 3px; padding: 6px 12px; min-width: 440px; }
+.fila-pista.elegida { background: rgba(178,198,165,0.22); border-color: rgba(178,198,165,0.7); }
+button.ms { min-width: 24px; min-height: 22px; padding: 0; border-radius: 3px; font-size: 10px; font-weight: 800; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.10); box-shadow: none; color: #CFCFCF; }
 button.ms.mute:checked { background: #d9a43a; color: #1a1205; }
-button.ms.solo:checked { background: #3b6fe0; color: white; }
+button.ms.solo:checked { background: #B2C6A5; color: #1C1C1C; }
 .cursor-reproduccion { background: white; }
 .arreglo { border-radius: 0; }
-.transporte-barra { padding: 2px 8px; min-height: 60px; border-top: 1px solid rgba(59,111,224,0.45); background: linear-gradient(180deg, #151c2a, #1c2638); box-shadow: 0 -2px 6px rgba(0,0,0,0.35); }
+.transporte-barra { padding: 2px 8px; min-height: 60px; border-top: 1px solid rgba(178,198,165,0.45); background: #282828; box-shadow: 0 -2px 6px rgba(0,0,0,0.35); }
 /* El grupo central (tiempo, transporte, loop) va en un recuadro de otro tono, como en la referencia. */
-.transporte-centro { background: linear-gradient(180deg, #27344a, #1f2a3c); border: 1px solid rgba(110,160,255,0.28); border-radius: 9px; margin: 5px 0; box-shadow: inset 0 1px rgba(255,255,255,0.06); }
+.transporte-centro { background: #303030; border: 1px solid rgba(178,198,165,0.28); border-radius: 3px; margin: 5px 0; box-shadow: inset 0 1px rgba(255,255,255,0.06); }
 .capsula > button.play.sonando { background: #2fae6a; }
 .capsula > button.play.sonando:hover { background: #38c27a; }
-.biblio-reproductor { margin: 6px 8px 8px; padding: 6px; border-radius: 8px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.07); }
+.biblio-reproductor { margin: 6px 8px 8px; padding: 6px; border-radius: 3px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.07); }
 button.biblio-transporte { min-width: 26px; min-height: 26px; padding: 0; border-radius: 99px; background: rgba(255,255,255,0.06); border: none; box-shadow: none; }
-button.biblio-transporte:hover { background: rgba(59,111,224,0.4); }
+button.biblio-transporte:hover { background: rgba(178,198,165,0.4); }
 .transporte-centro > .visor:last-child, .transporte-centro > .capsula:last-child { border-right: none; }
 /* Panel de efectos de la pista. */
-.tarjeta-fx { background: rgba(255,255,255,0.035); border: 1px solid rgba(255,255,255,0.07); border-radius: 7px; padding: 6px 8px; }
-.tarjeta-fx .nombre { font-weight: 700; font-size: 11.5px; color: #e4e8ef; }
-.valor-fx { font-size: 10px; color: #c9d0dc; font-feature-settings: "tnum"; }
-button.chico { min-height: 0; padding: 1px 8px; font-size: 10px; border-radius: 5px; }
+.tarjeta-fx { background: rgba(255,255,255,0.035); border: 1px solid rgba(255,255,255,0.07); border-radius: 3px; padding: 6px 8px; }
+.tarjeta-fx .nombre { font-weight: 700; font-size: 11.5px; color: #E4E4E4; }
+.valor-fx { font-size: 10px; color: #CFCFCF; font-feature-settings: "tnum"; }
+button.chico { min-height: 0; padding: 1px 8px; font-size: 10px; border-radius: 3px; }
 .panel-efectos scale { min-height: 14px; padding: 0; }
 .dato-valor { font-size: 13px; font-weight: 800; font-feature-settings: "tnum"; }
 /* Inicio compacto: poco relleno, líneas finas y claras entre las partes. */
 .inicio-cabecera { padding: 14px 14px 10px; border-bottom: 1px solid rgba(255,255,255,0.13); }
 .inicio .grande { font-size: 20px; font-weight: 800; letter-spacing: 2px; }
 .inicio .detalle { font-size: 10px; }
-.pestanas button { padding: 2px 12px; min-height: 24px; border-radius: 6px; background: transparent; border: none; box-shadow: none; color: #b9bfca; font-weight: 700; font-size: 11px; }
-.pestanas button:checked { background: rgba(59,111,224,0.9); color: white; }
-checkbutton check:checked, checkbutton radio:checked { background: #3b6fe0; border-color: #3b6fe0; color: white; }
-scale highlight { background: #3b6fe0; border-color: #3b6fe0; box-shadow: none; }
-scale slider { background: #e9edf3; }
-progressbar progress { background: #3b6fe0; }
-.eleccion { background: rgba(255,255,255,0.05); border-radius: 8px; padding: 2px; }
-.eleccion > button { background: transparent; border: none; box-shadow: none; border-radius: 6px; color: #b9bfca; font-weight: 700; }
-.eleccion > button:checked { background: #3b6fe0; color: white; }
-.sync-barra { padding: 8px 12px; background: #1f2127; border-bottom: 1px solid rgba(255,255,255,0.07); }
-.sync-cabeceras { background: #1c1e23; border-right: 1px solid rgba(255,255,255,0.08); }
-.sync-regla { background: #1f2127; }
+.pestanas button { padding: 2px 12px; min-height: 24px; border-radius: 3px; background: transparent; border: none; box-shadow: none; color: #BDBDBD; font-weight: 700; font-size: 11px; }
+.pestanas button:checked { background: #B2C6A5; color: #1C1C1C; }
+checkbutton check:checked, checkbutton radio:checked { background: #B2C6A5; border-color: #B2C6A5; color: white; }
+scale highlight { background: #B2C6A5; border-color: #B2C6A5; box-shadow: none; }
+scale slider { background: #E7FFD9; }
+progressbar progress { background: #B2C6A5; }
+.eleccion { background: rgba(255,255,255,0.05); border-radius: 3px; padding: 2px; }
+.eleccion > button { background: transparent; border: none; box-shadow: none; border-radius: 3px; color: #BDBDBD; font-weight: 700; }
+.eleccion > button:checked { background: #B2C6A5; color: #1C1C1C; }
+.sync-barra { padding: 8px 12px; background: #232323; border-bottom: 1px solid rgba(255,255,255,0.07); }
+.sync-cabeceras { background: #1C1C1C; border-right: 1px solid rgba(255,255,255,0.08); }
+.sync-regla { background: #232323; }
 .sync-cabecera { padding: 6px 10px; border-bottom: 1px solid rgba(255,255,255,0.08); }
 .sync-cabecera checkbutton label { font-size: 11.5px; }
-.sync-nombre { font-weight: 700; font-size: 12px; color: #e8ebf0; }
-.sync-insignia { background: #3b6fe0; color: white; font-size: 9.5px; font-weight: 800; padding: 1px 7px; border-radius: 5px; }
-.sync-abajo { padding: 10px 14px; background: #1f2127; border-top: 1px solid rgba(255,255,255,0.07); }
-.sync-valor { font-weight: 700; color: #e8ebf0; font-feature-settings: "tnum"; }
-.sync-estado { padding: 4px 14px 8px 14px; background: #1f2127; }
-button.azul { background: #3b6fe0; color: white; font-weight: 700; }
+.sync-nombre { font-weight: 700; font-size: 12px; color: #E8E8E8; }
+.sync-insignia { background: #B2C6A5; color: #1C1C1C; font-size: 9.5px; font-weight: 800; padding: 1px 7px; border-radius: 3px; }
+.sync-abajo { padding: 10px 14px; background: #232323; border-top: 1px solid rgba(255,255,255,0.07); }
+.sync-valor { font-weight: 700; color: #E8E8E8; font-feature-settings: "tnum"; }
+.sync-estado { padding: 4px 14px 8px 14px; background: #232323; }
+button.azul { background: #B2C6A5; color: #1C1C1C; font-weight: 700; }
 .pestanas-chicas button { padding: 2px 7px; font-size: 10.5px; min-width: 0; }
-.pestanas button:checked, .pestanas-chicas button:checked { background: rgba(59,111,224,0.9); color: white; }
-.rack-titulo { font-size: 11px; font-weight: 800; letter-spacing: 1px; color: #8b93a3; margin-top: 4px; }
-.fx-tarjeta { background: linear-gradient(180deg, #2c3038, #23262d); border: 1px solid rgba(255,255,255,0.09); border-radius: 10px; box-shadow: 0 2px 8px rgba(0,0,0,0.35); }
-.fx-cabecera { border-radius: 9px 9px 0 0; padding: 3px 4px; min-height: 28px; }
+.pestanas button:checked, .pestanas-chicas button:checked { background: #B2C6A5; color: #1C1C1C; }
+.rack-titulo { font-size: 11px; font-weight: 800; letter-spacing: 1px; color: #8A8A8A; margin-top: 4px; }
+.fx-tarjeta { background: #282828; border: 1px solid rgba(255,255,255,0.09); border-radius: 3px; box-shadow: 0 2px 8px rgba(0,0,0,0.35); }
+.fx-cabecera { border-radius: 3px 9px 0 0; padding: 3px 4px; min-height: 28px; }
 .fx-nombre { font-weight: 800; font-size: 12.5px; color: white; text-shadow: 0 1px 1px rgba(0,0,0,0.4); }
 .fx-formato { font-size: 8.5px; font-weight: 800; color: rgba(255,255,255,0.85); background: rgba(0,0,0,0.25); border-radius: 4px; padding: 0 4px; }
 button.fx-boton { min-width: 20px; min-height: 20px; padding: 1px; background: transparent; border: none; box-shadow: none; color: rgba(255,255,255,0.9); }
@@ -185,61 +186,107 @@ button.fx-boton:hover { background: rgba(0,0,0,0.2); }
 menubutton.fx-boton > button { min-width: 20px; min-height: 20px; padding: 1px; background: transparent; border: none; box-shadow: none; color: rgba(255,255,255,0.9); }
 menubutton.fx-boton > button:hover { background: rgba(0,0,0,0.2); }
 button.fx-encendido { min-width: 20px; min-height: 20px; padding: 1px; border-radius: 99px; background: rgba(0,0,0,0.3); border: none; color: rgba(255,255,255,0.5); }
-button.fx-encendido:checked { background: #f5f7fa; color: #2b7de0; }
+button.fx-encendido:checked { background: #E7FFD9; color: #7A8474; }
 .fx-cuerpo { padding: 8px; }
-button.fx-interruptor { font-size: 9.5px; min-height: 22px; padding: 0 6px; border-radius: 6px; }
-button.fx-interruptor:checked { background: #3b6fe0; color: white; }
-menubutton.fx-agregar > button { border: 2px dashed rgba(255,255,255,0.18); border-radius: 10px; background: rgba(255,255,255,0.02); color: #b9bfca; font-weight: 700; }
-menubutton.fx-agregar > button:hover { background: rgba(59,111,224,0.15); color: white; }
+button.fx-interruptor { font-size: 9.5px; min-height: 22px; padding: 0 6px; border-radius: 3px; }
+button.fx-interruptor:checked { background: #B2C6A5; color: #1C1C1C; }
+menubutton.fx-agregar > button { border: 2px dashed rgba(255,255,255,0.18); border-radius: 3px; background: rgba(255,255,255,0.02); color: #BDBDBD; font-weight: 700; }
+menubutton.fx-agregar > button:hover { background: rgba(178,198,165,0.15); color: white; }
 .ap-titulo { font-size: 13px; font-weight: 800; }
-button.ap-tipo { padding: 8px 10px; border-radius: 10px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.06); box-shadow: none; }
+button.ap-tipo { padding: 8px 10px; border-radius: 3px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.06); box-shadow: none; }
 button.ap-tipo:hover { background: rgba(255,255,255,0.07); }
-button.ap-tipo:checked { background: rgba(59,111,224,0.22); border-color: rgba(90,140,255,0.8); }
+button.ap-tipo:checked { background: rgba(178,198,165,0.22); border-color: rgba(178,198,165,0.8); }
 .ap-nombre { font-weight: 800; font-size: 12px; }
-button.ap-agregar { min-height: 32px; font-weight: 800; border-radius: 8px; }
-button.ap-entrada { font-weight: 800; color: #9cc0ff; }
-.insp-seccion { margin-top: 10px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,0.07); }
-.insp-cabecera { padding: 6px 2px 4px; }
-entry.insp-nombre { font-weight: 800; font-size: 12.5px; min-height: 26px; background: transparent; border: 1px solid transparent; box-shadow: none; }
-entry.insp-nombre:focus-within { background: rgba(255,255,255,0.05); border-color: rgba(90,140,255,0.7); }
-.insp-tipo { font-size: 9.5px; color: #8b93a3; }
-.insp-slot { min-height: 22px; border-radius: 6px; }
+button.ap-agregar { min-height: 32px; font-weight: 800; border-radius: 3px; }
+button.ap-entrada { font-weight: 800; color: #B2C6A5; }
+.insp-seccion { margin-top: 14px; padding-top: 10px; border-top: 1px solid rgba(255,255,255,0.08); font-size: 11.5px; letter-spacing: 1.2px; color: #9A9A9A; }
+.inspector .info { font-size: 12.5px; color: #BBBBBB; }
+.inspector dropdown, .inspector spinbutton, .inspector entry { font-size: 12.5px; min-height: 30px; }
+.inspector button { font-size: 12px; }
+.insp-tarjeta { border-radius: 4px; padding: 10px 16px 14px; margin-top: 6px; border: 1px solid #000; background: linear-gradient(#222225, #161618); box-shadow: inset 0 1px rgba(255,255,255,0.06), 0 2px 6px rgba(0,0,0,0.5); }
+/* Botones del inspector: teclas de equipo, todas del mismo alto, oscuras; la activa, más clara. */
+.inspector button, .inspector menubutton > button { min-height: 28px; min-width: 28px; padding: 0 10px; border-radius: 3px; border: 1px solid #000; background: linear-gradient(#303034, #1d1d20); box-shadow: inset 0 1px rgba(255,255,255,0.08); color: rgba(255,255,255,0.78); font-size: 11.5px; font-weight: 700; }
+.inspector button:hover, .inspector menubutton > button:hover { background: linear-gradient(#3a3a3f, #242428); }
+.inspector button:checked { background: linear-gradient(#5a5c62, #3f4045); color: #fff; box-shadow: inset 0 2px rgba(178,198,165,0.9); }
+.inspector button.insp-power { min-width: 28px; padding: 0; border-radius: 3px; }
+.insp-cabecera { padding: 2px 0 6px; }
+.insp-valor { font-size: 12px; font-weight: 700; color: #E8E8E8; }
+.insp-control-titulo { font-size: 10.5px; font-weight: 700; letter-spacing: 1px; color: rgba(255,255,255,0.65); }
+.insp-tarjeta scale trough { min-height: 6px; border-radius: 3px; }
+.inspector scale slider { min-width: 16px; min-height: 16px; margin: -6px; border-radius: 99px; background: #E7FFD9; border: none; box-shadow: 0 1px 3px rgba(0,0,0,0.5); }
+.insp-tarjeta scale highlight { border-radius: 3px; }
+.insp-fx-tarjeta { border-radius: 3px; padding: 2px 4px; background: rgba(178,198,165,0.10); border: 1px solid rgba(178,198,165,0.22); }
+.insp-fx-tarjeta.apagado { background: rgba(255,255,255,0.03); border-color: rgba(255,255,255,0.08); }
+.insp-cuenta { font-size: 11px; color: #8A8A8A; }
+entry.insp-nombre { font-weight: 800; font-size: 17px; min-height: 32px; background: transparent; border: 1px solid transparent; box-shadow: none; }
+entry.insp-nombre:focus-within { background: rgba(255,255,255,0.05); border-color: rgba(178,198,165,0.7); }
+.insp-tipo { font-size: 11px; font-weight: 700; color: rgba(255,255,255,0.75); background: rgba(0,0,0,0.25); border-radius: 99px; padding: 2px 8px; }
+.insp-slot { min-height: 30px; border-radius: 3px; }
 .insp-slot:hover { background: rgba(255,255,255,0.04); }
-.insp-num { font-size: 9.5px; color: #6b7280; }
+.insp-num { font-size: 11px; font-weight: 700; color: #808080; }
 button.insp-power { min-width: 18px; min-height: 18px; padding: 0; border-radius: 99px; background: transparent; border: none; box-shadow: none; color: rgba(255,255,255,0.3); }
-button.insp-power:checked { color: #5b9bff; }
-button.insp-fx { min-height: 20px; padding: 0 6px; background: transparent; border: none; box-shadow: none; font-size: 11px; color: #9cc0ff; font-weight: 700; }
-button.insp-fx:hover { background: rgba(59,111,224,0.15); }
-button.insp-vacio { color: #5f6673; font-style: italic; font-weight: 400; }
+button.insp-power:checked { color: #B2C6A5; }
+button.insp-fx { min-height: 28px; padding: 0 8px; background: transparent; border: none; box-shadow: none; font-size: 13px; color: #E7FFD9; font-weight: 700; }
+button.insp-fx:hover { background: rgba(178,198,165,0.15); }
+button.insp-vacio, menubutton.insp-vacio > button { color: #B2C6A5; font-weight: 700; border: 1px dashed rgba(178,198,165,0.45); border-radius: 3px; background: transparent; min-height: 30px; }
 .panel dropdown > button, .panel spinbutton, .panel entry { min-height: 24px; }
 popover.menu-quantum > contents { padding: 6px; min-width: 250px; }
-.menu-titulo { font-size: 10px; font-weight: 800; letter-spacing: 1px; color: #8b93a3; padding: 4px 10px 6px; }
-button.menu-opcion { min-height: 30px; padding: 0 10px; border-radius: 7px; background: transparent; border: none; box-shadow: none; font-size: 12.5px; color: #e3e7ee; }
-button.menu-opcion:hover { background: rgba(59,111,224,0.28); color: white; }
-.menu-icono { color: #9cc0ff; }
+.menu-titulo { font-size: 10px; font-weight: 800; letter-spacing: 1px; color: #8A8A8A; padding: 4px 10px 6px; }
+button.menu-opcion { min-height: 30px; padding: 0 10px; border-radius: 3px; background: transparent; border: none; box-shadow: none; font-size: 12.5px; color: #E4E4E4; }
+button.menu-opcion:hover { background: rgba(178,198,165,0.28); color: white; }
+.menu-icono { color: #B2C6A5; }
 button.menu-peligro { color: #ff7a70; }
 button.menu-peligro .menu-icono { color: #ff7a70; }
 button.menu-peligro:hover { background: rgba(220,70,60,0.25); }
-.menu-atajo { font-size: 10.5px; color: #7a8291; }
+.menu-atajo { font-size: 10.5px; color: #7A7A7A; }
 separator.menu-separador { margin: 4px 6px; background: rgba(255,255,255,0.08); min-height: 1px; }
-button.imagen-pista { padding: 6px; border-radius: 8px; background: transparent; border: 1px solid transparent; box-shadow: none; min-width: 64px; }
-button.imagen-pista:hover { background: rgba(255,255,255,0.06); border-color: rgba(90,140,255,0.6); }
+button.imagen-pista { padding: 6px; border-radius: 3px; background: transparent; border: 1px solid transparent; box-shadow: none; min-width: 64px; }
+button.imagen-pista:hover { background: rgba(255,255,255,0.06); border-color: rgba(178,198,165,0.6); }
 .biblio-accesos button { min-width: 20px; min-height: 20px; padding: 2px 3px; }
 .biblioteca-lista { background: transparent; font-size: 11px; }
-.biblioteca-lista > row { min-height: 0; padding: 1px 0; border-radius: 5px; margin: 0 4px; color: #d7dbe3; }
+.biblioteca-lista > row { min-height: 0; padding: 1px 0; border-radius: 3px; margin: 0 4px; color: #D8D8D8; }
 .biblioteca-lista > row:hover { background: rgba(255,255,255,0.05); }
-.biblioteca-lista > row:selected { background: rgba(59,111,224,0.55); color: white; }
+.biblioteca-lista > row:selected { background: #B2C6A5; color: #1C1C1C; }
 .columna { padding: 10px 14px; }
 .columna-derecha { border-left: 1px solid rgba(255,255,255,0.13); background: rgba(255,255,255,0.02); }
 .inicio entry, .inicio spinbutton, .inicio dropdown > button { min-height: 26px; font-size: 11px; padding-top: 0; padding-bottom: 0; }
 .inicio .info { font-size: 10.5px; }
-button.primario { background: #3b6fe0; color: white; border: none; box-shadow: none; border-radius: 6px; padding: 3px 14px; min-height: 26px; font-weight: 700; font-size: 11px; }
-button.primario:hover { background: #4d80f0; }
+button.primario { background: #B2C6A5; color: #1C1C1C; border: none; box-shadow: none; border-radius: 3px; padding: 3px 14px; min-height: 26px; font-weight: 700; font-size: 11px; }
+button.primario:hover { background: #E7FFD9; }
 .grupo-proyecto { padding: 6px 0; border-bottom: 1px solid rgba(255,255,255,0.11); }
-button.fila-cancion { background: transparent; border: none; box-shadow: none; border-radius: 5px; padding: 2px 8px; min-height: 0; color: #d7dbe3; font-size: 11px; }
+button.fila-cancion { background: transparent; border: none; box-shadow: none; border-radius: 3px; padding: 2px 8px; min-height: 0; color: #D8D8D8; font-size: 11px; }
 button.fila-cancion:hover { background: rgba(255,255,255,0.06); }
-entry, spinbutton, dropdown > button { background: #2b2e35; border: 1px solid rgba(255,255,255,0.10); border-radius: 7px; color: #e6e9ef; box-shadow: none; }
-.estado { padding: 4px 12px; color: #8b93a3; font-size: 10px; border-top: 1px solid rgba(255,255,255,0.07); }
+entry, spinbutton, dropdown > button { background: #303030; border: 1px solid rgba(255,255,255,0.10); border-radius: 3px; color: #E4E4E4; box-shadow: none; }
+.estado { padding: 4px 12px; color: #8A8A8A; font-size: 10px; border-top: 1px solid rgba(255,255,255,0.07); }
+
+/* ── Sistema de diseño (ver docs/diseno-quantum.md) ──
+   Grises #000000 #1C1C1C #282828 #303030 #383838 #434343 #555555; acentos menta #E7FFD9 #B2C6A5
+   #7A8474; letra Rubik 14 / 12 / 10 / 9; esquinas 3 px; líneas finas; todos los botones del mismo
+   alto (26 px, 20 px los chicos). */
+window.quantum button, window.quantum menubutton > button, window.quantum dropdown > button { min-height: 26px; border-radius: 3px; font-size: 11px; }
+window.quantum button.chico, window.quantum button.ms { min-height: 20px; font-size: 10px; }
+button { background: #303030; border: 1px solid #434343; color: #CFCFCF; box-shadow: none; }
+button:hover { background: #383838; }
+button:checked { background: #B2C6A5; color: #1C1C1C; border-color: #B2C6A5; }
+.capsula > button, .capsula > menubutton > button { min-width: 26px; min-height: 26px; margin: 5px 1px; border: none; background: transparent; }
+.capsula > button:checked { background: #B2C6A5; color: #1C1C1C; }
+.capsula > button:checked image { -gtk-icon-filter: brightness(0.12); }
+.capsula > button.play image { -gtk-icon-filter: brightness(0.12); }
+.capsula > button.play.sonando image, .capsula > button.grabar:checked image { -gtk-icon-filter: none; }
+.barra, .transporte-barra { border-color: #000000; box-shadow: none; }
+.transporte-centro { border: 1px solid #434343; border-radius: 3px; box-shadow: none; }
+.panel { background: #1C1C1C; border-right: 1px solid #000000; }
+.panel .titulo, .menu-titulo, .rack-titulo, .leyenda, .insp-seccion { color: #8A8A8A; }
+.panel .titulo { font-size: 10px; }
+.nombre, .sync-nombre, .fx-nombre { font-size: 12px; }
+.ap-titulo { font-size: 14px; }
+.info, .menu-atajo, .estado { font-size: 10px; }
+entry, spinbutton, dropdown > button { background: #282828; border: 1px solid #434343; border-radius: 3px; }
+popover > contents { background: #282828; border: 1px solid #434343; border-radius: 3px; }
+scale trough { background: #000000; border-radius: 3px; min-height: 4px; }
+scale highlight { background: #B2C6A5; border-radius: 3px; }
+.valor { color: #E7FFD9; }
+.valor.sonando { color: #B2C6A5; }
 "#;
 
 /// Íconos de QUANTUM (los SVG de la interfaz de Slint), pintados del color de la barra y dibujados al
@@ -393,6 +440,8 @@ struct App {
     inteligente: Cell<bool>,
     /// Punch: grabar solo dentro del rango marcado (o del loop).
     punch: Cell<bool>,
+    /// Perillas MIDI escribiendo automatización: (pista, carril) → último frame escrito.
+    escritura: RefCell<std::collections::HashMap<(usize, u8), u64>>,
     region: Cell<Option<(usize, usize)>>,
     /// Región copiada (Ctrl+C / Ctrl+X) para pegar.
     portapapeles: RefCell<Option<engine::Clip>>,
@@ -988,9 +1037,26 @@ impl App {
         }
         if let Some(m) = &self.motor {
             let mfx = m.motor.master_fx.load();
-            let pistas = self.pistas.borrow();
+            let pos = m.motor.pos.load(Relaxed);
+            let sonando = m.motor.playing.load(Relaxed);
+            let grabando = m.motor.recording.load(Relaxed);
+            let mut pistas = self.pistas.borrow_mut();
             for (d, v) in &mover {
                 nucleo::controles::aplicar(d, *v, &pistas, &m.motor.master, &mfx);
+                // Volumen o panorama de una pista: la perilla manda sobre la automatización mientras
+                // se mueve (si no, el motor la vuelve a poner en cada bloque) y, si está grabando en
+                // esa pista armada o en modo Escribir, queda escrita como automatización.
+                let Some((k, carril, valor)) = nucleo::controles::carril_de(d, *v) else { continue };
+                let Some(p) = pistas.get_mut(k) else { continue };
+                p.params.auto_read.store(false, Relaxed);
+                let escribir = sonando && ((grabando && p.params.arm.load(Relaxed)) || p.auto_escribir);
+                if escribir {
+                    let desde = self.escritura.borrow().get(&(k, carril)).copied();
+                    let puntos = if carril == 1 { &mut p.pan_auto } else { &mut p.vol_auto };
+                    nucleo::controles::escribir_punto(puntos, desde, pos, valor);
+                    self.escritura.borrow_mut().insert((k, carril), pos);
+                    self.cambios.set(true);
+                }
             }
         }
         !mover.is_empty()
@@ -1342,7 +1408,7 @@ fn construir(app: &Application) {
         Ok((motor, flujos)) => (Some(Motor { motor, _flujos: Box::new(flujos) }), String::new()),
         Err(e) => (None, format!(" · sin audio: {e:#}")),
     };
-    let estado = Rc::new(App { en_inicio: Cell::new(true), motor, bpm: Cell::new(120.0), metrica: Cell::new((4, 4)), cargando: RefCell::new(None), dir: RefCell::new(None), cambios: Cell::new(false), metronomo: Cell::new(false), looping: Cell::new(false), atras: RefCell::new(vec![]), adelante: RefCell::new(vec![]), ultimo_paso: Cell::new(None), pistas: RefCell::new(vec![]), elegida: Cell::new(None), importando: RefCell::new(None), seguir: Cell::new(true), herramienta: Cell::new(0), iman: Cell::new(true), rejilla: Cell::new(4), modo_edicion: Cell::new(Default::default()), inteligente: Cell::new(true), punch: Cell::new(false), region: Cell::new(None), portapapeles: RefCell::new(None), midi: RefCell::new(None), midi_nombres: RefCell::new(vec![]), cuenta: Cell::new(false), cuenta_compases: Cell::new(1), al_cambiar: RefCell::new(None), niveles: RefCell::new(vec![]), nivel_master: Cell::new(0.0), grabacion: RefCell::new(Default::default()), ventanas: RefCell::new(Default::default()), cadena_copiada: RefCell::new(vec![]), autoguardado: Cell::new(std::time::Instant::now()), aviso: RefCell::new(None), acordes: RefCell::new(vec![]), grupos: RefCell::new(vec![]), marcadores: RefCell::new(vec![]), carpetas: RefCell::new(vec![]), vcas: RefCell::new(vec![]), controles: RefCell::new(Default::default()), ventana: RefCell::new(None), fx_copiado: RefCell::new(None), videos: RefCell::new(Default::default()), visor: RefCell::new(None) });
+    let estado = Rc::new(App { en_inicio: Cell::new(true), motor, bpm: Cell::new(120.0), metrica: Cell::new((4, 4)), cargando: RefCell::new(None), dir: RefCell::new(None), cambios: Cell::new(false), metronomo: Cell::new(false), looping: Cell::new(false), atras: RefCell::new(vec![]), adelante: RefCell::new(vec![]), ultimo_paso: Cell::new(None), pistas: RefCell::new(vec![]), elegida: Cell::new(None), importando: RefCell::new(None), seguir: Cell::new(true), herramienta: Cell::new(0), iman: Cell::new(true), rejilla: Cell::new(4), modo_edicion: Cell::new(Default::default()), inteligente: Cell::new(true), punch: Cell::new(false), escritura: RefCell::new(Default::default()), region: Cell::new(None), portapapeles: RefCell::new(None), midi: RefCell::new(None), midi_nombres: RefCell::new(vec![]), cuenta: Cell::new(false), cuenta_compases: Cell::new(1), al_cambiar: RefCell::new(None), niveles: RefCell::new(vec![]), nivel_master: Cell::new(0.0), grabacion: RefCell::new(Default::default()), ventanas: RefCell::new(Default::default()), cadena_copiada: RefCell::new(vec![]), autoguardado: Cell::new(std::time::Instant::now()), aviso: RefCell::new(None), acordes: RefCell::new(vec![]), grupos: RefCell::new(vec![]), marcadores: RefCell::new(vec![]), carpetas: RefCell::new(vec![]), vcas: RefCell::new(vec![]), controles: RefCell::new(Default::default()), ventana: RefCell::new(None), fx_copiado: RefCell::new(None), videos: RefCell::new(Default::default()), visor: RefCell::new(None) });
     // Plugins VST3, VST2 y LV2: se buscan en otro hilo; el catálogo de efectos los suma al terminar.
     nucleo::plugins::buscar(nucleo::plugins::carpetas(&nucleo::proyecto::Ajustes::cargar()));
     vigilar_plugins();
@@ -1483,7 +1549,8 @@ fn construir(app: &Application) {
     inferior.append(&abajo_pila);
     inspector.set_visible(false);
     // Contenido del inspector (la pista elegida), con desplazamiento.
-    let insp_caja = Caja::new(Orientation::Vertical, 4);
+    let insp_caja = Caja::new(Orientation::Vertical, 6);
+    insp_caja.add_css_class("inspector");
     insp_caja.set_margin_start(10);
     insp_caja.set_margin_end(10);
     insp_caja.set_margin_bottom(10);
@@ -1650,7 +1717,8 @@ fn construir(app: &Application) {
     medio.set_resize_start_child(false);
     medio.set_shrink_start_child(false);
     medio.set_shrink_end_child(false);
-    medio.set_position(220);
+    // El inspector, ancho como para leerlo cómodo.
+    medio.set_position(300);
 
     // ── Barra de transporte (abajo): rendimiento, kHz y latencia, tiempo de grabación; tiempo,
     // compás y transporte; metrónomo, tempo, métrica y vúmetro ──
@@ -1808,8 +1876,8 @@ fn construir(app: &Application) {
             cr.rectangle((w * pos(pico) - 1.0).max(0.0), y, 2.0, barra_h);
             let _ = cr.fill();
             // Escala: −48, −24, −12, 0.
-            cr.set_source_rgba(0.55, 0.58, 0.64, 1.0);
-            cr.select_font_face("Noto Sans", gtk::cairo::FontSlant::Normal, gtk::cairo::FontWeight::Normal);
+            cr.set_source_rgba(0.56, 0.56, 0.56, 1.0);
+            cr.select_font_face("Rubik", gtk::cairo::FontSlant::Normal, gtk::cairo::FontWeight::Normal);
             cr.set_font_size(7.5);
             for db in [-48.0f32, -24.0, -12.0, 0.0] {
                 let x = w * pos(10f32.powf(db / 20.0)).min(0.999);
@@ -3062,6 +3130,13 @@ fn construir(app: &Application) {
                 }
                 e.actualizar_visor();
                 // Perillas del teclado MIDI asignadas: mueven lo suyo (y se redibuja).
+                // Al parar, lo que escribieron las perillas pasa al motor (y la automatización
+                // vuelve a leerse).
+                if !m.motor.playing.load(Relaxed) && !e.escritura.borrow().is_empty() {
+                    e.escritura.borrow_mut().clear();
+                    e.reconstruir();
+                    arr.redibujar();
+                }
                 if e.atender_controles() {
                     let f = e.al_cambiar.borrow().clone();
                     if let Some(f) = f {
@@ -3366,7 +3441,39 @@ fn capturar_si_se_pide(app: &Application, ventana: &gtk::Window) {
     });
 }
 
+/// La fuente de la interfaz (Rubik, licencia OFL: ver `assets/fonts/rubik/OFL.txt`), dentro del
+/// programa. Al arrancar se escribe en la carpeta de caché y se registra en fontconfig solo para
+/// QUANTUM, sin instalar nada en el sistema.
+const RUBIK: &[u8] = include_bytes!("../../../assets/fonts/rubik/Rubik-Variable.ttf");
+
+#[cfg(target_os = "linux")]
+fn registrar_fuente() {
+    #[link(name = "fontconfig")]
+    unsafe extern "C" {
+        fn FcConfigGetCurrent() -> *mut std::ffi::c_void;
+        fn FcConfigAppFontAddFile(config: *mut std::ffi::c_void, file: *const std::ffi::c_char) -> i32;
+    }
+    let dir = glib::user_cache_dir().join("quantum");
+    let ruta = dir.join("Rubik-Variable.ttf");
+    // Se reescribe solo si cambió (otra versión del programa).
+    if std::fs::metadata(&ruta).map(|m| m.len() as usize).ok() != Some(RUBIK.len()) {
+        let _ = std::fs::create_dir_all(&dir);
+        if std::fs::write(&ruta, RUBIK).is_err() {
+            return;
+        }
+    }
+    let Ok(c) = std::ffi::CString::new(ruta.to_string_lossy().as_bytes()) else { return };
+    // SAFETY: fontconfig se usa antes de crear cualquier ventana; la ruta es una cadena C válida.
+    unsafe {
+        FcConfigAppFontAddFile(FcConfigGetCurrent(), c.as_ptr());
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn registrar_fuente() {}
+
 fn main() -> glib::ExitCode {
+    registrar_fuente();
     // Cada vez que se abre QUANTUM arranca de verdad (si no, GTK le pasa el pedido a una ventana
     // vieja que siga abierta, con la versión anterior del programa).
     let flags = gio::ApplicationFlags::NON_UNIQUE;

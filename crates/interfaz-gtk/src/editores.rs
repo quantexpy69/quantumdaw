@@ -55,7 +55,7 @@ fn texto(cr: &cairo::Context, x: f64, y: f64, t: &str, tam: f64, centrado: bool)
 }
 
 fn fondo(cr: &cairo::Context, w: f64, h: f64) {
-    cr.set_source_rgb(0.105, 0.113, 0.13);
+    cr.set_source_rgb(0.110, 0.110, 0.110);
     let _ = cr.paint();
     cr.set_source_rgba(1.0, 1.0, 1.0, 0.07);
     cr.rectangle(0.5, 0.5, w - 1.0, h - 1.0);
@@ -99,7 +99,7 @@ fn eq(area: &gtk::DrawingArea, f: Arc<Fx>, sr: f32, al_cambiar: Rc<dyn Fn()>) {
                 cr.move_to(x, 0.0);
                 cr.line_to(x, h);
                 let _ = cr.stroke();
-                cr.set_source_rgba(0.55, 0.58, 0.64, 0.9);
+                cr.set_source_rgba(0.56, 0.56, 0.56, 0.9);
                 texto(cr, x + 2.0, h - 4.0, &if hz >= 1000.0 { format!("{}k", hz / 1000.0) } else { format!("{hz}") }, 8.0, false);
             }
             for k in [-2.0, -1.0, 0.0, 1.0, 2.0] {
@@ -110,7 +110,7 @@ fn eq(area: &gtk::DrawingArea, f: Arc<Fx>, sr: f32, al_cambiar: Rc<dyn Fn()>) {
                 cr.line_to(w, y);
                 let _ = cr.stroke();
                 if k != 0.0 {
-                    cr.set_source_rgba(0.55, 0.58, 0.64, 0.9);
+                    cr.set_source_rgba(0.56, 0.56, 0.56, 0.9);
                     texto(cr, 3.0, y - 2.0, &format!("{:+.0}", db), 8.0, false);
                 }
             }
@@ -160,7 +160,7 @@ fn eq(area: &gtk::DrawingArea, f: Arc<Fx>, sr: f32, al_cambiar: Rc<dyn Fn()>) {
                 let y = y_db(eq_pro::respuesta(&p, hz, sr) as f64);
                 if i == 0 { cr.move_to(x_f(hz), y) } else { cr.line_to(x_f(hz), y) }
             }
-            cr.set_source_rgb(0.95, 0.96, 0.98);
+            cr.set_source_rgb(0.95, 0.95, 0.95);
             cr.set_line_width(1.8);
             let _ = cr.stroke();
             // Nodos.
@@ -191,7 +191,7 @@ fn eq(area: &gtk::DrawingArea, f: Arc<Fx>, sr: f32, al_cambiar: Rc<dyn Fn()>) {
                 } else {
                     format!("{} · {} · {:+.1} dB · Q {:.2}", t.nombre(), nucleo::efectos::texto_hz(p[k + 2]), p[k + 3], p[k + 4])
                 };
-                cr.set_source_rgba(0.92, 0.94, 0.97, 0.95);
+                cr.set_source_rgba(0.93, 0.93, 0.93, 0.95);
                 texto(cr, w - 8.0 - cr.text_extents(&info).map_or(0.0, |e| e.width()), 14.0, &info, 9.5, false);
             }
             texto_ayuda(cr, w);
@@ -297,7 +297,7 @@ fn nodo(p: &[f32], b: usize, w: f64, h: f64, r: f64) -> (f64, f64) {
 
 fn texto_ayuda(cr: &cairo::Context, w: f64) {
     let _ = w;
-    cr.set_source_rgba(0.55, 0.58, 0.64, 0.8);
+    cr.set_source_rgba(0.56, 0.56, 0.56, 0.8);
     texto(cr, 8.0, 14.0, "Doble clic: banda · arrastrar: mover · rueda: Q · clic derecho: borrar", 8.5, false);
 }
 
@@ -342,7 +342,7 @@ fn dinamica(area: &gtk::DrawingArea, f: Arc<Fx>) {
             cr.set_source_rgb(1.0, 1.0, 1.0);
             let _ = cr.fill();
         }
-        cr.set_source_rgba(0.55, 0.58, 0.64, 0.9);
+        cr.set_source_rgba(0.56, 0.56, 0.56, 0.9);
         texto(cr, x0 + 3.0, y0 + 11.0, "SALIDA", 7.5, false);
         texto(cr, x0 + lado - 34.0, y0 + lado - 4.0, "ENTRADA", 7.5, false);
 
@@ -367,7 +367,7 @@ fn dinamica(area: &gtk::DrawingArea, f: Arc<Fx>) {
             cr.rectangle(bx - 3.0, y0 + db / 20.0 * lado, 3.0, 1.0);
         }
         let _ = cr.fill();
-        cr.set_source_rgba(0.95, 0.96, 0.98, 0.95);
+        cr.set_source_rgba(0.95, 0.95, 0.95, 0.95);
         texto(cr, bx + bw / 2.0, y0 + lado + 7.0, &format!("-{:.1}", aguja.get()), 8.5, true);
 
         // ── Historial (lo que queda del ancho): entrada (área gris), salida (línea) y reducción
@@ -413,7 +413,7 @@ fn dinamica(area: &gtk::DrawingArea, f: Arc<Fx>) {
                 if i == 0 { cr.move_to(x, y) } else { cr.line_to(x, y) }
             }
             let _ = cr.stroke();
-            cr.set_source_rgba(0.6, 0.64, 0.7, 0.9);
+            cr.set_source_rgba(0.62, 0.62, 0.62, 0.9);
             texto(cr, hx + 6.0, y0 + 11.0, "ENTRADA · SALIDA · REDUCCIÓN", 7.5, false);
         }
     });

@@ -120,7 +120,32 @@ pub fn llenar(e: &Rc<App>, k: Option<usize>, caja: &Caja) {
         });
     }
     cabecera.append(&borrar);
-    caja.append(&cabecera);
+    // Tarjeta de arriba, teñida con el color de la pista: nombre, volumen, panorama y su nivel.
+    let tarjeta = Caja::new(Orientation::Vertical, 6);
+    tarjeta.add_css_class("insp-tarjeta");
+    {
+        // Panel negro de equipo; el color de la pista, como una franja arriba.
+        let (r, g, b) = ((color >> 16) & 255, (color >> 8) & 255, color & 255);
+        let prov = gtk::CssProvider::new();
+        prov.load_from_string(&format!("box {{ border-top: 3px solid rgb({r},{g},{b}); }}"));
+        #[allow(deprecated)]
+        tarjeta.style_context().add_provider(&prov, gtk::STYLE_PROVIDER_PRIORITY_USER);
+    }
+    tarjeta.append(&cabecera);
+    tarjeta.append(&tira_mini(e, k, &params, color));
+    // Tornillos en las esquinas, encima del panel.
+    let marco = gtk::Overlay::new();
+    marco.set_child(Some(&tarjeta));
+    let tornillos = gtk::DrawingArea::new();
+    tornillos.set_can_target(false);
+    tornillos.set_draw_func(|_, cr, w, h| {
+        let (w, h) = (w as f64, h as f64);
+        for (x, y) in [(7.0, 12.0), (w - 7.0, 12.0), (7.0, h - 7.0), (w - 7.0, h - 7.0)] {
+            crate::perilla::tornillo(cr, x, y);
+        }
+    });
+    marco.add_overlay(&tornillos);
+    caja.append(&marco);
     // Color de la pista.
     let colores = gtk::FlowBox::new();
     colores.set_selection_mode(gtk::SelectionMode::None);
@@ -145,15 +170,21 @@ pub fn llenar(e: &Rc<App>, k: Option<usize>, caja: &Caja) {
         });
         colores.insert(&b, -1);
     }
-    caja.append(&colores);
+    tarjeta.append(&colores);
     // Automatización: leerla o apagarla (queda guardada, solo no suena).
-    let auto = gtk::DropDown::from_strings(&["Leer", "Apagada"]);
-    auto.set_selected(if e.pistas.borrow()[k].auto_apagada { 1 } else { 0 });
+    // Escribir: mientras suena, lo que se mueve con una perilla MIDI queda como puntos (al grabar en
+    // la pista armada se escribe igual, sin elegirlo).
+    let auto = gtk::DropDown::from_strings(&["Leer", "Apagada", "Escribir"]);
+    auto.set_selected({
+        let p = &e.pistas.borrow()[k];
+        if p.auto_escribir { 2 } else if p.auto_apagada { 1 } else { 0 }
+    });
     {
         let e = e.clone();
         auto.connect_selected_notify(move |d| {
             if let Some(p) = e.pistas.borrow_mut().get_mut(k) {
                 p.auto_apagada = d.selected() == 1;
+                p.auto_escribir = d.selected() == 2;
             }
             e.reconstruir();
             avisar_cambio(&e);
@@ -181,19 +212,17 @@ pub fn llenar(e: &Rc<App>, k: Option<usize>, caja: &Caja) {
             });
         }
         caja.append(&fila("Entrada", &lista));
-        let g = gtk::Scale::with_range(Orientation::Horizontal, -24.0, 24.0, 0.5);
-        g.set_value(20.0 * (params.in_gain.get().max(1e-6) as f64).log10());
-        g.set_draw_value(true);
-        g.set_value_pos(gtk::PositionType::Right);
-        g.add_mark(0.0, gtk::PositionType::Bottom, None);
-        {
+        // Ganancia de entrada (−24 a +24 dB): perilla de consola, como el preamplificador.
+        let db0 = 20.0 * (params.in_gain.get().max(1e-6) as f64).log10();
+        let g = {
             let (p, e) = (params.clone(), e.clone());
-            g.connect_value_changed(move |s| {
-                p.in_gain.set(10f32.powf(s.value() as f32 / 20.0));
+            crate::perilla::perilla("", (db0 + 24.0) / 48.0, 0.5, true, crate::perilla::ROJO, 78, [(0.0, "-24"), (0.25, "-12"), (0.5, "0"), (0.75, "+12"), (1.0, "+24")].iter().map(|(t, n)| (*t, n.to_string())).collect(), |v| format!("{:+.1} dB", v * 48.0 - 24.0), move |v| {
+                p.in_gain.set(10f32.powf((v * 48.0 - 24.0) as f32 / 20.0));
                 e.cambios.set(true);
-            });
-        }
-        caja.append(&fila("Ganancia dB", &g));
+            })
+        };
+        g.set_halign(Align::Start);
+        caja.append(&fila("Ganancia", &g));
     }
 
     // Polaridad y retardo.
@@ -391,7 +420,12 @@ pub fn llenar(e: &Rc<App>, k: Option<usize>, caja: &Caja) {
     let _ = n_fx;
     caja.append(&leyenda("INSERTS"));
     let cadena = e.pistas.borrow()[k].fx.clone();
-    for i in 0..cadena.len().max(10) {
+    let cuenta = Label::new(Some(&format!("{} de 10 lugares", cadena.len())));
+    cuenta.add_css_class("insp-cuenta");
+    cuenta.set_xalign(0.0);
+    caja.append(&cuenta);
+    // Los efectos que tiene y un lugar para agregar (hasta 10, como en el mixer).
+    for i in 0..(cadena.len() + 1).min(cadena.len().max(10)) {
         let fila_i = Caja::new(Orientation::Horizontal, 4);
         fila_i.add_css_class("insp-slot");
         let n = Label::new(Some(&(i + 1).to_string()));
@@ -407,6 +441,10 @@ pub fn llenar(e: &Rc<App>, k: Option<usize>, caja: &Caja) {
         };
         match cadena.get(i) {
             Some(f) => {
+                fila_i.add_css_class("insp-fx-tarjeta");
+                if f.bypass.load(std::sync::atomic::Ordering::Relaxed) {
+                    fila_i.add_css_class("apagado");
+                }
                 let on = gtk::ToggleButton::new();
                 on.set_icon_name("system-shutdown-symbolic");
                 on.add_css_class("insp-power");
@@ -449,15 +487,16 @@ pub fn llenar(e: &Rc<App>, k: Option<usize>, caja: &Caja) {
                 fila_i.append(&quitar);
             }
             None => {
-                let b = Button::with_label("Vacío");
+                // Un lugar libre: el buscador de efectos ahí mismo (sin ir a la vista de efectos).
+                let _ = &abrir;
+                let b = gtk::MenuButton::new();
+                b.set_label("+  Agregar efecto");
+                b.set_always_show_arrow(false);
                 b.add_css_class("insp-fx");
                 b.add_css_class("insp-vacio");
                 b.set_hexpand(true);
-                if let Some(l) = b.child().and_downcast::<Label>() {
-                    l.set_xalign(0.0);
-                }
-                b.set_tooltip_text(Some("Agregar un efecto"));
-                b.connect_clicked(abrir);
+                b.set_tooltip_text(Some("Agregar un efecto en este lugar"));
+                b.set_popover(Some(&crate::rack::selector_efectos(e, crate::efectos_ui::Cadena::Pista(k), None)));
                 fila_i.append(&b);
             }
         }
@@ -753,6 +792,86 @@ pub fn poner(e: &Rc<App>, k: usize, plugin: Option<std::sync::Arc<engine::Fx>>, 
 }
 
 /// Vuelve a llenar el inspector donde está `c` (panel lateral o flotante).
+/// Volumen y panorama de la pista con barras grandes, y su nivel (vúmetro) que se mueve mientras
+/// suena.
+fn tira_mini(e: &Rc<App>, k: usize, params: &std::sync::Arc<engine::Params>, color: u32) -> Caja {
+    let caja = Caja::new(Orientation::Vertical, 4);
+    // Vúmetro: nivel de la pista (lineal → posición del fader), con la marca de 0 dB.
+    let vu = gtk::DrawingArea::new();
+    vu.set_content_height(10);
+    vu.set_hexpand(true);
+    {
+        let e = e.clone();
+        vu.set_draw_func(move |_, cr, w, h| {
+            let (w, h) = (w as f64, h as f64);
+            cr.set_source_rgba(0.0, 0.0, 0.0, 0.35);
+            cr.rectangle(0.0, 0.0, w, h);
+            let _ = cr.fill();
+            let nivel = e.niveles.borrow().get(k).copied().unwrap_or(0.0);
+            let pos = engine::fader_pos(nivel) as f64;
+            if pos > 0.0 {
+                let g = gtk::cairo::LinearGradient::new(0.0, 0.0, w, 0.0);
+                g.add_color_stop_rgb(0.0, 0.2, 0.75, 0.55);
+                g.add_color_stop_rgb(0.7, 0.35, 0.85, 0.45);
+                g.add_color_stop_rgb(0.85, 0.98, 0.8, 0.3);
+                g.add_color_stop_rgb(1.0, 0.98, 0.3, 0.27);
+                let _ = cr.set_source(&g);
+                cr.rectangle(0.0, 0.0, w * pos, h);
+                let _ = cr.fill();
+            }
+            cr.set_source_rgba(1.0, 1.0, 1.0, 0.5);
+            cr.rectangle(w * engine::fader_pos(1.0) as f64, 0.0, 1.0, h);
+            let _ = cr.fill();
+        });
+    }
+    // Se redibuja mientras exista (al cambiar de pista, el inspector se vuelve a armar).
+    {
+        let w = vu.downgrade();
+        gtk::glib::timeout_add_local(std::time::Duration::from_millis(50), move || match w.upgrade() {
+            Some(v) => {
+                v.queue_draw();
+                gtk::glib::ControlFlow::Continue
+            }
+            None => gtk::glib::ControlFlow::Break,
+        });
+    }
+    // Volumen y panorama: perillas de consola en el color de la pista, una al lado de la otra.
+    let _ = color;
+    let fila = Caja::new(Orientation::Horizontal, 18);
+    fila.set_halign(Align::Center);
+    let vol = {
+        let (p, e) = (params.clone(), e.clone());
+        crate::perilla::perilla("VOLUMEN", engine::fader_pos(params.gain.get()) as f64, engine::fader_pos(1.0) as f64, false, crate::perilla::PIZARRA, 92, marcas_volumen(), |v| format!("{} dB", db_txt(engine::fader_gain(v as f32))), move |v| {
+            p.gain.set(engine::fader_gain(v as f32));
+            e.cambios.set(true);
+        })
+    };
+    let texto_pan = |v: f64| {
+        let v = v * 2.0 - 1.0;
+        if v.abs() < 0.02 { "C".to_string() } else if v < 0.0 { format!("L{:.0}", -v * 100.0) } else { format!("R{:.0}", v * 100.0) }
+    };
+    let pan = {
+        let (p, e) = (params.clone(), e.clone());
+        crate::perilla::perilla("PANORAMA", (params.pan.get() as f64 + 1.0) / 2.0, 0.5, true, crate::perilla::GRAFITO, 92, vec![(0.0, "L".into()), (0.5, "C".into()), (1.0, "R".into())], texto_pan, move |v| {
+            p.pan.set((v * 2.0 - 1.0) as f32);
+            e.cambios.set(true);
+        })
+    };
+    fila.append(&vol);
+    fila.append(&pan);
+    caja.append(&fila);
+    caja.append(&vu);
+    caja
+}
+
+/// Números de la escala de volumen (en la posición del fader).
+fn marcas_volumen() -> Vec<(f64, String)> {
+    [(-144.0, "-∞"), (-24.0, "-24"), (-12.0, "-12"), (-6.0, "-6"), (0.0, "0"), (6.0, "+6")]
+        .iter()
+        .map(|&(db, t)| (engine::fader_pos(10f32.powf(db / 20.0)) as f64, t.to_string()))
+        .collect()
+}
+
 fn refrescar(e: &Rc<App>, k: usize, c: &Caja) {
     let c = c.clone();
     let e = e.clone();

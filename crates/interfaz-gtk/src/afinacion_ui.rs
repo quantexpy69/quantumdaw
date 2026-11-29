@@ -383,8 +383,8 @@ impl Afinacion {
         cr.set_source_rgb(0.095, 0.1, 0.118);
         let _ = cr.paint();
         let Some((lo, hi, largo)) = self.rango() else {
-            cr.set_source_rgba(0.6, 0.64, 0.7, 1.0);
-            cr.select_font_face("Noto Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
+            cr.set_source_rgba(0.62, 0.62, 0.62, 1.0);
+            cr.select_font_face("Rubik", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
             cr.set_font_size(11.0);
             cr.move_to(16.0, 30.0);
             let _ = cr.show_text("Elige una región de audio con voz (clic en el arreglo) para afinarla.");
@@ -395,7 +395,7 @@ impl Afinacion {
         let (esc, ton) = (self.escala.selected() as usize, self.tonica.selected() as usize);
         let notas_esc = af::ESCALAS[esc.min(af::ESCALAS.len() - 1)].1;
         // Filas: los semitonos (los de la escala más claros) y el teclado.
-        cr.select_font_face("Noto Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
+        cr.select_font_face("Rubik", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
         cr.set_font_size(9.5);
         let mut m = lo.ceil() as i32;
         while (m as f32) <= hi {
@@ -475,7 +475,7 @@ impl Afinacion {
             let rel = (m.motor.pos.load(Relaxed) as f64 - c.start as f64) / self.sr() as f64;
             if rel >= 0.0 && rel <= largo as f64 {
                 let x = self.x_de(rel as f32, largo);
-                cr.set_source_rgb(0.97, 0.98, 1.0);
+                cr.set_source_rgb(0.97, 0.97, 0.97);
                 cr.rectangle(x, 0.0, 1.5, alto);
                 let _ = cr.fill();
             }

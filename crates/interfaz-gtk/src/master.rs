@@ -128,7 +128,7 @@ impl Master {
     }
 
     fn dibujar(&self, cr: &cairo::Context, w: f64, h: f64) {
-        cr.set_source_rgb(0.105, 0.113, 0.13);
+        cr.set_source_rgb(0.110, 0.110, 0.110);
         let _ = cr.paint();
         let Some(mo) = &self.e.motor else { return };
         let med = &mo.motor.medidor;
@@ -154,15 +154,15 @@ impl Master {
                 cr.rectangle(x, 8.0, 1.0, alto_fila - 16.0);
                 let _ = cr.fill();
             }
-            cr.set_source_rgba(0.55, 0.58, 0.64, 1.0);
+            cr.set_source_rgba(0.56, 0.56, 0.56, 1.0);
             texto(cr, x + ancho_c / 2.0, 18.0, t, 8.0, true);
             match bien {
                 Some(true) => cr.set_source_rgb(0.35, 0.82, 0.55),
                 Some(false) if v != "—" => cr.set_source_rgb(0.95, 0.66, 0.3),
-                _ => cr.set_source_rgb(0.93, 0.95, 0.98),
+                _ => cr.set_source_rgb(0.93, 0.93, 0.93),
             }
             texto(cr, x + ancho_c / 2.0, 44.0, v, 20.0, true);
-            cr.set_source_rgba(0.55, 0.58, 0.64, 1.0);
+            cr.set_source_rgba(0.56, 0.56, 0.56, 1.0);
             texto(cr, x + ancho_c / 2.0, 58.0, u, 8.0, true);
         }
         cr.set_source_rgba(1.0, 1.0, 1.0, 0.08);
@@ -181,7 +181,7 @@ impl Master {
             cr.move_to(gx, y);
             cr.line_to(gx + gw, y);
             let _ = cr.stroke();
-            cr.set_source_rgba(0.55, 0.58, 0.64, 0.9);
+            cr.set_source_rgba(0.56, 0.56, 0.56, 0.9);
             texto(cr, gx - 6.0 - 14.0, y + 3.0, &format!("-{l}"), 8.0, false);
         }
         let yo = y_de(obj_lufs);
@@ -197,7 +197,7 @@ impl Master {
         texto(cr, gx + 6.0, yo - 4.0, &format!("Objetivo {obj_lufs:.0} LUFS"), 8.5, false);
         let historia = self.historia.borrow();
         if historia.len() > 1 {
-            cr.set_source_rgb(0.36, 0.55, 0.95);
+            cr.set_source_rgb(0.70, 0.78, 0.65);
             cr.set_line_width(1.8);
             for (i, l) in historia.iter().enumerate() {
                 let x = gx + gw - (historia.len() - 1 - i) as f64 / (HISTORIA - 1) as f64 * gw;
@@ -206,7 +206,7 @@ impl Master {
             }
             let _ = cr.stroke();
         } else {
-            cr.set_source_rgba(0.55, 0.58, 0.64, 0.9);
+            cr.set_source_rgba(0.56, 0.56, 0.56, 0.9);
             texto(cr, gx + gw / 2.0, gy + gh / 2.0, "Dale play para medir la canción", 11.0, true);
         }
         // Barra momentánea.
