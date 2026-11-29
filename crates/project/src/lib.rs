@@ -306,6 +306,9 @@ pub struct TrackState {
     pub escenario: Vec<Option<ClipState>>,
     pub comp: Vec<(f64, f64, usize)>,
     pub show_takes: bool,
+    /// Alto de los carriles de tomas (0 = el de siempre).
+    #[serde(default, skip_serializing_if = "is_cero")]
+    pub take_height: f32,
     /// Playlists de la pista: la activa (su nombre; vacío = «Principal») y las demás, cada una con
     /// sus regiones.
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -545,4 +548,8 @@ impl Project {
         p.save(dir)?;
         Ok(p)
     }
+}
+
+fn is_cero(v: &f32) -> bool {
+    *v == 0.0
 }

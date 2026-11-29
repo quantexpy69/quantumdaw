@@ -71,6 +71,34 @@ pub fn en_uso(p: &Pista, c: &Clip) -> Vec<(u64, u64)> {
         .collect()
 }
 
+/// Borra la toma `t` (lo que la pista ya usa de ella se queda en la pista). Sin tomas, se ocultan
+/// los carriles.
+pub fn borrar(p: &mut Pista, t: usize) -> bool {
+    if t >= p.tomas.len() {
+        return false;
+    }
+    p.tomas.remove(t);
+    if p.tomas.is_empty() {
+        p.tomas_visibles = false;
+    }
+    true
+}
+
+/// Borra las tomas de las que la pista no usa nada. Devuelve cuántas borró.
+pub fn borrar_sin_usar(p: &mut Pista) -> usize {
+    let antes = p.tomas.len();
+    let usadas: Vec<bool> = p.tomas.iter().map(|toma| toma.iter().any(|c| !en_uso(p, c).is_empty())).collect();
+    let mut i = 0;
+    p.tomas.retain(|_| {
+        i += 1;
+        usadas[i - 1]
+    });
+    if p.tomas.is_empty() {
+        p.tomas_visibles = false;
+    }
+    antes - p.tomas.len()
+}
+
 /// Olvida las tomas: la pista queda con lo que tiene (la versión final).
 pub fn aplanar(p: &mut Pista) {
     p.tomas.clear();
@@ -151,6 +179,19 @@ mod pruebas {
         assert_eq!(p.clips.len(), 1);
         aplanar(&mut p);
         assert!(p.tomas.is_empty());
+    }
+
+    #[test]
+    fn borrar_tomas() {
+        let mut p = pista_con_tomas();
+        p.tomas_visibles = true;
+        // La pista usa la toma 1 (mismo audio «b»): se borra solo la 0.
+        assert_eq!(borrar_sin_usar(&mut p), 1);
+        assert_eq!(p.tomas.len(), 1);
+        assert!(borrar(&mut p, 0));
+        assert!(!borrar(&mut p, 0));
+        assert!(p.tomas.is_empty() && !p.tomas_visibles);
+        assert_eq!(p.clips.len(), 1, "lo que la pista usaba se queda");
     }
 
     #[test]

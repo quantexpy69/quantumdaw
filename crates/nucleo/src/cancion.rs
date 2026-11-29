@@ -319,6 +319,9 @@ pub fn pista_de(i: usize, ts: &TrackState, dir: &Path, sr: u32, cargados: &mut H
         // Tomas y playlists.
         pista.tomas = ts.takes.iter().map(|t| clips_de(t, tipo, dir, sr, cargados, archivos, avisos)).filter(|t| !t.is_empty()).collect();
         pista.tomas_visibles = ts.show_takes && !pista.tomas.is_empty();
+        if ts.take_height > 0.0 {
+            pista.alto_toma = ts.take_height.clamp(crate::pista::ALTO_TOMA_MIN, crate::pista::ALTO_TOMA_MAX);
+        }
         if !ts.playlist.is_empty() {
             pista.playlist = ts.playlist.clone();
         }
@@ -614,6 +617,7 @@ pub fn guardar(dir: &Path, a: &Ajustes, pistas: &[Pista], sr: u32) -> anyhow::Re
             ts.clips = regiones_de(t, sr);
             ts.takes = t.tomas.iter().map(|c| estados_de(c, sr)).collect();
             ts.show_takes = t.tomas_visibles;
+            ts.take_height = if (t.alto_toma - crate::pista::ALTO_TOMA).abs() < 0.5 { 0.0 } else { t.alto_toma };
             ts.comp.clear();
             ts.playlist = if t.playlist == "Principal" { String::new() } else { t.playlist.clone() };
             ts.playlists = t.playlists.iter().map(|(n, c)| project::PlaylistState { name: n.clone(), clips: estados_de(c, sr) }).collect();

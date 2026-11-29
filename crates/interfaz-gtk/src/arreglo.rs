@@ -70,6 +70,9 @@ const BORDE: f64 = 5.0;
 pub const CABECERA: f64 = 220.0;
 /// Donde empiezan los botones R · FX · I · A · M · S de la cabecera (deja lugar al vúmetro).
 const BOTONES: f64 = CABECERA - 184.0;
+/// Lado del botón que borra una toma (en su cabecera).
+const BORRAR_TOMA: f64 = 16.0;
+
 /// Alto de la regla de compases y de cada carril chico de arriba (acordes y tempo).
 const ALTO_COMPASES: f64 = 26.0;
 const CARRIL: f64 = 22.0;
@@ -267,6 +270,11 @@ impl Arreglo {
                 a.e.acordes.borrow_mut().remove(i);
                 a.e.cambios.set(true);
                 a.area.queue_draw();
+                return;
+            }
+            if let Some((k, t, _)) = a.toma_en(y) {
+                a.e.elegida.set(Some(k));
+                Self::menu_toma(&a, k, t, x, y);
                 return;
             }
             if x > CABECERA && y > REGLA
@@ -474,6 +482,12 @@ impl Arreglo {
             // elegidas. Sin pistas elegidas cambian todas juntas (quedan iguales).
             if m.contains(gdk::ModifierType::ALT_MASK) {
                 let d = if dy < 0.0 { 8.0 } else { -8.0 };
+                // Sobre un carril de tomas: el alto de los carriles de esa pista.
+                if let Some((k, _, _)) = a.toma_en(a.mouse_y.get()) {
+                    let h = a.e.pistas.borrow().get(k).map_or(nucleo::pista::ALTO_TOMA, |p| p.alto_toma);
+                    a.alto_tomas(k, h + d / 2.0);
+                    return glib::Propagation::Stop;
+                }
                 if let Some((k, _, _)) = a.pista_en(a.mouse_y.get()) {
                     let mut pistas = a.e.pistas.borrow_mut();
                     let alguna = pistas.iter().any(|p| p.marcada);
@@ -754,9 +768,9 @@ impl Arreglo {
         }
         let pistas = self.e.pistas.borrow();
         let (filas, _, fijo) = self.pantalla(&pistas, &self.e.carpetas.borrow());
-        let alto = nucleo::pista::ALTO_TOMA as f64;
         filas.iter().enumerate().find_map(|(k, &(y0, h))| {
             let p = &pistas[k];
+            let alto = p.alto_toma as f64;
             if h <= 0.0 || !p.tomas_visibles || (!p.fijada && y < REGLA + fijo) {
                 return None;
             }
@@ -772,12 +786,90 @@ impl Arreglo {
     /// arrastrar marca el tramo que pasa a la pista.
     fn presionar_toma(&self, k: usize, t: usize, x: f64, _dy: f64) {
         self.e.elegida.set(Some(k));
+        if x >= CABECERA - BORRAR_TOMA - 6.0 && x < CABECERA - 6.0 {
+            self.borrar_toma(k, Some(t));
+            return;
+        }
         if x < CABECERA {
             self.usar_toma(k, t, None);
             return;
         }
         self.comp_arr.set(Some((k, t, self.tiempo_en(x))));
         self.comp_sel.set(None);
+    }
+
+    /// Borra la toma `t` (o, con `None`, las que la pista no usa).
+    fn borrar_toma(&self, k: usize, t: Option<usize>) {
+        self.e.paso(false);
+        let aviso = {
+            let mut pistas = self.e.pistas.borrow_mut();
+            let Some(p) = pistas.get_mut(k) else { return };
+            match t {
+                Some(t) => nucleo::tomas::borrar(p, t).then(|| format!("Toma {} borrada", t + 1)),
+                None => Some(nucleo::tomas::borrar_sin_usar(p)).filter(|&n| n > 0).map(|n| format!("{n} tomas sin usar borradas")),
+            }
+        };
+        match aviso {
+            Some(a) => {
+                *self.e.aviso.borrow_mut() = Some(a);
+                self.comp_sel.set(None);
+                self.e.cambios.set(true);
+                self.e.reconstruir();
+                self.actualizar_rango();
+            }
+            None => {
+                self.e.descartar_paso();
+                *self.e.aviso.borrow_mut() = Some("Todas las tomas tienen algo en uso".into());
+            }
+        }
+        self.area.queue_draw();
+    }
+
+    /// Cambia el alto de los carriles de tomas de la pista `k` (a `alto`, dentro de los límites).
+    fn alto_tomas(&self, k: usize, alto: f32) {
+        if let Some(p) = self.e.pistas.borrow_mut().get_mut(k) {
+            p.alto_toma = alto.clamp(nucleo::pista::ALTO_TOMA_MIN, nucleo::pista::ALTO_TOMA_MAX);
+        }
+        self.e.cambios.set(true);
+        self.actualizar_rango();
+        self.area.queue_draw();
+    }
+
+    /// Clic derecho en un carril de tomas: usarla, borrarla, borrar las que no se usan y su alto.
+    fn menu_toma(a: &Rc<Self>, k: usize, t: usize, x: f64, y: f64) {
+        use crate::menu::{Item, mostrar, opcion};
+        let w = Rc::downgrade(a);
+        let con = |f: Box<dyn Fn(&Self)>| {
+            let w = w.clone();
+            move || {
+                if let Some(a) = w.upgrade() {
+                    f(&a);
+                }
+            }
+        };
+        let alto = a.e.pistas.borrow().get(k).map_or(nucleo::pista::ALTO_TOMA, |p| p.alto_toma);
+        let mut items = vec![
+            Item::Titulo(format!("Toma {}", t + 1)),
+            opcion("object-select-symbolic", "Usar esta toma entera", "", con(Box::new(move |a| a.usar_toma(k, t, None)))),
+            opcion("user-trash-symbolic", "Borrar esta toma", "", con(Box::new(move |a| a.borrar_toma(k, Some(t))))),
+            opcion("edit-clear-all-symbolic", "Borrar las tomas que no se usan", "", con(Box::new(move |a| a.borrar_toma(k, None)))),
+            opcion("object-merge-symbolic", "Aplanar: quedarse con lo armado y olvidar todas", "", con(Box::new(move |a| {
+                a.e.paso(false);
+                if let Some(p) = a.e.pistas.borrow_mut().get_mut(k) {
+                    nucleo::tomas::aplanar(p);
+                }
+                a.e.cambios.set(true);
+                a.actualizar_rango();
+                a.area.queue_draw();
+            }))),
+            Item::Separador,
+            Item::Titulo("Alto de los carriles · Alt+rueda".into()),
+        ];
+        for (nombre, h) in [("Chico", 20.0f32), ("Mediano", nucleo::pista::ALTO_TOMA), ("Grande", 60.0)] {
+            let marca = if (alto - h).abs() < 0.5 { "  ✓" } else { "" };
+            items.push(opcion("view-fullscreen-symbolic", format!("{nombre}{marca}"), "", con(Box::new(move |a| a.alto_tomas(k, h)))));
+        }
+        mostrar(&a.area, x, y, items);
     }
 
     /// Lleva a la pista la toma `t` entera o el tramo (segundos) indicado.
@@ -810,7 +902,7 @@ impl Arreglo {
     /// usa de cada una, más claro; el tramo que se está marcando, en azul.
     #[allow(clippy::too_many_arguments)]
     fn dibujar_tomas(&self, cr: &cairo::Context, k: usize, p: &nucleo::pista::Pista, y: f64, ancho: f64, sr: f64, zoom: f64, offx: f64) {
-        let alto = nucleo::pista::ALTO_TOMA as f64;
+        let alto = p.alto_toma as f64;
         let x_de = |f: u64| CABECERA + f as f64 / sr * zoom - offx;
         let (r, g, b) = rgb(p.color);
         for (t, toma) in p.tomas.iter().enumerate() {
@@ -872,17 +964,19 @@ impl Arreglo {
                 cr.rectangle(a, yt + 1.0, bb - a, alto - 2.0);
                 let _ = cr.fill();
             }
-            redondeado(cr, CABECERA + 4.0, yt + 4.0, 52.0, 14.0, 4.0);
-            cr.set_source_rgba(0.0, 0.0, 0.0, 0.55);
-            let _ = cr.fill();
-            cr.set_source_rgb(0.91, 0.91, 0.91);
-            texto(cr, CABECERA + 9.0, yt + 14.5, &format!("Toma {}", t + 1), 9.0, true);
+            if alto >= 26.0 {
+                redondeado(cr, CABECERA + 4.0, yt + 4.0, 52.0, 14.0, 3.0);
+                cr.set_source_rgba(0.0, 0.0, 0.0, 0.55);
+                let _ = cr.fill();
+                cr.set_source_rgb(0.91, 0.91, 0.91);
+                texto(cr, CABECERA + 9.0, yt + 14.5, &format!("Toma {}", t + 1), 9.0, true);
+            }
         }
     }
 
     /// Las etiquetas de los carriles de tomas en la columna de cabeceras.
     fn dibujar_cabeceras_tomas(&self, cr: &cairo::Context, p: &nucleo::pista::Pista, y: f64) {
-        let alto = nucleo::pista::ALTO_TOMA as f64;
+        let alto = p.alto_toma as f64;
         for t in 0..p.tomas.len() {
             let yt = y + t as f64 * alto;
             cr.set_source_rgb(0.130, 0.130, 0.130);
@@ -892,7 +986,22 @@ impl Arreglo {
             cr.rectangle(0.0, yt + alto - 1.0, CABECERA, 1.0);
             let _ = cr.fill();
             cr.set_source_rgba(0.78, 0.78, 0.78, 1.0);
-            texto(cr, 28.0, yt + alto / 2.0 + 3.5, &format!("Toma {} · clic: usarla entera", t + 1), 9.5, false);
+            let medio = yt + alto / 2.0;
+            texto(cr, 28.0, medio + 3.5, &if alto >= 26.0 { format!("Toma {} · clic: usarla entera", t + 1) } else { format!("Toma {}", t + 1) }, if alto >= 26.0 { 10.0 } else { 9.0 }, false);
+            // Botón para borrarla (a la derecha de la cabecera).
+            let (bx, lado) = (CABECERA - BORRAR_TOMA - 6.0, BORRAR_TOMA.min(alto - 4.0));
+            redondeado(cr, bx, medio - lado / 2.0, lado, lado, 3.0);
+            cr.set_source_rgb(0.157, 0.157, 0.157);
+            let _ = cr.fill();
+            cr.set_source_rgb(0.70, 0.70, 0.70);
+            cr.set_line_width(1.2);
+            let d = lado * 0.22;
+            let cx = bx + lado / 2.0;
+            cr.move_to(cx - d, medio - d);
+            cr.line_to(cx + d, medio + d);
+            cr.move_to(cx + d, medio - d);
+            cr.line_to(cx - d, medio + d);
+            let _ = cr.stroke();
         }
     }
 

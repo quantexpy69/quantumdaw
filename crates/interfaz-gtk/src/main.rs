@@ -45,7 +45,9 @@ const ID: &str = "app.quantum.daw.gtk";
 const TEMA: &str = r#"
 window.inicio-ventana { background: transparent; }
 .inicio-marco { background: #1C1C1C; border-radius: 6px; border: 1px solid rgba(74,123,208,0.5); margin: 10px; box-shadow: 0 8px 30px rgba(0,0,0,0.55); }
-window.quantum {
+/* Todas las ventanas (la principal, el inicio, preferencias, exportar, avisos…) con el mismo
+   fondo, letra y barra de título: una sola familia. */
+window, window.quantum {
     background: #1C1C1C;
     color: #E4E4E4;
     font-family: "Rubik", "Noto Sans", sans-serif;
@@ -58,10 +60,23 @@ dropdown > button { min-height: 26px; padding: 0 8px; }
 spinbutton { min-height: 26px; }
 spinbutton > button { min-height: 24px; min-width: 22px; padding: 0; }
 entry { min-height: 26px; }
+window.inicio-ventana { background: transparent; }
+popover, popover label { font-family: "Rubik", "Noto Sans", sans-serif; }
+headerbar { background: #1C1C1C; min-height: 32px; padding: 0 6px; border-bottom: 1px solid #000; box-shadow: none; }
+headerbar .title { font-size: 12px; font-weight: 800; letter-spacing: 1px; color: #E4E4E4; }
+windowcontrols { border-spacing: 6px; }
+windowcontrols button, button.circular { min-width: 24px; min-height: 24px; padding: 0; margin: 0; border-radius: 3px; background: #282828; border: 1px solid rgba(255,255,255,0.06); box-shadow: none; color: #BDBDBD; }
+windowcontrols button:hover, button.circular:hover { background: #383838; color: #FFFFFF; }
+windowcontrols button.close:hover, button.cerrar-ventana:hover { background: #B0413A; color: #FFFFFF; }
+windowcontrols button image, button.circular image { -gtk-icon-size: 12px; }
+/* Los botones de solo icono, cuadrados y del mismo tamaño que los demás. */
+button.image-button { min-width: 26px; padding: 0; }
 /* Menús y listas desplegables: un solo estilo, resaltado suave al pasar el mouse. */
 popover > contents { background: #282828; border: 1px solid rgba(255,255,255,0.10); border-radius: 3px; box-shadow: 0 8px 28px rgba(0,0,0,0.5); padding: 4px; }
 popover listview, popover list, popover scrolledwindow, popover viewport { background: transparent; }
 popover listview > row, popover list > row { padding: 5px 10px; border-radius: 3px; min-height: 22px; color: #E0E0E0; outline: none; box-shadow: none; }
+popover listview > row label, popover list > row label, popover modelbutton label { font-size: 12px; }
+popover listview > row image { -gtk-icon-size: 12px; }
 popover listview > row:hover, popover list > row:hover { background: rgba(255,255,255,0.07); }
 popover listview > row:selected, popover list > row:selected { background: #4A7BD0; color: #FFFFFF; }
 popover listview > row:focus, popover list > row:focus { outline: none; }
@@ -2653,10 +2668,12 @@ fn construir(app: &Application) {
                 avisar(&e.terminar_grabacion());
                 return;
             }
-            if let Some(m) = &e.motor
-                && !m.motor.playing.swap(false, Relaxed)
-            {
-                m.motor.pos.store(0, Relaxed);
+            if let Some(m) = &e.motor {
+                // Detener también corta lo que suena por el canal de escucha (afinación, biblioteca).
+                let escuchaba = m.motor.preview.swap(None).is_some_and(|p| (m.motor.preview_pos.load(Relaxed) as usize) < p.len());
+                if !m.motor.playing.swap(false, Relaxed) && !escuchaba {
+                    m.motor.pos.store(0, Relaxed);
+                }
             }
         }));
     }
@@ -3372,6 +3389,7 @@ fn construir(app: &Application) {
         let cerrar = gtk::Button::from_icon_name("window-close-symbolic");
         cerrar.add_css_class("flat");
         cerrar.add_css_class("circular");
+        cerrar.add_css_class("cerrar-ventana");
         cerrar.set_halign(Align::End);
         cerrar.set_margin_top(8);
         cerrar.set_margin_end(8);

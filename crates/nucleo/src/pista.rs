@@ -136,6 +136,8 @@ pub struct Pista {
     /// Tomas guardadas (cada una, sus regiones) y si se ven sus carriles bajo la pista.
     pub tomas: Vec<Vec<Clip>>,
     pub tomas_visibles: bool,
+    /// Alto de cada carril de tomas (entre `ALTO_TOMA_MIN` y `ALTO_TOMA_MAX`).
+    pub alto_toma: f32,
     /// Playlist activa (su nombre) y las otras: versiones completas de las regiones de la pista.
     pub playlist: String,
     pub playlists: Vec<(String, Vec<Clip>)>,
@@ -317,11 +319,13 @@ mod pruebas_entradas {
 
 /// Alto de cada carril de tomas (bajo la pista, cuando se ven).
 pub const ALTO_TOMA: f32 = 34.0;
+pub const ALTO_TOMA_MIN: f32 = 18.0;
+pub const ALTO_TOMA_MAX: f32 = 96.0;
 
 impl Pista {
     /// Alto de la fila entera: la pista y, si se ven, sus carriles de tomas.
     pub fn alto_fila(&self) -> f32 {
-        self.alto + if self.tomas_visibles { self.tomas.len() as f32 * ALTO_TOMA } else { 0.0 }
+        self.alto + if self.tomas_visibles { self.tomas.len() as f32 * self.alto_toma } else { 0.0 }
     }
 }
 
@@ -650,6 +654,7 @@ impl Pista {
             salida_antes: None,
             tomas: vec![],
             tomas_visibles: false,
+            alto_toma: ALTO_TOMA,
             playlist: "Principal".into(),
             playlists: vec![],
         }

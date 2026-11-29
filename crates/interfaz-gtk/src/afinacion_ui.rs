@@ -62,6 +62,8 @@ pub struct Afinacion {
     fuerza: gtk::SpinButton,
     analizando: Cell<Option<(usize, usize)>>,
     previa: Cell<Option<(usize, usize)>>,
+    /// Preparando el audio de «Escuchar» (todavía no llegó al motor).
+    preparando: Cell<bool>,
     e: Rc<App>,
 }
 
@@ -122,7 +124,7 @@ impl Afinacion {
         area.set_vexpand(true);
         area.set_hexpand(true);
         raiz.append(&area);
-        let a = Rc::new(Self { raiz, area, titulo, datos: RefCell::new(None), elegidas: RefCell::new(vec![]), arrastre: Cell::new(None), eje: Cell::new(Eje::Nada), tiempos0: RefCell::new(vec![]), escuchar: escuchar.clone(), escala, tonica, fuerza, analizando: Cell::new(None), previa: Cell::new(None), e: e.clone() });
+        let a = Rc::new(Self { raiz, area, titulo, datos: RefCell::new(None), elegidas: RefCell::new(vec![]), arrastre: Cell::new(None), eje: Cell::new(Eje::Nada), tiempos0: RefCell::new(vec![]), escuchar: escuchar.clone(), escala, tonica, fuerza, analizando: Cell::new(None), previa: Cell::new(None), preparando: Cell::new(false), e: e.clone() });
         {
             let w = Rc::downgrade(&a);
             corregir.connect_clicked(move |_| {
@@ -265,6 +267,7 @@ impl Afinacion {
         };
         let sr = self.sr();
         self.titulo.set_text("AFINACIÓN · preparando para escuchar…");
+        self.preparando.set(true);
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
             let _ = tx.send(af::aplicar_con_tiempo(&audio, sr, &analisis, &notas, &tiempos));
@@ -274,6 +277,7 @@ impl Afinacion {
             let Some(a) = w.upgrade() else { return glib::ControlFlow::Break };
             match rx.try_recv() {
                 Ok(audio) => {
+                    a.preparando.set(false);
                     if a.escuchar.is_active() {
                         m.preview_pos.store(0, Relaxed);
                         m.preview_loop.store(false, Relaxed);
@@ -283,7 +287,10 @@ impl Afinacion {
                     glib::ControlFlow::Break
                 }
                 Err(mpsc::TryRecvError::Empty) => glib::ControlFlow::Continue,
-                Err(_) => glib::ControlFlow::Break,
+                Err(_) => {
+                    a.preparando.set(false);
+                    glib::ControlFlow::Break
+                }
             }
         });
     }
@@ -338,6 +345,13 @@ impl Afinacion {
     /// Analiza la región elegida si cambió (en otro hilo).
     pub fn tick(self: &Rc<Self>) {
         let r = self.e.region.get().filter(|&(k, j)| self.e.pistas.borrow().get(k).and_then(|p| p.clips.get(j)).is_some_and(|c| c.buf().is_some()));
+        // «Escuchar» se apaga solo cuando termina o cuando se detuvo con el transporte.
+        if self.escuchar.is_active() && !self.preparando.get() {
+            let sigue = self.e.motor.as_ref().is_some_and(|m| m.motor.preview.load().as_ref().is_some_and(|p| (m.motor.preview_pos.load(Relaxed) as usize) < p.len()));
+            if !sigue {
+                self.escuchar.set_active(false);
+            }
+        }
         if r == self.previa.get() {
             if self.e.motor.as_ref().is_some_and(|m| m.motor.playing.load(Relaxed)) {
                 self.area.queue_draw();

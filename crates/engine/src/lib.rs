@@ -316,6 +316,84 @@ pub struct Params {
     pub vca: AtomicF32,
     /// Ganancias efectivas L/R y de monitoreo del bloque anterior (suavizado sin clics).
     cur: [AtomicF32; 3],
+    /// Notas que siguen sonando en el instrumento (para soltarlas al detener o al saltar).
+    notas: NotasVivas,
+}
+
+/// Lo que el hilo de audio recuerda de las notas de un instrumento: con qué transposición se
+/// prendió cada tecla (su apagado sale a la misma altura aunque se cambie el tono mientras suena),
+/// qué teclas quedaron prendidas (canal + 1; 0 = apagada) y si estaba sonando.
+pub struct NotasVivas {
+    tx: [std::sync::atomic::AtomicI8; 128],
+    activas: [std::sync::atomic::AtomicU8; 128],
+    sonaba: AtomicBool,
+    siguiente: AtomicU64,
+}
+
+impl Default for NotasVivas {
+    fn default() -> Self {
+        Self { tx: std::array::from_fn(|_| 0.into()), activas: std::array::from_fn(|_| 0.into()), sonaba: false.into(), siguiente: 0.into() }
+    }
+}
+
+impl NotasVivas {
+    /// Transpone notas prendidas y apagadas: el apagado usa la transposición con que se prendió.
+    fn transponer(&self, ev: &mut [(usize, MidiEvent)], st: i32, vel: f32) {
+        for (_, e) in ev.iter_mut() {
+            let tipo = e[0] & 0xF0;
+            let k = (e[1] & 0x7F) as usize;
+            let on = tipo == 0x90 && e[2] > 0;
+            if on {
+                self.tx[k].store(st.clamp(-127, 127) as i8, Relaxed);
+            }
+            if tipo == 0x90 || tipo == 0x80 || tipo == 0xA0 {
+                let d = if on { st } else { self.tx[k].load(Relaxed) as i32 };
+                e[1] = (e[1] as i32 + d).clamp(0, 127) as u8;
+            }
+            if on && vel.abs() > 0.01 {
+                e[2] = (e[2] as f32 * (1.0 + vel / 100.0)).round().clamp(1.0, 127.0) as u8;
+            }
+        }
+    }
+
+    /// Al detener o saltar a otro lugar: apaga al principio del bloque todo lo que quedó prendido
+    /// (más «todas las notas fuera»). Después anota lo que se prende y se apaga en este bloque.
+    fn seguir(&self, ev: &mut Events, playing: bool, pos: u64, largo: usize) {
+        let sonaba = self.sonaba.swap(playing, Relaxed);
+        let salto = playing && sonaba && pos != self.siguiente.load(Relaxed);
+        self.siguiente.store(pos + largo as u64, Relaxed);
+        if (sonaba && !playing) || salto {
+            let mut sueltas = Events::new();
+            let mut canales = 0u16;
+            for (k, a) in self.activas.iter().enumerate() {
+                let c = a.swap(0, Relaxed);
+                if c > 0 {
+                    sueltas.push(0, [0x80 | (c - 1), k as u8, 0]);
+                    canales |= 1 << (c - 1);
+                }
+            }
+            for c in 0..16u8 {
+                if canales & (1 << c) != 0 {
+                    sueltas.push(0, [0xB0 | c, 123, 0]);
+                }
+            }
+            if sueltas.len > 0 {
+                for &(t, e) in ev.as_slice() {
+                    sueltas.push(t, e);
+                }
+                *ev = sueltas;
+            }
+        }
+        for &(_, e) in ev.as_slice() {
+            let k = (e[1] & 0x7F) as usize;
+            match (e[0] & 0xF0, e[2]) {
+                (0x90, v) if v > 0 => self.activas[k].store((e[0] & 0x0F) + 1, Relaxed),
+                (0x80 | 0x90, _) => self.activas[k].store(0, Relaxed),
+                (0xB0, _) if e[1] >= 120 => self.activas.iter().for_each(|a| a.store(0, Relaxed)),
+                _ => {}
+            }
+        }
+    }
 }
 
 impl Default for Params {
@@ -338,6 +416,7 @@ impl Default for Params {
             in_meter: Default::default(),
             meter: Default::default(),
             cur: Default::default(),
+            notas: Default::default(),
         }
     }
 }
@@ -1355,7 +1434,10 @@ impl Engine {
                 }
                 // Transponer y velocidad de la pista (a las notas de las regiones y a lo que se toca).
                 let (st, vel) = (p.transponer.load(Relaxed), p.velocidad.get());
-                if st != 0 || vel.abs() > 0.01 {
+                if !cx.offline {
+                    let n = ev.len;
+                    p.notas.transponer(&mut ev.items[..n], st, vel);
+                } else if st != 0 || vel.abs() > 0.01 {
                     for (_, e) in ev.items[..ev.len].iter_mut() {
                         let tipo = e[0] & 0xF0;
                         if tipo == 0x90 || tipo == 0x80 || tipo == 0xA0 {
@@ -1393,6 +1475,9 @@ impl Engine {
                             ev.push(t.min(tmp.len().saturating_sub(1)), e);
                         }
                     });
+                }
+                if !cx.offline {
+                    p.notas.seguir(&mut ev, cx.playing, cx.pos, tmp.len());
                 }
                 if let Some(plugin) = &node.plugin {
                     plugin.tocar(tmp, ev.as_slice(), cx.offline);
@@ -1797,5 +1882,30 @@ mod pruebas_paralelo {
         let dif = uno.iter().zip(&varios).map(|(a, b)| (a[0] - b[0]).abs().max((a[1] - b[1]).abs())).fold(0f32, f32::max);
         assert!(uno.iter().any(|s| s[0].abs() > 0.01), "la prueba no sonó");
         assert!(dif < 1e-4, "diferencia {dif}");
+    }
+
+    #[test]
+    fn el_tono_cambiado_no_deja_notas_colgadas() {
+        let n = NotasVivas::default();
+        // Se prende Do con +2; se cambia a +5 y llega el apagado: sale a la misma altura (62).
+        let mut a = [(0usize, [0x90u8, 60, 100])];
+        n.transponer(&mut a, 2, 0.0);
+        assert_eq!(a[0].1[1], 62);
+        let mut b = [(0usize, [0x80u8, 60, 0])];
+        n.transponer(&mut b, 5, 0.0);
+        assert_eq!(b[0].1[1], 62);
+        // Una nota prendida y luego Detener: el primer bloque detenido la apaga.
+        let mut ev = Events::new();
+        ev.push(0, [0x90, 64, 90]);
+        n.seguir(&mut ev, true, 0, 128);
+        let mut ev = Events::new();
+        n.seguir(&mut ev, false, 128, 128);
+        assert!(ev.as_slice().iter().any(|&(_, e)| e == [0x80, 64, 0]), "{:?}", ev.as_slice());
+        assert!(ev.as_slice().iter().any(|&(_, e)| e == [0xB0, 123, 0]));
+        // Ya no queda nada para soltar.
+        let mut ev = Events::new();
+        n.seguir(&mut ev, true, 0, 128);
+        n.seguir(&mut ev, false, 128, 128);
+        assert_eq!(ev.len, 0);
     }
 }

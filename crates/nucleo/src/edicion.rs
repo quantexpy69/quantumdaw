@@ -123,6 +123,14 @@ pub fn estirar_marcas(c: &Clip, marcas: &[(usize, usize)], nombre: &str, dir: Op
 
 /// Escribe `audio` como WAV «<base> <hora>» en la canción (si hay carpeta) y devuelve la región con
 /// él, en el lugar de `c` y con su ganancia y fundidos (proporcionales al largo nuevo).
+/// Guarda `audio` como WAV del proyecto (si hay carpeta) y devuelve una región que empieza en `inicio`.
+pub fn region_de_audio(audio: Vec<[f32; 2]>, inicio: u64, base: &str, dir: Option<&Path>, sr: u32) -> Result<Clip, String> {
+    let mut molde = Clip::audio(AudioBuf::new(String::new(), vec![[0.0; 2]]), inicio);
+    molde.len = audio.len().max(1) as u64;
+    molde.gain = 1.0;
+    escribir_region(&molde, audio, base, dir, sr)
+}
+
 fn escribir_region(c: &Clip, audio: Vec<[f32; 2]>, base: &str, dir: Option<&Path>, sr: u32) -> Result<Clip, String> {
     let marca = chrono::Local::now().format("%H%M%S").to_string();
     let base = format!("{base} {marca}").replace(['/', '\\'], "_");

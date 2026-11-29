@@ -327,6 +327,92 @@ fn poner_pista_midi(e: &Rc<App>, k: usize, nombre: &str, modo: engine::a_midi::M
     listo(e, &format!("MIDI listo: {n} notas en una pista nueva (Ctrl+Z para quitarla)"));
 }
 
+/// MIDI a audio: toca la región con el instrumento de su pista (con o sin sus efectos) fuera del
+/// tiempo real, en otro hilo, y pone el audio en una pista nueva debajo. La región MIDI queda
+/// silenciada (se puede volver a activar).
+pub fn midi_a_audio(e: &Rc<App>, k: usize, j: usize, con_efectos: bool) {
+    let Some((c, nombre)) = region(e, k, j) else { return };
+    let (Some(m), Some(params)) = (e.motor.as_ref().map(|m| m.motor.clone()), e.pistas.borrow().get(k).map(|p| p.params.clone())) else { return };
+    let (dir, sr) = (e.dir.borrow().clone(), sr(e));
+    // Un poco de cola para que el sonido se apague (sin pisar la región siguiente de la pista).
+    let siguiente = e.pistas.borrow().get(k).and_then(|p| p.clips.iter().filter(|o| o.start >= c.end()).map(|o| o.start).min());
+    let fin = (c.end() + sr as u64 * 2).min(siguiente.unwrap_or(u64::MAX)).max(c.end());
+    let inicio = c.start;
+    *e.aviso.borrow_mut() = Some(format!("Pasando «{nombre}» a audio…"));
+    let (tx, rx) = mpsc::channel();
+    let base = format!("{nombre} audio");
+    std::thread::spawn(move || {
+        let crudo = if con_efectos { m.bounce_prefader(inicio, fin, &params) } else { m.bounce_prefx(inicio, fin, &params) };
+        let mut audio: Vec<[f32; 2]> = crudo.chunks_exact(2).map(|f| [f[0], f[1]]).collect();
+        // Sin el silencio del final.
+        let ultimo = audio.iter().rposition(|f| f[0].abs().max(f[1].abs()) > 1e-4).map_or(0, |i| i + 1);
+        audio.truncate(ultimo.max((c.len as usize).min(audio.len())));
+        let _ = tx.send(if audio.iter().any(|f| f[0] != 0.0 || f[1] != 0.0) { edicion::region_de_audio(audio, inicio, &base, dir.as_deref(), sr) } else { Err("el instrumento no sonó (¿la pista no tiene instrumento?)".into()) });
+    });
+    let e = e.clone();
+    glib::timeout_add_local(std::time::Duration::from_millis(80), move || match rx.try_recv() {
+        Ok(Ok(clip)) => {
+            e.paso(false);
+            {
+                let mut pistas = e.pistas.borrow_mut();
+                let (color, alto, nom) = pistas.get(k).map_or((0x6DB4F2, nucleo::pista::ALTO_PISTA, nombre.clone()), |p| (p.color, p.alto, p.nombre.clone()));
+                let mut p = nucleo::pista::Pista::nueva(format!("{nom} · audio"), color, nucleo::pista::TipoPista::Audio, vec![clip]);
+                p.alto = alto;
+                if let Some(r) = pistas.get_mut(k).and_then(|t| t.clips.get_mut(j)) {
+                    r.gain = 0.0;
+                }
+                let donde = (k + 1).min(pistas.len());
+                pistas.insert(donde, p);
+            }
+            listo(&e, "MIDI pasado a audio en una pista nueva; la región MIDI quedó silenciada (Ctrl+Z para deshacer)");
+            glib::ControlFlow::Break
+        }
+        Ok(Err(m)) => {
+            *e.aviso.borrow_mut() = Some(format!("No se pudo pasar a audio: {m}"));
+            glib::ControlFlow::Break
+        }
+        Err(mpsc::TryRecvError::Empty) => glib::ControlFlow::Continue,
+        Err(_) => glib::ControlFlow::Break,
+    });
+}
+
+/// Escucha la región sola por el canal de escucha (Detener la corta). Las de audio suenan al
+/// momento; las MIDI se tocan primero con su instrumento en otro hilo.
+pub fn escuchar_sola(e: &Rc<App>, k: usize, j: usize) {
+    let Some((c, nombre)) = region(e, k, j) else { return };
+    let Some(m) = e.motor.as_ref().map(|m| m.motor.clone()) else { return };
+    let poner = |m: &Arc<engine::Engine>, audio: Vec<[f32; 2]>| {
+        m.preview_loop.store(false, std::sync::atomic::Ordering::Relaxed);
+        m.preview_pos.store(0, std::sync::atomic::Ordering::Relaxed);
+        m.preview.store(Some(Arc::new(audio)));
+    };
+    if let Some(b) = c.buf() {
+        let (a, z) = ((c.offset as usize).min(b.frames.len()), ((c.offset + c.len) as usize).min(b.frames.len()));
+        let g = c.gain.max(0.0);
+        poner(&m, b.frames[a..z].iter().map(|f| [f[0] * g, f[1] * g]).collect());
+        *e.aviso.borrow_mut() = Some(format!("Escuchando «{nombre}» sola (Detener para cortar)"));
+        return;
+    }
+    let Some(params) = e.pistas.borrow().get(k).map(|p| p.params.clone()) else { return };
+    *e.aviso.borrow_mut() = Some(format!("Preparando «{nombre}» para escucharla…"));
+    let (tx, rx) = mpsc::channel();
+    let m2 = m.clone();
+    std::thread::spawn(move || {
+        let crudo = m2.bounce_prefader(c.start, c.end() + 24_000, &params);
+        let _ = tx.send(crudo.chunks_exact(2).map(|f| [f[0], f[1]]).collect::<Vec<_>>());
+    });
+    let e = e.clone();
+    glib::timeout_add_local(std::time::Duration::from_millis(60), move || match rx.try_recv() {
+        Ok(audio) => {
+            poner(&m, audio);
+            *e.aviso.borrow_mut() = Some(format!("Escuchando «{nombre}» sola (Detener para cortar)"));
+            glib::ControlFlow::Break
+        }
+        Err(mpsc::TryRecvError::Empty) => glib::ControlFlow::Continue,
+        Err(_) => glib::ControlFlow::Break,
+    });
+}
+
 /// Menú de la región (clic derecho), apuntando a (x, y) de `sobre`.
 pub fn menu(e: &Rc<App>, k: usize, j: usize, sobre: &impl IsA<gtk::Widget>, x: f64, y: f64) {
     use crate::menu::{Item, mostrar, opcion};
@@ -337,6 +423,12 @@ pub fn menu(e: &Rc<App>, k: usize, j: usize, sobre: &impl IsA<gtk::Widget>, x: f
         move || f(&e)
     };
     let mut items = vec![Item::Titulo(nombre.to_uppercase())];
+    items.push(opcion("media-playback-start-symbolic", "Escuchar sola (vista previa)", "", con(Box::new(move |e| escuchar_sola(e, k, j)))));
+    if es_midi {
+        items.push(opcion("audio-x-generic-symbolic", "Convertir a audio (con los efectos de la pista)", "", con(Box::new(move |e| midi_a_audio(e, k, j, true)))));
+        items.push(opcion("audio-x-generic-symbolic", "Convertir a audio (solo el instrumento)", "", con(Box::new(move |e| midi_a_audio(e, k, j, false)))));
+        items.push(Item::Separador);
+    }
     if !es_midi {
         let s2: gtk::Widget = sobre.clone().upcast();
         items.push(opcion("audio-x-generic-symbolic", "Abrir en el editor de audio", "", move || {
