@@ -102,6 +102,12 @@ pub fn find_onsets(frames: &[[f32; 2]], sr: f32, sensibilidad: f32) -> Vec<usize
             out.push((k * HOP).saturating_sub(HOP / 2));
         }
     }
+    // Un golpe justo al principio no tiene «antes» con qué compararlo: si ya suena fuerte en los
+    // primeros 10 ms y no hay otro ataque cerca, también es un ataque.
+    let primeros = ((sr * 0.01) as usize / HOP).max(1);
+    if energia.iter().take(primeros).any(|&e| e > piso * 100.0) && out.first().is_none_or(|&p| p >= minimo * HOP) {
+        out.insert(0, 0);
+    }
     out
 }
 
@@ -236,5 +242,104 @@ mod pruebas_curva {
         let despues = frecuencia(&y[60_000..90_000], sr);
         assert!((antes - 220.0).abs() < 10.0, "antes {antes}");
         assert!((despues - 440.0).abs() < 25.0, "después {despues}");
+    }
+}
+
+/// Estira el audio por tramos: `marcas` son pares (frame del original, frame donde tiene que quedar),
+/// en orden. Cada tramo entre dos marcas se estira o encoge solo (WSOLA, sin cambiar el tono), así
+/// el ataque de cada tramo queda intacto al principio y lo que se mueve es lo de adentro. Los tramos
+/// muy cortos se recortan o se completan con silencio. Las uniones llevan un fundido de 2 ms.
+pub fn estirar_por_tramos(input: &[[f32; 2]], marcas: &[(usize, usize)], sr: f32) -> Vec<[f32; 2]> {
+    let mut m: Vec<(usize, usize)> = vec![(0, 0)];
+    for &(a, b) in marcas {
+        let (pa, pb) = *m.last().unwrap();
+        if a > pa && b > pb && a < input.len() {
+            m.push((a, b));
+        }
+    }
+    let (ua, ub) = *m.last().unwrap();
+    m.push((input.len(), ub + (input.len() - ua)));
+    let total = m.last().unwrap().1;
+    let mut out = vec![[0f32; 2]; total];
+    let fundido = ((sr * 0.002) as usize).max(1);
+    for w in m.windows(2) {
+        let ((a0, b0), (a1, b1)) = (w[0], w[1]);
+        let tramo = &input[a0..a1];
+        let largo = b1 - b0;
+        let nuevo: Vec<[f32; 2]> = if tramo.len() >= 8192 && largo >= 4096 {
+            stretch(tramo, largo as f64 / tramo.len() as f64)
+        } else {
+            // Corto: sin estirar (se recorta o se completa con silencio).
+            tramo.iter().copied().chain(std::iter::repeat([0.0, 0.0])).take(largo).collect()
+        };
+        for (i, s) in nuevo.iter().take(largo).enumerate() {
+            // Fundido corto al final del tramo, para que el recorte no haga clic.
+            let g = if largo - i <= fundido { (largo - i) as f32 / fundido as f32 } else { 1.0 };
+            out[b0 + i] = [s[0] * g, s[1] * g];
+        }
+    }
+    out
+}
+
+/// Marcas para cuantizar el audio: cada ataque (frame dentro del audio) va hacia la línea de la
+/// rejilla más cercana, contando desde `inicio` (frame de la canción donde empieza el audio), con
+/// `fuerza` 0..1. Quedan en orden y separadas al menos 10 ms.
+pub fn marcas_cuantizar(ataques: &[usize], inicio: u64, grilla: f64, fuerza: f32, sr: f32) -> Vec<(usize, usize)> {
+    let separacion = (sr * 0.01) as i64;
+    let mut v: Vec<(usize, usize)> = vec![];
+    let mut ultimo = i64::MIN / 2;
+    for &a in ataques {
+        let abs = inicio as f64 + a as f64;
+        let linea = (abs / grilla).round() * grilla;
+        let destino = (a as f64 + (linea - abs) * fuerza.clamp(0.0, 1.0) as f64).round() as i64;
+        let destino = destino.max(ultimo + separacion).max(0);
+        v.push((a, destino as usize));
+        ultimo = destino;
+    }
+    v
+}
+
+#[cfg(test)]
+mod pruebas_cuantizar {
+    use super::*;
+
+    /// Golpes (seno de 200 Hz que se apaga) en los frames `donde`, en `largo` frames.
+    fn golpes(donde: &[usize], largo: usize, sr: f32) -> Vec<[f32; 2]> {
+        let mut v = vec![[0.0f32; 2]; largo];
+        for &d in donde {
+            for i in 0..(sr * 0.15) as usize {
+                let t = i as f32 / sr;
+                let x = (t * 200.0 * std::f32::consts::TAU).sin() * (-t * 30.0).exp() * 0.8;
+                if d + i < largo {
+                    v[d + i][0] += x;
+                    v[d + i][1] += x;
+                }
+            }
+        }
+        v
+    }
+
+    #[test]
+    fn una_bateria_fuera_de_tiempo_queda_en_la_rejilla() {
+        let sr = 48_000.0;
+        // Rejilla de negras a 120 BPM (24 000 frames); los golpes llegan corridos.
+        let tocados = [0usize, 25_400, 46_900, 73_100, 95_200];
+        let audio = golpes(&tocados, 120_000, sr);
+        let ataques = find_onsets(&audio, sr, 0.5);
+        assert_eq!(ataques.len(), 5, "{ataques:?}");
+        let marcas = marcas_cuantizar(&ataques, 0, 24_000.0, 1.0, sr);
+        let nuevo = estirar_por_tramos(&audio, &marcas, sr);
+        let despues = find_onsets(&nuevo, sr, 0.5);
+        assert_eq!(despues.len(), 5, "{despues:?}");
+        for (k, a) in despues.iter().enumerate() {
+            let linea = k as f64 * 24_000.0;
+            assert!((*a as f64 - linea).abs() < 0.008 * sr as f64, "golpe {k} en {a}, la rejilla en {linea}");
+        }
+    }
+
+    #[test]
+    fn la_fuerza_mueve_solo_una_parte() {
+        let m = marcas_cuantizar(&[1_000, 25_000], 0, 24_000.0, 0.5, 48_000.0);
+        assert_eq!(m, vec![(1_000, 500), (25_000, 24_500)]);
     }
 }

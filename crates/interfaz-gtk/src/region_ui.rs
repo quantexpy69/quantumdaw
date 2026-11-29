@@ -142,6 +142,53 @@ pub fn borrar(e: &Rc<App>, k: usize, j: usize) {
     listo(e, "Región borrada");
 }
 
+/// Convierte la región de audio (k, j) a MIDI en otro hilo y pone el resultado en una pista de
+/// instrumento nueva (al final), en el mismo lugar. En modo ritmo, el sintetizador va como batería.
+pub fn a_midi(e: &Rc<App>, k: usize, j: usize, modo: engine::a_midi::Modo) {
+    let Some((c, nombre)) = region(e, k, j) else { return };
+    if c.buf().is_none() {
+        return;
+    }
+    let sr = sr(e);
+    *e.aviso.borrow_mut() = Some(format!("Convirtiendo «{nombre}» a MIDI…"));
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(edicion::a_midi(&c, sr, modo, 0.5));
+    });
+    let e = e.clone();
+    glib::timeout_add_local(std::time::Duration::from_millis(80), move || match rx.try_recv() {
+        Ok(Some(clip)) => {
+            let n = clip.notes().map_or(0, |n| n.len());
+            e.paso(false);
+            {
+                let mut pistas = e.pistas.borrow_mut();
+                let color = pistas.get(k).map_or(0x6DB4F2, |p| p.color);
+                let sufijo = match modo {
+                    engine::a_midi::Modo::Melodia => "melodía",
+                    engine::a_midi::Modo::Ritmo => "ritmo",
+                    engine::a_midi::Modo::Acordes => "acordes",
+                };
+                let mut p = nucleo::pista::Pista::nueva(format!("{nombre} · {sufijo}"), color, nucleo::pista::TipoPista::Instrumento, vec![clip]);
+                if modo == engine::a_midi::Modo::Ritmo
+                    && let Some(s) = &p.synth
+                {
+                    s.kit.store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+                p.alto = pistas.get(k).map_or(p.alto, |q| q.alto);
+                pistas.push(p);
+            }
+            listo(&e, &format!("MIDI listo: {n} notas en una pista nueva (Ctrl+Z para quitarla)"));
+            glib::ControlFlow::Break
+        }
+        Ok(None) => {
+            *e.aviso.borrow_mut() = Some("No se encontraron notas en la región".into());
+            glib::ControlFlow::Break
+        }
+        Err(mpsc::TryRecvError::Empty) => glib::ControlFlow::Continue,
+        Err(_) => glib::ControlFlow::Break,
+    });
+}
+
 /// Menú de la región (clic derecho), apuntando a (x, y) de `sobre`.
 pub fn menu(e: &Rc<App>, k: usize, j: usize, sobre: &impl IsA<gtk::Widget>, x: f64, y: f64) {
     use crate::menu::{Item, mostrar, opcion};
@@ -162,6 +209,10 @@ pub fn menu(e: &Rc<App>, k: usize, j: usize, sobre: &impl IsA<gtk::Widget>, x: f
             let _ = s3.activate_action("app.abrir-afinacion", None);
         }));
         items.push(opcion("view-dual-symbolic", "Separar en pistas (IA)…", "", con(Box::new(move |e| crate::separar_ui::abrir(e, k, j)))));
+        // Audio a MIDI: el resultado va en una pista de instrumento nueva, alineada con la región.
+        for (texto, modo) in [("Convertir a MIDI: melodía", engine::a_midi::Modo::Melodia), ("Convertir a MIDI: ritmo (batería)", engine::a_midi::Modo::Ritmo), ("Convertir a MIDI: acordes", engine::a_midi::Modo::Acordes)] {
+            items.push(opcion("audio-x-generic-symbolic", texto, "", con(Box::new(move |e| a_midi(e, k, j, modo)))));
+        }
         items.push(Item::Separador);
         items.push(opcion("audio-volume-high-symbolic", "Normalizar a −1 dBFS (pico)", "", con(Box::new(move |e| normalizar(e, k, j, None)))));
         items.push(opcion("audio-volume-medium-symbolic", "Normalizar a −14 LUFS", "", con(Box::new(move |e| normalizar(e, k, j, Some(-14.0))))));
@@ -174,6 +225,26 @@ pub fn menu(e: &Rc<App>, k: usize, j: usize, sobre: &impl IsA<gtk::Widget>, x: f
     items.push(opcion("go-bottom-symbolic", "Bajar una octava", "", con(Box::new(move |e| procesar(e, k, j, Proceso::Tono(-12.0))))));
     items.push(opcion("media-seek-backward-symbolic", "Mitad de velocidad (sin cambiar el tono)", "", con(Box::new(move |e| procesar(e, k, j, Proceso::Velocidad(50.0))))));
     items.push(opcion("media-seek-forward-symbolic", "Doble de velocidad (sin cambiar el tono)", "", con(Box::new(move |e| procesar(e, k, j, Proceso::Velocidad(200.0))))));
+    if !es_midi {
+        // Tiempo por partes: los ataques a la rejilla (cada tramo se estira solo) o todo al tempo.
+        for (texto, fuerza) in [("Cuantizar el audio a la rejilla", 1.0f32), ("Cuantizar el audio (suave, 50 %)", 0.5)] {
+            items.push(opcion("view-grid-symbolic", texto, "", con(Box::new(move |e| {
+                let Some(c) = e.pistas.borrow().get(k).and_then(|p| p.clips.get(j)).cloned() else { return };
+                let s = sr(e) as f64;
+                let (n, d) = e.metrica.get();
+                let negra = s * 60.0 / e.bpm.get().max(1.0) as f64;
+                let grilla = match e.rejilla.get() {
+                    1 => negra * 4.0 / d.max(1) as f64 * n as f64,
+                    v => negra * 4.0 / v.max(1) as f64,
+                };
+                procesar(e, k, j, Proceso::Cuantizar { grilla: grilla.round() as u64, inicio: c.start, fuerza });
+            }))));
+        }
+        items.push(opcion("media-playlist-repeat-symbolic", "Seguir el tempo de la canción", "", con(Box::new(move |e| {
+            let bpm = e.bpm.get();
+            procesar(e, k, j, Proceso::SeguirTempo(bpm));
+        }))));
+    }
     items.push(Item::Separador);
     items.push(opcion("edit-copy-symbolic", "Duplicar", "", con(Box::new(move |e| duplicar(e, k, j)))));
     items.push(opcion("edit-cut-symbolic", "Dividir en el cursor", "", con(Box::new(move |e| dividir(e, k, j)))));

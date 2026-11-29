@@ -350,9 +350,9 @@ El estado sale de revisar el código (`crates/engine`, `crates/nucleo`, `crates/
 | 9 | Automatización de volumen, panorama y parámetros de efectos | ✅ con puntos; falta escribir en vivo y los modos Tocar/Mantener | C |
 | 10 | Pistas carpeta con bus | ✅ (faltan carpetas dentro de carpetas) | C |
 | 11 | Efectos MIDI: arpegiador, acordes y escalar la velocidad | ✅ faltan presets y seguir la pista de acordes | D |
-| 12 | Estirar el tiempo del audio sin regrabar | 🟡 estirar la región entera | E |
+| 12 | Estirar el tiempo del audio sin regrabar | 🟡 cuantizar el audio y seguir el tempo; faltan los marcadores a mano | E |
 | 13 | Edición de afinación por nota | 🟡 pestaña «Afinación» (voz, una nota a la vez) | E |
-| 14 | Audio a MIDI | ⬜ | E |
+| 14 | Audio a MIDI | ✅ melodía, ritmo y acordes; falta la vista previa con sensibilidad | E |
 
 **Orden de las fases:**
 
@@ -602,7 +602,7 @@ Dentro de cada fase, las funciones se pueden hacer en cualquier orden.
 
 ### 9.6 Fase E — Audio avanzado
 
-**12. Estirar el tiempo del audio sin regrabar** 🟡
+**12. Estirar el tiempo del audio sin regrabar** 🟡 — avanzado el 29-11-2026 (ver «Avance: fase E»)
 
 - **Hay:**
   - `engine::stretch` (WSOLA) y `pitch_shift`.
@@ -642,7 +642,7 @@ Dentro de cada fase, las funciones se pueden hacer en cualquier orden.
   - se oye al momento;
   - al abrir la canción otro día, las notas siguen editables donde quedaron.
 
-**14. Audio a MIDI** ⬜
+**14. Audio a MIDI** ✅ — 29-11-2026
 
 - **Hay:**
   - El análisis de afinación da notas con inicio, fin y tono (`afinacion::notas`, `hz_a_midi`) para
@@ -1231,4 +1231,19 @@ Fuente: vandeta-audio.com (home y manual, este último leído en parte). Referen
 - **Pruebas:** velocidad, acordes (tocan y sueltan las mismas notas), arpegiador (una por figura, y tras un salto atrás), aplicar fuera del tiempo real y a la región, guardar y abrir.
 - **Falta:** presets de los efectos MIDI y que los acordes sigan la pista de acordes o la escala. No se probó con un teclado de verdad.
 - **Captura:** `capturas-gtk/61-efectos-midi.png`.
+
+### Avance: fase E, audio avanzado (29-11-2026)
+- **Audio a MIDI** (`engine::a_midi`, `nucleo::edicion::a_midi`): en el menú de la región de audio, «Convertir a MIDI: melodía / ritmo (batería) / acordes». Se analiza en otro hilo y el resultado va en una pista de instrumento nueva, en el mismo lugar y del mismo largo que la región; se edita en el piano roll y se deshace con un Ctrl+Z.
+  - **Melodía:** el análisis de tono de la afinación (YIN) dividido en notas; la velocidad sale del volumen. Prueba: una melodía de 5 notas sale con sus 5 notas exactas y cada una a menos de 30 ms de su lugar.
+  - **Ritmo:** cada ataque, una nota corta; bombo (36), caja (38) o hi-hat (42) según cuánto grave o agudo tiene el golpe; la pista nueva usa el sintetizador como batería. Prueba: 4 golpes en su lugar y con su pieza.
+  - **Acordes:** espectro por tramos y la suma de armónicos de cada nota, exigiendo que la fundamental suene (sin fantasmas una octava abajo). Prueba: un Do mayor sale como 60, 64 y 67.
+- **Tiempo por partes** (`engine::estirar_por_tramos`, `marcas_cuantizar`): cada tramo entre dos marcas se estira solo (WSOLA, sin cambiar el tono), así el ataque queda intacto al principio de su tramo.
+  - **«Cuantizar el audio a la rejilla»** (y una versión suave al 50 %): los ataques de la región van a la rejilla elegida. Prueba: una batería tocada fuera de tiempo queda con cada golpe a menos de 8 ms de la rejilla.
+  - **«Seguir el tempo de la canción»:** detecta el tempo de la región (o su mitad o doble, el más cercano) y la ajusta al de la canción.
+  - Se escribe un WAV nuevo y el original queda en la carpeta: se vuelve con Ctrl+Z.
+- **Arreglo de paso:** `find_onsets` encuentra también un golpe justo al principio del audio.
+- **Falta:**
+  - marcadores de tiempo a mano dentro de la región (arrastrarlos) y que siga los cambios del mapa de tempo;
+  - vista previa y sensibilidad al convertir a MIDI;
+  - **edición de afinación por nota** (punto 13): sigue como estaba (la pestaña «Afinación»); faltan mover notas en el tiempo, cortarlas y unirlas, escuchar sin aplicar y guardar las ediciones con la región.
 

@@ -21,6 +21,7 @@ pub mod expresion;
 mod fx;
 pub mod fx_nuevos;
 pub mod midi_fx;
+pub mod a_midi;
 mod io;
 mod sampler;
 mod synth;
@@ -31,7 +32,7 @@ pub mod vst3;
 mod tempo;
 
 pub use devices::{DeviceInfo, MidiConnections, al_llegar_control, audio_devices, bloque_forzado, conectar_midi_puertos, connect_midi, controles, llegadas_desde, midi_ports, registrar_llegada, tomar_controles};
-pub use dsp::{curva_de_tono, detect_bpm, find_onsets, find_peaks, find_silences, peak, pitch_shift, stretch, tono_en};
+pub use dsp::{curva_de_tono, detect_bpm, estirar_por_tramos, find_onsets, find_peaks, find_silences, marcas_cuantizar, peak, pitch_shift, stretch, tono_en};
 pub use fx::{BANDAS, Fx, FxKind, PUNTOS, Vivo, biquad, curves_banda, curves_response, db, eq_response, frecuencia_banda};
 pub use io::{Decodificado as AudioLeido, decode, decode_info, resample};
 pub use sampler::Sampler;
