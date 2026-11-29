@@ -529,6 +529,37 @@ impl Grabacion {
     }
 }
 
+/// «Aplicar a la región»: pasa las notas de la región MIDI `j` por la cadena de efectos MIDI de la
+/// pista (encendidos, en orden) y las escribe como notas nuevas; después apaga los efectos, para que no
+/// se apliquen dos veces. `muestras_negra`: el tempo. Devuelve cuántas notas quedaron (o `None` si no
+/// había nada que hacer).
+pub fn aplicar_midi_fx(p: &mut Pista, j: usize, muestras_negra: f64) -> Option<usize> {
+    let activos: Vec<engine::midi_fx::MidiFx> = p.midi_fx.iter().filter(|f| !f.bypass.load(Relaxed)).map(|f| f.copia()).collect();
+    if activos.is_empty() {
+        return None;
+    }
+    let c = p.clips.get(j)?;
+    let notas = c.notes()?.clone();
+    let (offset, largo) = (c.offset, c.len);
+    // Eventos desde el inicio de la región (solo las notas que se ven en ella).
+    let mut ev: Vec<(u64, MidiEvent)> = vec![];
+    for n in notas.iter().filter(|n| n.start + n.len > offset && n.start < offset + largo) {
+        let a = n.start.saturating_sub(offset);
+        ev.push((a, [0x90, n.key, n.vel]));
+        ev.push(((n.start + n.len).saturating_sub(offset).min(largo), [0x80, n.key, 0]));
+    }
+    ev.sort_by_key(|e| (e.0, e.1[0] == 0x90));
+    let cadena: Vec<&engine::midi_fx::MidiFx> = activos.iter().collect();
+    let fuera = engine::midi_fx::procesar_offline(&cadena, &ev, largo, muestras_negra);
+    let nuevas: Vec<Note> = notas_de(&fuera, 0, largo).into_iter().filter(|n| n.start < largo).map(|n| Note { start: n.start + offset, ..n }).collect();
+    let cuantas = nuevas.len();
+    p.clips[j].src = Source::Midi(Arc::new(nuevas));
+    for f in &p.midi_fx {
+        f.bypass.store(true, Relaxed);
+    }
+    Some(cuantas)
+}
+
 /// Quita lo que haya en `[a, b)` de la pista (las regiones que lo cruzan quedan recortadas).
 pub fn vaciar_tramo(p: &mut Pista, a: u64, b: u64) {
     let mut nuevas = Vec::new();
@@ -630,5 +661,19 @@ mod pruebas_tomas {
         assert_eq!(leido.len(), 48_000);
         assert!((leido[100][0] - 0.25).abs() < 1e-3);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn aplicar_el_arpegiador_a_la_region() {
+        let mut p = Pista::nueva("Teclas".into(), 0, TipoPista::Instrumento, vec![]);
+        // Un acorde de dos notas durante 4 negras (1000 muestras por negra).
+        p.clips.push(Clip::new(Source::Midi(Arc::new(vec![Note::new(0, 4000, 60, 100), Note::new(0, 4000, 64, 100)])), 0, 4000));
+        let arp = engine::midi_fx::MidiFx::new(engine::midi_fx::TipoMidiFx::Arpegiador);
+        arp.params[1].set(0.0);
+        p.midi_fx.push(Arc::new(arp));
+        assert_eq!(aplicar_midi_fx(&mut p, 0, 1000.0), Some(4));
+        let n = p.clips[0].notes().unwrap();
+        assert_eq!(n.iter().map(|n| (n.start, n.key)).collect::<Vec<_>>(), vec![(0, 60), (1000, 64), (2000, 60), (3000, 64)]);
+        assert!(p.midi_fx[0].bypass.load(Relaxed), "queda apagado para no aplicarse dos veces");
     }
 }

@@ -350,6 +350,18 @@ pub fn pista_de(i: usize, ts: &TrackState, dir: &Path, sr: u32, cargados: &mut H
         pista.envios = ts.sends.clone();
         pista.envios_modo = ts.sends_modo.clone();
         pista.bus_de = ts.bus_carpeta.filter(|_| ts.bus);
+        pista.midi_fx = ts
+            .midi_fx
+            .iter()
+            .filter_map(|m| {
+                let f = engine::midi_fx::MidiFx::new(engine::midi_fx::TipoMidiFx::de_clave(&m.kind)?);
+                for (p, &v) in f.params.iter().zip(&m.params) {
+                    p.set(v);
+                }
+                f.bypass.store(m.bypass, Relaxed);
+                Some(Arc::new(f))
+            })
+            .collect();
         pista.salida = ts.salida;
         pista.bus = ts.bus;
         // 76 era el alto por defecto de antes: esas pistas pasan al de ahora.
@@ -622,6 +634,7 @@ pub fn guardar(dir: &Path, a: &Ajustes, pistas: &[Pista], sr: u32) -> anyhow::Re
             ts.solo = t.params.solo.load(Relaxed);
             ts.sends = t.envios.clone();
             ts.bus_carpeta = t.bus_de;
+            ts.midi_fx = t.midi_fx.iter().map(|m| project::MidiFxState { kind: m.tipo.clave().into(), params: m.params.iter().map(|p| p.get()).collect(), bypass: m.bypass.load(Relaxed) }).collect();
             ts.fx_auto = t
                 .fx_auto
                 .iter()
@@ -840,6 +853,29 @@ mod pruebas_guardar {
         // En el motor: el pre va aparte y el apagado no manda nada.
         let n = crate::pista::nodo(q, 0, None);
         assert_eq!((n.sends_pre.len(), n.sends.len(), n.fx_auto.len()), (1, 0, 1));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn efectos_midi_se_guardan_y_se_abren() {
+        let dir = std::env::temp_dir().join(format!("quantum-prueba-midifx-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        project::Project::default().save(&dir).unwrap();
+        let mut p = Pista::nueva("Teclas".into(), 0, TipoPista::Instrumento, vec![]);
+        let arp = engine::midi_fx::MidiFx::new(engine::midi_fx::TipoMidiFx::Arpegiador);
+        arp.params[2].set(3.0);
+        let vel = engine::midi_fx::MidiFx::new(engine::midi_fx::TipoMidiFx::Velocidad);
+        vel.bypass.store(true, Relaxed);
+        p.midi_fx = vec![Arc::new(arp), Arc::new(vel)];
+        guardar(&dir, &Ajustes { bpm: 120.0, metrica: (4, 4), metronomo: false, looping: false, loop_secs: (0.0, 0.0), modo_edicion: 0 }, &[p], 48_000).unwrap();
+        let a = abrir(&dir, 48_000).unwrap();
+        let q = &a.pistas[0];
+        assert_eq!(q.midi_fx.len(), 2);
+        assert_eq!(q.midi_fx[0].tipo, engine::midi_fx::TipoMidiFx::Arpegiador);
+        assert_eq!(q.midi_fx[0].params[2].get(), 3.0);
+        assert!(q.midi_fx[1].bypass.load(Relaxed));
+        assert_eq!(crate::pista::nodo(q, 0, None).midi_fx.len(), 2);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

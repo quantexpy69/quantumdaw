@@ -126,6 +126,8 @@ pub struct Pista {
     pub desactivada: bool,
     /// Automatización de parámetros de efectos de la pista.
     pub fx_auto: Vec<AutoFx>,
+    /// Efectos MIDI (pistas de instrumento), antes del instrumento.
+    pub midi_fx: Vec<Arc<engine::midi_fx::MidiFx>>,
     /// Bus de una carpeta (índice de la carpeta): no se ve en el arreglo (la carpeta es su fila) y
     /// las pistas de la carpeta salen a él.
     pub bus_de: Option<usize>,
@@ -643,6 +645,7 @@ impl Pista {
             icono: String::new(),
             desactivada: false,
             fx_auto: vec![],
+            midi_fx: vec![],
             bus_de: None,
             salida_antes: None,
             tomas: vec![],
@@ -684,6 +687,7 @@ pub fn nodo(p: &Pista, canales_entrada: usize, puerto: Option<u8>) -> Node {
         // lugar del master; los de antes del fader, aparte.
         sends: p.envios.iter().enumerate().filter(|(i, _)| p.modo_envio(*i) & (ENVIO_PRE | ENVIO_APAGADO) == 0).map(|(_, e)| *e).chain(p.salida.map(|b| (b, 1.0))).collect(),
         fx_auto: p.fx_auto.iter().filter(|a| !a.puntos.is_empty() && p.fx.iter().any(|f| Arc::ptr_eq(f, &a.fx))).map(|a| (a.fx.clone(), a.param, a.puntos.clone())).collect(),
+        midi_fx: if p.tipo == TipoPista::Instrumento { p.midi_fx.clone() } else { vec![] },
         sends_pre: p.envios.iter().enumerate().filter(|(i, _)| p.modo_envio(*i) & (ENVIO_PRE | ENVIO_APAGADO) == ENVIO_PRE).map(|(_, e)| *e).collect(),
         to_master: p.salida.is_none(),
         bus: p.bus,

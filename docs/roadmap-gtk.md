@@ -349,7 +349,7 @@ El estado sale de revisar el código (`crates/engine`, `crates/nucleo`, `crates/
 | 8 | Mixer de estilo consola (10 inserts y 10 envíos) | ✅ envíos pre/post y encendido; faltan ganancia y filtro arriba y el ancho de tira | C |
 | 9 | Automatización de volumen, panorama y parámetros de efectos | ✅ con puntos; falta escribir en vivo y los modos Tocar/Mantener | C |
 | 10 | Pistas carpeta con bus | ✅ (faltan carpetas dentro de carpetas) | C |
-| 11 | Efectos MIDI: arpegiador, acordes y escalar la velocidad | ⬜ | D |
+| 11 | Efectos MIDI: arpegiador, acordes y escalar la velocidad | ✅ faltan presets y seguir la pista de acordes | D |
 | 12 | Estirar el tiempo del audio sin regrabar | 🟡 estirar la región entera | E |
 | 13 | Edición de afinación por nota | 🟡 pestaña «Afinación» (voz, una nota a la vez) | E |
 | 14 | Audio a MIDI | ⬜ | E |
@@ -578,7 +578,7 @@ Dentro de cada fase, las funciones se pueden hacer en cualquier orden.
 
 ### 9.5 Fase D — MIDI creativo
 
-**11. Efectos MIDI** ⬜
+**11. Efectos MIDI** ✅ — 29-11-2026 (ver «Avance: fase D»)
 
 - **Hay:**
   - Los instrumentos (sinte, sampler, plugins) reciben eventos MIDI por bloque.
@@ -1216,4 +1216,19 @@ Fuente: vandeta-audio.com (home y manual, este último leído en parte). Referen
   - el botón **FX** de la cabecera abre ahí mismo los inserts de la pista (`rack::inserts_en`): los 10 lugares numerados, con encender, editar en el lugar (clic en el nombre), quitar y «+ Agregar efecto» con el buscador. Abajo, un acceso a la vista de efectos grande;
   - en las pistas altas, los inserts se ven en la cabecera (entre el nombre y el fader): clic en un efecto lo edita ahí, clic en «+ Agregar efecto» abre el buscador, y «+N más» abre la lista completa.
 - **Captura:** `capturas-gtk/60-azul-inserts-pista.png`.
+
+### Avance: fase D, efectos MIDI (29-11-2026)
+- **Motor** (`engine::midi_fx`): una cadena MIDI en cada pista de instrumento, antes del instrumento (`Node::midi_fx`). Se procesa por bloque con búferes del hilo (sin pedir memoria en cada bloque), en vivo y al exportar.
+  - **Arpegiador:** arriba, abajo, arriba y abajo, al azar y como se tocó; figura (1/4 a 1/32, con tresillos), octavas (1 a 4), gate, swing y velocidad fija o la tocada. Con la canción sonando sigue el tempo y se vuelve a sincronizar si el cursor salta (loop); con el transporte parado lleva su propio reloj, para tocarlo en vivo.
+  - **Acordes:** mayor, menor, 7, maj7, m7, sus2, sus4, disminuido, aumentado y quinta; inversión, voicing abierto y bajo una octava abajo. Al soltar la tecla se apagan las mismas notas.
+  - **Velocidad:** escala %, suma, curva, mínimo, máximo y azar.
+- **Pista y formato:** `Pista::midi_fx`; se guardan en `midi_fx` (tipo, parámetros y apagado).
+- **Interfaz** (`midi_fx_ui.rs`):
+  - sección «Efectos MIDI» en el inspector de las pistas de instrumento y arriba del recuadro de inserts (botón FX);
+  - cada efecto con encender, editar (clic en el nombre: perillas para los números y listas para las opciones), subir, bajar y quitar;
+  - «+ Agregar efecto MIDI» y **«Aplicar a la región elegida»**, que escribe en la región las notas que salen de la cadena y después apaga los efectos (`grabacion::aplicar_midi_fx`, con `midi_fx::procesar_offline`).
+- **Arreglo de paso:** «Tono (semitonos)» de la región arranca en 0 (mostraba −24).
+- **Pruebas:** velocidad, acordes (tocan y sueltan las mismas notas), arpegiador (una por figura, y tras un salto atrás), aplicar fuera del tiempo real y a la región, guardar y abrir.
+- **Falta:** presets de los efectos MIDI y que los acordes sigan la pista de acordes o la escala. No se probó con un teclado de verdad.
+- **Captura:** `capturas-gtk/61-efectos-midi.png`.
 

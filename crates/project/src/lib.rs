@@ -264,6 +264,9 @@ pub struct TrackState {
     pub height: f32,
     /// Ruteo: envíos (índice de pista destino, ganancia) y si la salida NO va al master.
     pub sends: Vec<(usize, f32)>,
+    /// Efectos MIDI de la pista de instrumento, en orden.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub midi_fx: Vec<MidiFxState>,
     /// Bus de una carpeta (índice en `Project::carpetas`): no se ve en el arreglo.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bus_carpeta: Option<usize>,
@@ -348,6 +351,16 @@ pub struct ClipState {
     /// Línea de ganancia de la región: (segundos desde el inicio del material, dB).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ganancia: Vec<(f64, f32)>,
+}
+
+/// Un efecto MIDI guardado: tipo («arpegiador», «acordes», «velocidad»), parámetros y si está
+/// apagado.
+#[derive(Serialize, Deserialize, Clone, Default)]
+#[serde(default)]
+pub struct MidiFxState {
+    pub kind: String,
+    pub params: Vec<f32>,
+    pub bypass: bool,
 }
 
 /// Automatización de un parámetro de un efecto de la pista.

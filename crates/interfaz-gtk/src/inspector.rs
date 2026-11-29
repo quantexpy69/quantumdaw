@@ -379,6 +379,13 @@ pub fn llenar(e: &Rc<App>, k: Option<usize>, caja: &Caja) {
     if tipo == TipoPista::Instrumento {
         caja.append(&leyenda("INSTRUMENTO"));
         instrumento(e, k, caja);
+        // Efectos MIDI: antes del instrumento (arpegiador, acordes, velocidad).
+        caja.append(&leyenda("EFECTOS MIDI"));
+        let refrescar: Rc<dyn Fn()> = {
+            let (e, c) = (e.clone(), caja.clone());
+            Rc::new(move || refrescar(&e, k, &c))
+        };
+        caja.append(&crate::midi_fx_ui::seccion(e, k, refrescar));
     }
     // Controles MIDI: las perillas del teclado asignadas a esta pista (volumen, panorama, efectos).
     caja.append(&leyenda("CONTROLES MIDI"));
@@ -608,6 +615,8 @@ fn region(e: &Rc<App>, k: usize, j: usize, caja: &Caja) {
     // Tono y velocidad (con «Aplicar»: el audio se procesa en otro hilo).
     let tono = gtk::SpinButton::with_range(-24.0, 24.0, if es_midi { 1.0 } else { 0.5 });
     tono.set_digits(if es_midi { 0 } else { 1 });
+    // Arranca en 0 (sin cambio); si no, GTK muestra el mínimo (−24).
+    tono.set_value(0.0);
     let aplicar_tono = Button::with_label("Aplicar");
     aplicar_tono.add_css_class("chico");
     {

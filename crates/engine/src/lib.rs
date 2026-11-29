@@ -20,6 +20,7 @@ mod reverb_fdn;
 pub mod expresion;
 mod fx;
 pub mod fx_nuevos;
+pub mod midi_fx;
 mod io;
 mod sampler;
 mod synth;
@@ -396,6 +397,8 @@ pub struct Node {
     /// Automatización de parámetros de efectos: el efecto, cuál parámetro y los puntos (frame,
     /// valor 0..1 sobre el rango del parámetro).
     pub fx_auto: Vec<(Arc<Fx>, usize, Vec<(u64, f32)>)>,
+    /// Efectos MIDI (pistas de instrumento): transforman las notas antes del instrumento.
+    pub midi_fx: Vec<Arc<midi_fx::MidiFx>>,
     pub to_master: bool,
     /// Recibe envíos de otros canales (bus): sigue sonando aunque haya pistas en solo.
     pub bus: bool,
@@ -1363,6 +1366,33 @@ impl Engine {
                     }
                 }
                 ev.sort();
+                // Cadena MIDI: cada efecto toma lo del anterior (con búferes del hilo, sin pedir
+                // memoria en cada bloque).
+                if node.midi_fx.iter().any(|f| !f.bypass.load(Relaxed)) {
+                    thread_local! {
+                        static CADENA: std::cell::RefCell<(Vec<(usize, MidiEvent)>, Vec<(usize, MidiEvent)>)> = std::cell::RefCell::new((Vec::with_capacity(MAX_EVENTS), Vec::with_capacity(MAX_EVENTS)));
+                    }
+                    let bloque = midi_fx::Bloque {
+                        negras: f64::from_bits(fx_nuevos::POSICION.load(Relaxed)),
+                        muestras_negra: cx.sr as f64 * 60.0 / cx.bpm_now.max(1.0) as f64,
+                        largo: tmp.len(),
+                        sonando: cx.playing,
+                    };
+                    CADENA.with(|c| {
+                        let mut c = c.borrow_mut();
+                        let (a, b) = &mut *c;
+                        a.clear();
+                        a.extend_from_slice(ev.as_slice());
+                        for fx in &node.midi_fx {
+                            fx.procesar(a, b, bloque);
+                            std::mem::swap(a, b);
+                        }
+                        ev.len = 0;
+                        for &(t, e) in a.iter() {
+                            ev.push(t.min(tmp.len().saturating_sub(1)), e);
+                        }
+                    });
+                }
                 if let Some(plugin) = &node.plugin {
                     plugin.tocar(tmp, ev.as_slice(), cx.offline);
                 } else {
@@ -1690,6 +1720,7 @@ mod pruebas_paralelo {
             sends,
             sends_pre: vec![],
             fx_auto: vec![],
+            midi_fx: vec![],
             to_master: true,
             bus,
             click: false,

@@ -518,6 +518,28 @@ pub fn inserts_en(e: &Rc<App>, sobre: &gtk::DrawingArea, x: f64, y: f64, c: Cade
             t.set_xalign(0.0);
             caja.append(&t);
             let fx = cadena_de(&e, c);
+            // Pista de instrumento: primero sus efectos MIDI (van antes del instrumento).
+            if let Cadena::Pista(k) = c
+                && e.pistas.borrow().get(k).is_some_and(|p| p.tipo == nucleo::pista::TipoPista::Instrumento)
+            {
+                let tm = Label::new(Some("EFECTOS MIDI"));
+                tm.add_css_class("menu-titulo");
+                tm.set_xalign(0.0);
+                caja.append(&tm);
+                let r: Rc<dyn Fn()> = {
+                    let l = llenar_w.clone();
+                    Rc::new(move || {
+                        if let Some(f) = l.upgrade().and_then(|l| l.borrow().clone()) {
+                            f();
+                        }
+                    })
+                };
+                caja.append(&crate::midi_fx_ui::seccion(&e, k, r));
+                let ta = Label::new(Some("EFECTOS DE AUDIO"));
+                ta.add_css_class("menu-titulo");
+                ta.set_xalign(0.0);
+                caja.append(&ta);
+            }
             let refrescar = {
                 let l = llenar_w.clone();
                 move || {

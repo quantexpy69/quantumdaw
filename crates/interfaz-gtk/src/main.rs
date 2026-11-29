@@ -17,6 +17,7 @@ mod exportar;
 mod preferencias;
 mod patron;
 mod perilla;
+mod midi_fx_ui;
 mod pianoroll;
 mod rack;
 mod teclado;
@@ -1563,6 +1564,15 @@ fn construir(app: &Application) {
     insp_desplazar.set_policy(gtk::PolicyType::Automatic, gtk::PolicyType::Automatic);
     insp_desplazar.set_vexpand(true);
     insp_desplazar.set_child(Some(&insp_caja));
+    // QUANTUM_INSPECTOR_FIN: el inspector abierto y desplazado hasta abajo (capturas).
+    if std::env::var_os("QUANTUM_INSPECTOR_FIN").is_some() {
+        let d = insp_desplazar.clone();
+        glib::timeout_add_local(std::time::Duration::from_millis(300), move || {
+            let a = d.vadjustment();
+            a.set_value(a.upper());
+            glib::ControlFlow::Continue
+        });
+    }
     inspector.append(&insp_desplazar);
     inferior.set_visible(false);
     let mixer_hook: Rc<RefCell<Vec<Rc<mixer::Mixer>>>>;
@@ -3106,6 +3116,16 @@ fn construir(app: &Application) {
                         }
                         if std::env::var_os("QUANTUM_PRUEBA_ROLL").is_some() {
                             roll.prueba();
+                        }
+                        // QUANTUM_PRUEBA_MIDIFX (con QUANTUM_PRUEBA_ROLL): arpegiador y velocidad en
+                        // la pista de instrumento, elegida (capturas).
+                        if std::env::var_os("QUANTUM_PRUEBA_MIDIFX").is_some() {
+                            let k = e.pistas.borrow().len().saturating_sub(1);
+                            if let Some(p) = e.pistas.borrow_mut().get_mut(k) {
+                                p.midi_fx = vec![Arc::new(engine::midi_fx::MidiFx::new(engine::midi_fx::TipoMidiFx::Arpegiador)), Arc::new(engine::midi_fx::MidiFx::new(engine::midi_fx::TipoMidiFx::Velocidad))];
+                            }
+                            e.elegida.set(Some(k));
+                            e.reconstruir();
                         }
                         mostrar_pistas(&lista, &e);
                         estado_txt.set_text(&if c.avisos.is_empty() { format!("«{}» abierta", c.titulo) } else { format!("«{}» abierta · {}", c.titulo, c.avisos.join(" · ")) });
