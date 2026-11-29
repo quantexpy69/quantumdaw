@@ -1209,3 +1209,11 @@ Fuente: vandeta-audio.com (home y manual, este último leído en parte). Referen
 - **Al empaquetar:** copiar `assets/fonts/rubik/OFL.txt` a la carpeta de licencias (lo pide la licencia OFL). En Windows y macOS todavía no se registra (se ve la fuente de respaldo).
 - Captura: `capturas-gtk/59-fuente-rubik.png`.
 
+### Avance: acento azul, inspector parejo y efectos en cada pista (29-11-2026)
+- **Acento azul sobrio** (`#4A7BD0`, texto blanco) en lugar del verde menta, sobre los mismos grises neutros (ver `docs/diseno-quantum.md`).
+- **Inspector parejo:** todos los controles de 28 px de alto y las etiquetas en una columna del mismo ancho. Volumen, panorama y ganancia son perillas del mismo tamaño. Los botones de envío («+ Bus nuevo», «→ Bus…») van uno debajo del otro y del mismo ancho; «Aprender» es una fila con dos botones iguales.
+- **Efectos en cada pista, como en una consola:**
+  - el botón **FX** de la cabecera abre ahí mismo los inserts de la pista (`rack::inserts_en`): los 10 lugares numerados, con encender, editar en el lugar (clic en el nombre), quitar y «+ Agregar efecto» con el buscador. Abajo, un acceso a la vista de efectos grande;
+  - en las pistas altas, los inserts se ven en la cabecera (entre el nombre y el fader): clic en un efecto lo edita ahí, clic en «+ Agregar efecto» abre el buscador, y «+N más» abre la lista completa.
+- **Captura:** `capturas-gtk/60-azul-inserts-pista.png`.
+

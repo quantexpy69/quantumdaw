@@ -211,7 +211,7 @@ impl Teclado {
         for (i, &k) in blancas.iter().enumerate() {
             let x = 10.0 + i as f64 * w;
             if sonando.contains(&k) {
-                cr.set_source_rgb(0.70, 0.78, 0.65);
+                cr.set_source_rgb(0.29, 0.48, 0.82);
             } else {
                 cr.set_source_rgb(0.88, 0.9, 0.93);
             }
@@ -220,7 +220,7 @@ impl Teclado {
             cr.set_source_rgb(0.35, 0.37, 0.42);
             texto(cr, x + 4.0, alto - 10.0, &if k % 12 == 0 { nombre(k) } else { String::new() }, 9.0);
             if modo && let Some(c) = etiqueta(k) {
-                cr.set_source_rgb(0.70, 0.78, 0.65);
+                cr.set_source_rgb(0.29, 0.48, 0.82);
                 texto(cr, x + w / 2.0 - 3.0, alto - 24.0, &c.to_string(), 10.0);
             }
         }
@@ -230,7 +230,7 @@ impl Teclado {
             }
             let x = 10.0 + (i as f64 + 0.65) * w;
             if sonando.contains(&(k + 1)) {
-                cr.set_source_rgb(0.70, 0.78, 0.65);
+                cr.set_source_rgb(0.29, 0.48, 0.82);
             } else {
                 cr.set_source_rgb(0.120, 0.120, 0.120);
             }

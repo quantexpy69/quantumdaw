@@ -15,9 +15,11 @@ copian imágenes, íconos, textos ni marcas de nadie.
 | Controles al pasar el mouse | `#383838` |
 | Bordes finos de controles | `#434343` |
 | Texto apagado, separadores | `#555555` |
-| Acento: lo elegido o encendido | `#B2C6A5` (con texto `#1C1C1C`) |
-| Acento claro: valores, brillo | `#E7FFD9` |
-| Acento oscuro | `#7A8474` |
+| Acento: lo elegido o encendido | `#4A7BD0` (azul sobrio, con texto blanco) |
+| Acento claro: valores, brillo | `#E6ECF5` |
+| Acento oscuro | `#2F5596` |
+
+El acento fue verde menta (como la referencia) del 28 al 29-11-2026; el autor prefirió el azul.
 
 Los colores de función no cambian, para que se reconozcan al instante: grabar rojo, mute ámbar, monitoreo
 verde, automatización violeta. El color de cada pista se usa en sus regiones y en una franja de su tira o

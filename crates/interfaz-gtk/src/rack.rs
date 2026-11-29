@@ -494,6 +494,128 @@ pub fn agregar_efecto_en(e: &Rc<App>, sobre: &impl IsA<gtk::Widget>, x: f64, y: 
     pop.popup();
 }
 
+/// Los inserts de una cadena en un recuadro junto a (x, y) de `sobre`, como en el arreglo de una
+/// consola: los 10 lugares numerados; cada efecto con su encendido, su nombre (clic: editarlo ahí
+/// mismo) y quitar; en el primer lugar libre, «+ Agregar efecto» con el buscador. Todo se hace sin
+/// pasar por la vista de efectos (abajo hay un acceso por si se quiere la vista grande).
+pub fn inserts_en(e: &Rc<App>, sobre: &gtk::DrawingArea, x: f64, y: f64, c: Cadena, titulo: &str) {
+    let pop = gtk::Popover::new();
+    pop.set_parent(sobre);
+    pop.set_pointing_to(Some(&gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
+    pop.add_css_class("inserts-pista");
+    let caja = Caja::new(Orientation::Vertical, 4);
+    caja.set_size_request(260, -1);
+    pop.set_child(Some(&caja));
+    let llenar: Rc<RefCell<Option<Rc<dyn Fn()>>>> = Rc::new(RefCell::new(None));
+    let f: Rc<dyn Fn()> = {
+        let (e, caja, sobre, pop, llenar_w, titulo) = (e.clone(), caja.clone(), sobre.clone(), pop.clone(), Rc::downgrade(&llenar), titulo.to_string());
+        Rc::new(move || {
+            while let Some(h) = caja.first_child() {
+                caja.remove(&h);
+            }
+            let t = Label::new(Some(&format!("INSERTS · {titulo}")));
+            t.add_css_class("menu-titulo");
+            t.set_xalign(0.0);
+            caja.append(&t);
+            let fx = cadena_de(&e, c);
+            let refrescar = {
+                let l = llenar_w.clone();
+                move || {
+                    if let Some(f) = l.upgrade().and_then(|l| l.borrow().clone()) {
+                        glib::idle_add_local_once(move || f());
+                    }
+                }
+            };
+            for i in 0..(fx.len() + 1).min(fx.len().max(10)) {
+                let fila = Caja::new(Orientation::Horizontal, 4);
+                fila.add_css_class("insert-fila");
+                let n = Label::new(Some(&format!("{}", i + 1)));
+                n.add_css_class("insp-num");
+                n.set_width_chars(2);
+                fila.append(&n);
+                match fx.get(i) {
+                    Some(f) => {
+                        let on = gtk::ToggleButton::new();
+                        on.set_icon_name("system-shutdown-symbolic");
+                        on.set_active(!f.bypass.load(Relaxed));
+                        on.set_tooltip_text(Some("Encender / apagar"));
+                        let (f2, e2) = (f.clone(), e.clone());
+                        on.connect_toggled(move |b| {
+                            f2.bypass.store(!b.is_active(), Relaxed);
+                            e2.cambios.set(true);
+                        });
+                        fila.append(&on);
+                        let b = gtk::Button::with_label(f.nombre());
+                        b.set_hexpand(true);
+                        if let Some(l) = b.child().and_downcast::<Label>() {
+                            l.set_xalign(0.0);
+                            l.set_ellipsize(gtk::pango::EllipsizeMode::End);
+                        }
+                        b.set_tooltip_text(Some("Editar este efecto aquí"));
+                        let (e2, s2, p2) = (e.clone(), sobre.clone(), pop.clone());
+                        b.connect_clicked(move |_| {
+                            p2.popdown();
+                            editor_rapido(&e2, &s2, x, y, c, i);
+                        });
+                        fila.append(&b);
+                        let quitar = gtk::Button::from_icon_name("window-close-symbolic");
+                        quitar.set_tooltip_text(Some("Quitar este efecto"));
+                        let (e2, r2) = (e.clone(), refrescar.clone());
+                        quitar.connect_clicked(move |_| {
+                            e2.paso(false);
+                            crate::efectos_ui::cambiar(&e2, c, |v| {
+                                if i < v.len() {
+                                    v.remove(i);
+                                }
+                            });
+                            e2.cambios.set(true);
+                            let f = e2.al_cambiar.borrow().clone();
+                            if let Some(f) = f {
+                                f();
+                            }
+                            r2();
+                        });
+                        fila.append(&quitar);
+                    }
+                    None => {
+                        let b = gtk::MenuButton::new();
+                        b.set_label("+  Agregar efecto");
+                        b.set_hexpand(true);
+                        b.set_always_show_arrow(false);
+                        let sel = selector_efectos(&e, c, Some(i));
+                        // Al elegir uno, la lista se vuelve a armar con el nuevo.
+                        let r2 = refrescar.clone();
+                        sel.connect_closed(move |_| r2());
+                        b.set_popover(Some(&sel));
+                        fila.append(&b);
+                    }
+                }
+                caja.append(&fila);
+            }
+            let vista = gtk::Button::with_label("Abrir la vista de efectos");
+            vista.add_css_class("flat");
+            let (e2, s2, p2) = (e.clone(), sobre.clone(), pop.clone());
+            vista.connect_clicked(move |_| {
+                p2.popdown();
+                if let Cadena::Pista(k) = c {
+                    e2.elegida.set(Some(k));
+                }
+                let _ = s2.activate_action(if matches!(c, Cadena::Master) { "app.abrir-efectos-master" } else { "app.abrir-efectos" }, None);
+            });
+            caja.append(&vista);
+        })
+    };
+    *llenar.borrow_mut() = Some(f.clone());
+    f();
+    let guarda = llenar.clone();
+    pop.connect_closed(move |p| {
+        guarda.borrow_mut().take();
+        let p = p.clone();
+        glib::idle_add_local_once(move || p.unparent());
+    });
+    pop.popup();
+}
+
 fn texto(cr: &cairo::Context, x: f64, y: f64, t: &str, tam: f64, negrita: bool) {
     cr.select_font_face("Rubik", cairo::FontSlant::Normal, if negrita { cairo::FontWeight::Bold } else { cairo::FontWeight::Normal });
     cr.set_font_size(tam);
@@ -541,7 +663,7 @@ fn perilla(f: &Arc<engine::Fx>, j: usize, nombre: &'static str, min: f32, max: f
             let (w, h) = (w as f64, h as f64);
             // Asignada a una perilla del teclado: «CC n» arriba a la derecha.
             if let Some(cc) = e.controles.borrow().de(&destino) {
-                cr.set_source_rgba(0.91, 1.0, 0.85, 0.95);
+                cr.set_source_rgba(0.62, 0.73, 0.92, 0.95);
                 texto(cr, w - 13.0, 9.0, &format!("CC{cc}"), 7.5, true);
             }
             let v = f.params.get(j).map_or(defecto, |a| a.get());

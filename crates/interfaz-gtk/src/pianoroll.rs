@@ -1044,7 +1044,7 @@ impl Roll {
         // Rectángulo de selección.
         if let Some((x0, y0, x1, y1)) = self.caja.get() {
             cr.rectangle(x0.min(x1), y0.min(y1), (x1 - x0).abs(), (y1 - y0).abs());
-            cr.set_source_rgba(0.70, 0.78, 0.65, 0.15);
+            cr.set_source_rgba(0.29, 0.48, 0.82, 0.15);
             let _ = cr.fill_preserve();
             cr.set_source_rgba(0.45, 0.7, 1.0, 0.9);
             cr.set_line_width(1.0);

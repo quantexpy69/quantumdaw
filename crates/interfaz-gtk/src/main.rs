@@ -43,7 +43,7 @@ const ID: &str = "app.quantum.daw.gtk";
 /// 28 px con radio de 7 px, íconos de 16 px.
 const TEMA: &str = r#"
 window.inicio-ventana { background: transparent; }
-.inicio-marco { background: #1C1C1C; border-radius: 6px; border: 1px solid rgba(178,198,165,0.5); margin: 10px; box-shadow: 0 8px 30px rgba(0,0,0,0.55); }
+.inicio-marco { background: #1C1C1C; border-radius: 6px; border: 1px solid rgba(74,123,208,0.5); margin: 10px; box-shadow: 0 8px 30px rgba(0,0,0,0.55); }
 window.quantum {
     background: #1C1C1C;
     color: #E4E4E4;
@@ -62,14 +62,14 @@ popover > contents { background: #282828; border: 1px solid rgba(255,255,255,0.1
 popover listview, popover list, popover scrolledwindow, popover viewport { background: transparent; }
 popover listview > row, popover list > row { padding: 5px 10px; border-radius: 3px; min-height: 22px; color: #E0E0E0; outline: none; box-shadow: none; }
 popover listview > row:hover, popover list > row:hover { background: rgba(255,255,255,0.07); }
-popover listview > row:selected, popover list > row:selected { background: #B2C6A5; color: #1C1C1C; }
+popover listview > row:selected, popover list > row:selected { background: #4A7BD0; color: #FFFFFF; }
 popover listview > row:focus, popover list > row:focus { outline: none; }
 popover modelbutton { padding: 6px 10px; border-radius: 3px; min-height: 24px; }
 popover modelbutton:hover { background: rgba(255,255,255,0.07); }
 popovermenubar { background: transparent; padding: 0 6px; border-bottom: 1px solid rgba(255,255,255,0.05); }
 popovermenubar > item { padding: 4px 10px; border-radius: 3px; color: #CFCFCF; }
 popovermenubar > item:selected { background: rgba(255,255,255,0.08); color: white; }
-.barra { padding: 2px 8px; min-height: 56px; background: #282828; border-bottom: 1px solid rgba(178,198,165,0.45); box-shadow: 0 2px 6px rgba(0,0,0,0.35); }
+.barra { padding: 2px 8px; min-height: 56px; background: #282828; border-bottom: 1px solid rgba(74,123,208,0.45); box-shadow: 0 2px 6px rgba(0,0,0,0.35); }
 .logo { font-size: 15px; font-weight: 800; letter-spacing: 1.5px; }
 .version { font-size: 9px; color: #6A6A6A; }
 /* Grupos de una franja continua: sin cajas propias, separados por una línea fina. */
@@ -94,10 +94,10 @@ popovermenubar > item:selected { background: rgba(255,255,255,0.08); color: whit
     font-weight: 600;
 }
 .capsula > button:hover, .capsula > menubutton > button:hover { background: rgba(255,255,255,0.08); }
-.capsula > button:checked { background: #B2C6A5; color: #1C1C1C; }
+.capsula > button:checked { background: #4A7BD0; color: #FFFFFF; }
 .capsula > button.ambar:checked { background: #d9a43a; }
-.capsula > button.play { background: #B2C6A5; min-width: 34px; border-radius: 3px; }
-.capsula > button.play:hover { background: #E7FFD9; }
+.capsula > button.play { background: #4A7BD0; min-width: 34px; border-radius: 3px; }
+.capsula > button.play:hover { background: #E6ECF5; }
 .capsula > button.grabar:checked { background: #d9473e; }
 .separador { min-width: 1px; margin: 9px 3px; background: rgba(255,255,255,0.10); }
 .rejilla { font-size: 10px; font-weight: 700; }
@@ -128,20 +128,20 @@ button.reciente:hover { background: rgba(255,255,255,0.07); }
 .nombre { font-size: 11.5px; font-weight: 700; }
 .info { color: #9A9A9A; font-size: 11px; }
 .fila-pista { background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.07); border-radius: 3px; padding: 6px 12px; min-width: 440px; }
-.fila-pista.elegida { background: rgba(178,198,165,0.22); border-color: rgba(178,198,165,0.7); }
+.fila-pista.elegida { background: rgba(74,123,208,0.22); border-color: rgba(74,123,208,0.7); }
 button.ms { min-width: 24px; min-height: 22px; padding: 0; border-radius: 3px; font-size: 10px; font-weight: 800; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.10); box-shadow: none; color: #CFCFCF; }
 button.ms.mute:checked { background: #d9a43a; color: #1a1205; }
-button.ms.solo:checked { background: #B2C6A5; color: #1C1C1C; }
+button.ms.solo:checked { background: #4A7BD0; color: #FFFFFF; }
 .cursor-reproduccion { background: white; }
 .arreglo { border-radius: 0; }
-.transporte-barra { padding: 2px 8px; min-height: 60px; border-top: 1px solid rgba(178,198,165,0.45); background: #282828; box-shadow: 0 -2px 6px rgba(0,0,0,0.35); }
+.transporte-barra { padding: 2px 8px; min-height: 60px; border-top: 1px solid rgba(74,123,208,0.45); background: #282828; box-shadow: 0 -2px 6px rgba(0,0,0,0.35); }
 /* El grupo central (tiempo, transporte, loop) va en un recuadro de otro tono, como en la referencia. */
-.transporte-centro { background: #303030; border: 1px solid rgba(178,198,165,0.28); border-radius: 3px; margin: 5px 0; box-shadow: inset 0 1px rgba(255,255,255,0.06); }
+.transporte-centro { background: #303030; border: 1px solid rgba(74,123,208,0.28); border-radius: 3px; margin: 5px 0; box-shadow: inset 0 1px rgba(255,255,255,0.06); }
 .capsula > button.play.sonando { background: #2fae6a; }
 .capsula > button.play.sonando:hover { background: #38c27a; }
 .biblio-reproductor { margin: 6px 8px 8px; padding: 6px; border-radius: 3px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.07); }
 button.biblio-transporte { min-width: 26px; min-height: 26px; padding: 0; border-radius: 99px; background: rgba(255,255,255,0.06); border: none; box-shadow: none; }
-button.biblio-transporte:hover { background: rgba(178,198,165,0.4); }
+button.biblio-transporte:hover { background: rgba(74,123,208,0.4); }
 .transporte-centro > .visor:last-child, .transporte-centro > .capsula:last-child { border-right: none; }
 /* Panel de efectos de la pista. */
 .tarjeta-fx { background: rgba(255,255,255,0.035); border: 1px solid rgba(255,255,255,0.07); border-radius: 3px; padding: 6px 8px; }
@@ -155,27 +155,27 @@ button.chico { min-height: 0; padding: 1px 8px; font-size: 10px; border-radius: 
 .inicio .grande { font-size: 20px; font-weight: 800; letter-spacing: 2px; }
 .inicio .detalle { font-size: 10px; }
 .pestanas button { padding: 2px 12px; min-height: 24px; border-radius: 3px; background: transparent; border: none; box-shadow: none; color: #BDBDBD; font-weight: 700; font-size: 11px; }
-.pestanas button:checked { background: #B2C6A5; color: #1C1C1C; }
-checkbutton check:checked, checkbutton radio:checked { background: #B2C6A5; border-color: #B2C6A5; color: white; }
-scale highlight { background: #B2C6A5; border-color: #B2C6A5; box-shadow: none; }
-scale slider { background: #E7FFD9; }
-progressbar progress { background: #B2C6A5; }
+.pestanas button:checked { background: #4A7BD0; color: #FFFFFF; }
+checkbutton check:checked, checkbutton radio:checked { background: #4A7BD0; border-color: #4A7BD0; color: white; }
+scale highlight { background: #4A7BD0; border-color: #4A7BD0; box-shadow: none; }
+scale slider { background: #E6E6E6; }
+progressbar progress { background: #4A7BD0; }
 .eleccion { background: rgba(255,255,255,0.05); border-radius: 3px; padding: 2px; }
 .eleccion > button { background: transparent; border: none; box-shadow: none; border-radius: 3px; color: #BDBDBD; font-weight: 700; }
-.eleccion > button:checked { background: #B2C6A5; color: #1C1C1C; }
+.eleccion > button:checked { background: #4A7BD0; color: #FFFFFF; }
 .sync-barra { padding: 8px 12px; background: #232323; border-bottom: 1px solid rgba(255,255,255,0.07); }
 .sync-cabeceras { background: #1C1C1C; border-right: 1px solid rgba(255,255,255,0.08); }
 .sync-regla { background: #232323; }
 .sync-cabecera { padding: 6px 10px; border-bottom: 1px solid rgba(255,255,255,0.08); }
 .sync-cabecera checkbutton label { font-size: 11.5px; }
 .sync-nombre { font-weight: 700; font-size: 12px; color: #E8E8E8; }
-.sync-insignia { background: #B2C6A5; color: #1C1C1C; font-size: 9.5px; font-weight: 800; padding: 1px 7px; border-radius: 3px; }
+.sync-insignia { background: #4A7BD0; color: #FFFFFF; font-size: 9.5px; font-weight: 800; padding: 1px 7px; border-radius: 3px; }
 .sync-abajo { padding: 10px 14px; background: #232323; border-top: 1px solid rgba(255,255,255,0.07); }
 .sync-valor { font-weight: 700; color: #E8E8E8; font-feature-settings: "tnum"; }
 .sync-estado { padding: 4px 14px 8px 14px; background: #232323; }
-button.azul { background: #B2C6A5; color: #1C1C1C; font-weight: 700; }
+button.azul { background: #4A7BD0; color: #FFFFFF; font-weight: 700; }
 .pestanas-chicas button { padding: 2px 7px; font-size: 10.5px; min-width: 0; }
-.pestanas button:checked, .pestanas-chicas button:checked { background: #B2C6A5; color: #1C1C1C; }
+.pestanas button:checked, .pestanas-chicas button:checked { background: #4A7BD0; color: #FFFFFF; }
 .rack-titulo { font-size: 11px; font-weight: 800; letter-spacing: 1px; color: #8A8A8A; margin-top: 4px; }
 .fx-tarjeta { background: #282828; border: 1px solid rgba(255,255,255,0.09); border-radius: 3px; box-shadow: 0 2px 8px rgba(0,0,0,0.35); }
 .fx-cabecera { border-radius: 3px 9px 0 0; padding: 3px 4px; min-height: 28px; }
@@ -186,19 +186,19 @@ button.fx-boton:hover { background: rgba(0,0,0,0.2); }
 menubutton.fx-boton > button { min-width: 20px; min-height: 20px; padding: 1px; background: transparent; border: none; box-shadow: none; color: rgba(255,255,255,0.9); }
 menubutton.fx-boton > button:hover { background: rgba(0,0,0,0.2); }
 button.fx-encendido { min-width: 20px; min-height: 20px; padding: 1px; border-radius: 99px; background: rgba(0,0,0,0.3); border: none; color: rgba(255,255,255,0.5); }
-button.fx-encendido:checked { background: #E7FFD9; color: #7A8474; }
+button.fx-encendido:checked { background: #E6ECF5; color: #2F5596; }
 .fx-cuerpo { padding: 8px; }
 button.fx-interruptor { font-size: 9.5px; min-height: 22px; padding: 0 6px; border-radius: 3px; }
-button.fx-interruptor:checked { background: #B2C6A5; color: #1C1C1C; }
+button.fx-interruptor:checked { background: #4A7BD0; color: #FFFFFF; }
 menubutton.fx-agregar > button { border: 2px dashed rgba(255,255,255,0.18); border-radius: 3px; background: rgba(255,255,255,0.02); color: #BDBDBD; font-weight: 700; }
-menubutton.fx-agregar > button:hover { background: rgba(178,198,165,0.15); color: white; }
+menubutton.fx-agregar > button:hover { background: rgba(74,123,208,0.15); color: white; }
 .ap-titulo { font-size: 13px; font-weight: 800; }
 button.ap-tipo { padding: 8px 10px; border-radius: 3px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.06); box-shadow: none; }
 button.ap-tipo:hover { background: rgba(255,255,255,0.07); }
-button.ap-tipo:checked { background: rgba(178,198,165,0.22); border-color: rgba(178,198,165,0.8); }
+button.ap-tipo:checked { background: rgba(74,123,208,0.22); border-color: rgba(74,123,208,0.8); }
 .ap-nombre { font-weight: 800; font-size: 12px; }
 button.ap-agregar { min-height: 32px; font-weight: 800; border-radius: 3px; }
-button.ap-entrada { font-weight: 800; color: #B2C6A5; }
+button.ap-entrada { font-weight: 800; color: #4A7BD0; }
 .insp-seccion { margin-top: 14px; padding-top: 10px; border-top: 1px solid rgba(255,255,255,0.08); font-size: 11.5px; letter-spacing: 1.2px; color: #9A9A9A; }
 .inspector .info { font-size: 12.5px; color: #BBBBBB; }
 .inspector dropdown, .inspector spinbutton, .inspector entry { font-size: 12.5px; min-height: 30px; }
@@ -207,52 +207,52 @@ button.ap-entrada { font-weight: 800; color: #B2C6A5; }
 /* Botones del inspector: teclas de equipo, todas del mismo alto, oscuras; la activa, más clara. */
 .inspector button, .inspector menubutton > button { min-height: 28px; min-width: 28px; padding: 0 10px; border-radius: 3px; border: 1px solid #000; background: linear-gradient(#303034, #1d1d20); box-shadow: inset 0 1px rgba(255,255,255,0.08); color: rgba(255,255,255,0.78); font-size: 11.5px; font-weight: 700; }
 .inspector button:hover, .inspector menubutton > button:hover { background: linear-gradient(#3a3a3f, #242428); }
-.inspector button:checked { background: linear-gradient(#5a5c62, #3f4045); color: #fff; box-shadow: inset 0 2px rgba(178,198,165,0.9); }
+.inspector button:checked { background: linear-gradient(#5a5c62, #3f4045); color: #fff; box-shadow: inset 0 2px rgba(74,123,208,0.9); }
 .inspector button.insp-power { min-width: 28px; padding: 0; border-radius: 3px; }
 .insp-cabecera { padding: 2px 0 6px; }
 .insp-valor { font-size: 12px; font-weight: 700; color: #E8E8E8; }
 .insp-control-titulo { font-size: 10.5px; font-weight: 700; letter-spacing: 1px; color: rgba(255,255,255,0.65); }
 .insp-tarjeta scale trough { min-height: 6px; border-radius: 3px; }
-.inspector scale slider { min-width: 16px; min-height: 16px; margin: -6px; border-radius: 99px; background: #E7FFD9; border: none; box-shadow: 0 1px 3px rgba(0,0,0,0.5); }
+.inspector scale slider { min-width: 16px; min-height: 16px; margin: -6px; border-radius: 99px; background: #E6ECF5; border: none; box-shadow: 0 1px 3px rgba(0,0,0,0.5); }
 .insp-tarjeta scale highlight { border-radius: 3px; }
-.insp-fx-tarjeta { border-radius: 3px; padding: 2px 4px; background: rgba(178,198,165,0.10); border: 1px solid rgba(178,198,165,0.22); }
+.insp-fx-tarjeta { border-radius: 3px; padding: 2px 4px; background: rgba(74,123,208,0.10); border: 1px solid rgba(74,123,208,0.22); }
 .insp-fx-tarjeta.apagado { background: rgba(255,255,255,0.03); border-color: rgba(255,255,255,0.08); }
 .insp-cuenta { font-size: 11px; color: #8A8A8A; }
 entry.insp-nombre { font-weight: 800; font-size: 17px; min-height: 32px; background: transparent; border: 1px solid transparent; box-shadow: none; }
-entry.insp-nombre:focus-within { background: rgba(255,255,255,0.05); border-color: rgba(178,198,165,0.7); }
+entry.insp-nombre:focus-within { background: rgba(255,255,255,0.05); border-color: rgba(74,123,208,0.7); }
 .insp-tipo { font-size: 11px; font-weight: 700; color: rgba(255,255,255,0.75); background: rgba(0,0,0,0.25); border-radius: 99px; padding: 2px 8px; }
 .insp-slot { min-height: 30px; border-radius: 3px; }
 .insp-slot:hover { background: rgba(255,255,255,0.04); }
 .insp-num { font-size: 11px; font-weight: 700; color: #808080; }
 button.insp-power { min-width: 18px; min-height: 18px; padding: 0; border-radius: 99px; background: transparent; border: none; box-shadow: none; color: rgba(255,255,255,0.3); }
-button.insp-power:checked { color: #B2C6A5; }
-button.insp-fx { min-height: 28px; padding: 0 8px; background: transparent; border: none; box-shadow: none; font-size: 13px; color: #E7FFD9; font-weight: 700; }
-button.insp-fx:hover { background: rgba(178,198,165,0.15); }
-button.insp-vacio, menubutton.insp-vacio > button { color: #B2C6A5; font-weight: 700; border: 1px dashed rgba(178,198,165,0.45); border-radius: 3px; background: transparent; min-height: 30px; }
+button.insp-power:checked { color: #4A7BD0; }
+button.insp-fx { min-height: 28px; padding: 0 8px; background: transparent; border: none; box-shadow: none; font-size: 13px; color: #E6ECF5; font-weight: 700; }
+button.insp-fx:hover { background: rgba(74,123,208,0.15); }
+button.insp-vacio, menubutton.insp-vacio > button { color: #4A7BD0; font-weight: 700; border: 1px dashed rgba(74,123,208,0.45); border-radius: 3px; background: transparent; min-height: 30px; }
 .panel dropdown > button, .panel spinbutton, .panel entry { min-height: 24px; }
 popover.menu-quantum > contents { padding: 6px; min-width: 250px; }
 .menu-titulo { font-size: 10px; font-weight: 800; letter-spacing: 1px; color: #8A8A8A; padding: 4px 10px 6px; }
 button.menu-opcion { min-height: 30px; padding: 0 10px; border-radius: 3px; background: transparent; border: none; box-shadow: none; font-size: 12.5px; color: #E4E4E4; }
-button.menu-opcion:hover { background: rgba(178,198,165,0.28); color: white; }
-.menu-icono { color: #B2C6A5; }
+button.menu-opcion:hover { background: rgba(74,123,208,0.28); color: white; }
+.menu-icono { color: #4A7BD0; }
 button.menu-peligro { color: #ff7a70; }
 button.menu-peligro .menu-icono { color: #ff7a70; }
 button.menu-peligro:hover { background: rgba(220,70,60,0.25); }
 .menu-atajo { font-size: 10.5px; color: #7A7A7A; }
 separator.menu-separador { margin: 4px 6px; background: rgba(255,255,255,0.08); min-height: 1px; }
 button.imagen-pista { padding: 6px; border-radius: 3px; background: transparent; border: 1px solid transparent; box-shadow: none; min-width: 64px; }
-button.imagen-pista:hover { background: rgba(255,255,255,0.06); border-color: rgba(178,198,165,0.6); }
+button.imagen-pista:hover { background: rgba(255,255,255,0.06); border-color: rgba(74,123,208,0.6); }
 .biblio-accesos button { min-width: 20px; min-height: 20px; padding: 2px 3px; }
 .biblioteca-lista { background: transparent; font-size: 11px; }
 .biblioteca-lista > row { min-height: 0; padding: 1px 0; border-radius: 3px; margin: 0 4px; color: #D8D8D8; }
 .biblioteca-lista > row:hover { background: rgba(255,255,255,0.05); }
-.biblioteca-lista > row:selected { background: #B2C6A5; color: #1C1C1C; }
+.biblioteca-lista > row:selected { background: #4A7BD0; color: #FFFFFF; }
 .columna { padding: 10px 14px; }
 .columna-derecha { border-left: 1px solid rgba(255,255,255,0.13); background: rgba(255,255,255,0.02); }
 .inicio entry, .inicio spinbutton, .inicio dropdown > button { min-height: 26px; font-size: 11px; padding-top: 0; padding-bottom: 0; }
 .inicio .info { font-size: 10.5px; }
-button.primario { background: #B2C6A5; color: #1C1C1C; border: none; box-shadow: none; border-radius: 3px; padding: 3px 14px; min-height: 26px; font-weight: 700; font-size: 11px; }
-button.primario:hover { background: #E7FFD9; }
+button.primario { background: #4A7BD0; color: #FFFFFF; border: none; box-shadow: none; border-radius: 3px; padding: 3px 14px; min-height: 26px; font-weight: 700; font-size: 11px; }
+button.primario:hover { background: #E6ECF5; }
 .grupo-proyecto { padding: 6px 0; border-bottom: 1px solid rgba(255,255,255,0.11); }
 button.fila-cancion { background: transparent; border: none; box-shadow: none; border-radius: 3px; padding: 2px 8px; min-height: 0; color: #D8D8D8; font-size: 11px; }
 button.fila-cancion:hover { background: rgba(255,255,255,0.06); }
@@ -260,19 +260,16 @@ entry, spinbutton, dropdown > button { background: #303030; border: 1px solid rg
 .estado { padding: 4px 12px; color: #8A8A8A; font-size: 10px; border-top: 1px solid rgba(255,255,255,0.07); }
 
 /* ── Sistema de diseño (ver docs/diseno-quantum.md) ──
-   Grises #000000 #1C1C1C #282828 #303030 #383838 #434343 #555555; acentos menta #E7FFD9 #B2C6A5
-   #7A8474; letra Rubik 14 / 12 / 10 / 9; esquinas 3 px; líneas finas; todos los botones del mismo
+   Grises #000000 #1C1C1C #282828 #303030 #383838 #434343 #555555; acento azul #4A7BD0 (claro #E6ECF5, oscuro #2F5596)
+  ; letra Rubik 14 / 12 / 10 / 9; esquinas 3 px; líneas finas; todos los botones del mismo
    alto (26 px, 20 px los chicos). */
 window.quantum button, window.quantum menubutton > button, window.quantum dropdown > button { min-height: 26px; border-radius: 3px; font-size: 11px; }
 window.quantum button.chico, window.quantum button.ms { min-height: 20px; font-size: 10px; }
 button { background: #303030; border: 1px solid #434343; color: #CFCFCF; box-shadow: none; }
 button:hover { background: #383838; }
-button:checked { background: #B2C6A5; color: #1C1C1C; border-color: #B2C6A5; }
+button:checked { background: #4A7BD0; color: #FFFFFF; border-color: #4A7BD0; }
 .capsula > button, .capsula > menubutton > button { min-width: 26px; min-height: 26px; margin: 5px 1px; border: none; background: transparent; }
-.capsula > button:checked { background: #B2C6A5; color: #1C1C1C; }
-.capsula > button:checked image { -gtk-icon-filter: brightness(0.12); }
-.capsula > button.play image { -gtk-icon-filter: brightness(0.12); }
-.capsula > button.play.sonando image, .capsula > button.grabar:checked image { -gtk-icon-filter: none; }
+.capsula > button:checked { background: #4A7BD0; color: #FFFFFF; }
 .barra, .transporte-barra { border-color: #000000; box-shadow: none; }
 .transporte-centro { border: 1px solid #434343; border-radius: 3px; box-shadow: none; }
 .panel { background: #1C1C1C; border-right: 1px solid #000000; }
@@ -284,9 +281,16 @@ button:checked { background: #B2C6A5; color: #1C1C1C; border-color: #B2C6A5; }
 entry, spinbutton, dropdown > button { background: #282828; border: 1px solid #434343; border-radius: 3px; }
 popover > contents { background: #282828; border: 1px solid #434343; border-radius: 3px; }
 scale trough { background: #000000; border-radius: 3px; min-height: 4px; }
-scale highlight { background: #B2C6A5; border-radius: 3px; }
-.valor { color: #E7FFD9; }
-.valor.sonando { color: #B2C6A5; }
+scale highlight { background: #4A7BD0; border-radius: 3px; }
+.valor { color: #E6ECF5; }
+.valor.sonando { color: #4A7BD0; }
+/* Inspector: todos los controles del mismo alto (28 px) y las etiquetas en una columna pareja. */
+.inspector button, .inspector menubutton > button, .inspector dropdown > button, .inspector entry, .inspector spinbutton { min-height: 28px; font-size: 11.5px; }
+.inspector button.chico { min-height: 28px; font-size: 11.5px; padding: 0 10px; }
+.inspector spinbutton > button { min-width: 28px; min-height: 28px; padding: 0; }
+.inspector switch { margin: 2px 0; }
+.inspector .info { font-size: 11.5px; }
+.inspector entry.insp-nombre { font-size: 16px; min-height: 32px; }
 "#;
 
 /// Íconos de QUANTUM (los SVG de la interfaz de Slint), pintados del color de la barra y dibujados al
@@ -3082,6 +3086,8 @@ fn construir(app: &Application) {
                                     ps[3].puntos_auto_mut(carril).extend([(0, 0.1), ((4.0 * f) as u64, 0.8), ((8.0 * f) as u64, 0.3), ((12.0 * f) as u64, 0.9)]);
                                     ps[3].auto_param = carril;
                                     ps[3].auto_visible = true;
+                                    // La pista 2, alta: sus inserts se ven en la cabecera.
+                                    ps[1].alto = 190.0;
                                 }
                             }
                             e.reconstruir();

@@ -868,7 +868,7 @@ impl Arreglo {
                 && tt == t
             {
                 let (a, bb) = (CABECERA + ta * zoom - offx, CABECERA + tb * zoom - offx);
-                cr.set_source_rgba(0.70, 0.78, 0.65, 0.35);
+                cr.set_source_rgba(0.29, 0.48, 0.82, 0.35);
                 cr.rectangle(a, yt + 1.0, bb - a, alto - 2.0);
                 let _ = cr.fill();
             }
@@ -1366,6 +1366,26 @@ impl Arreglo {
                 x >= bx && x <= bx + 24.0 && y >= by && y <= by + 20.0
             });
             let boton = boton.map(|i| i as i32 - 1);
+            // Un insert de la cabecera: editar el efecto ahí mismo, o elegir uno nuevo.
+            if boton.is_none() {
+                let (desde, n, xa, xb) = Self::ranuras_cabecera(y0, h);
+                let i = ((y - desde) / 17.0).floor();
+                let n_fx = self.e.pistas.borrow()[k].fx.len();
+                if x >= xa && x <= xb && y >= desde && i >= 0.0 && (i as usize) < n.min(n_fx + 1) {
+                    let i = i as usize;
+                    let cadena = crate::efectos_ui::Cadena::Pista(k);
+                    if i < n_fx && !(i == n - 1 && n_fx > n) {
+                        crate::rack::editor_rapido(&self.e, &self.area, x, y, cadena, i);
+                    } else if i == n - 1 && n_fx > n {
+                        let nombre = self.e.pistas.borrow()[k].nombre.clone();
+                        crate::rack::inserts_en(&self.e, &self.area, x, y, cadena, &nombre);
+                    } else {
+                        crate::rack::agregar_efecto_en(&self.e, &self.area, x, y, cadena, None);
+                    }
+                    self.area.queue_draw();
+                    return;
+                }
+            }
             // Fuera de los botones: elegir pistas (Ctrl+clic suma o quita; Mayús+clic, un tramo).
             if boton.is_none() {
                 let m = self.mods.get();
@@ -1398,8 +1418,9 @@ impl Arreglo {
                 // FX: la cadena de efectos de la pista, para agregar y editar aquí mismo.
                 Some(0) => {
                     self.area.queue_draw();
-                    // La vista de efectos del panel de abajo, con esta pista.
-                    let _ = self.area.activate_action("app.abrir-efectos", None);
+                    // Los inserts de la pista ahí mismo, junto al botón (como en una consola).
+                    let nombre = self.e.pistas.borrow().get(k).map(|p| p.nombre.clone()).unwrap_or_default();
+                    crate::rack::inserts_en(&self.e, &self.area, x, y, crate::efectos_ui::Cadena::Pista(k), &nombre);
                     return;
                 }
                 // I: escuchar la entrada (monitoreo; todo el grupo).
@@ -2426,6 +2447,13 @@ impl Arreglo {
 
     /// El fader de volumen de la cabecera de una pista de alto `h` que empieza en `y0`: desde, hasta
     /// (x) y la y de su riel. `None` si la pista es baja (no lleva fader).
+    /// Inserts en la cabecera (pistas altas): desde qué y, cuántos lugares entran y la x de la
+    /// columna (la misma del fader).
+    fn ranuras_cabecera(y0: f64, h: f64) -> (f64, usize, f64, f64) {
+        let (desde, hasta) = (y0 + 52.0, y0 + h - 52.0);
+        (desde, (((hasta - desde) / 17.0).floor().max(0.0) as usize).min(10), 34.0, CABECERA - 56.0)
+    }
+
     fn riel_fader(y0: f64, h: f64) -> Option<(f64, f64, f64)> {
         (h >= 84.0).then_some((34.0, CABECERA - 56.0, y0 + h - 40.0))
     }
@@ -3042,7 +3070,7 @@ impl Arreglo {
                 let _ = cr.fill();
             }
             if elegida == Some(k) || p.marcada {
-                cr.set_source_rgba(0.70, 0.78, 0.65, if elegida == Some(k) { 0.10 } else { 0.07 });
+                cr.set_source_rgba(0.29, 0.48, 0.82, if elegida == Some(k) { 0.10 } else { 0.07 });
                 cr.rectangle(CABECERA, y, ancho - CABECERA, h);
                 let _ = cr.fill();
             }
@@ -3373,7 +3401,7 @@ impl Arreglo {
         let _ = cr.restore();
         // La zona de las fijadas termina con una línea.
         if alto_fijo > 0.0 {
-            cr.set_source_rgba(0.91, 1.0, 0.85, 0.6);
+            cr.set_source_rgba(0.62, 0.73, 0.92, 0.6);
             cr.rectangle(0.0, REGLA + alto_fijo - 1.0, ancho, 2.0);
             let _ = cr.fill();
         }
@@ -3388,7 +3416,7 @@ impl Arreglo {
             && m.motor.looping.load(Relaxed)
         {
             let (a, b) = (x_de(m.motor.loop_start.load(Relaxed) as f64 / sr), x_de(m.motor.loop_end.load(Relaxed) as f64 / sr));
-            cr.set_source_rgba(0.70, 0.78, 0.65, 0.05);
+            cr.set_source_rgba(0.29, 0.48, 0.82, 0.05);
             cr.rectangle(a, REGLA, b - a, alto - REGLA);
             let _ = cr.fill();
         }
@@ -3396,10 +3424,10 @@ impl Arreglo {
             let arriba: f64 = filas.get(k0).map_or(0.0, |f| f.0);
             let alto_r: f64 = filas.get(k1).map_or(0.0, |f| f.0 + f.1) - filas.get(k0).map_or(0.0, |f| f.0);
             let (xa, xb) = (x_de(a), x_de(b));
-            cr.set_source_rgba(0.70, 0.78, 0.65, 0.22);
+            cr.set_source_rgba(0.29, 0.48, 0.82, 0.22);
             cr.rectangle(xa, arriba, xb - xa, alto_r);
             let _ = cr.fill();
-            cr.set_source_rgba(0.91, 1.0, 0.85, 0.9);
+            cr.set_source_rgba(0.62, 0.73, 0.92, 0.9);
             cr.set_line_width(1.0);
             cr.rectangle(xa + 0.5, arriba + 0.5, xb - xa - 1.0, alto_r - 1.0);
             let _ = cr.stroke();
@@ -3413,7 +3441,7 @@ impl Arreglo {
             && m.motor.looping.load(Relaxed)
         {
             let (a, b) = (m.motor.loop_start.load(Relaxed) as f64 / sr, m.motor.loop_end.load(Relaxed) as f64 / sr);
-            cr.set_source_rgba(0.70, 0.78, 0.65, 0.55);
+            cr.set_source_rgba(0.29, 0.48, 0.82, 0.55);
             redondeado(cr, x_de(a).max(CABECERA), 3.0, (x_de(b).min(ancho) - x_de(a).max(CABECERA)).max(0.0), 7.0, 3.0);
             let _ = cr.fill();
         }
@@ -3456,18 +3484,18 @@ impl Arreglo {
         self.dibujar_carriles(cr, ancho);
         // Botón «+ Agregar pistas» en la esquina de arriba de las cabeceras.
         redondeado(cr, 10.0, 4.0, CABECERA - 20.0, ALTO_COMPASES - 8.0, 6.0);
-        cr.set_source_rgba(0.70, 0.78, 0.65, 0.22);
+        cr.set_source_rgba(0.29, 0.48, 0.82, 0.22);
         let _ = cr.fill_preserve();
-        cr.set_source_rgba(0.91, 1.0, 0.85, 0.7);
+        cr.set_source_rgba(0.62, 0.73, 0.92, 0.7);
         cr.set_line_width(1.0);
         let _ = cr.stroke();
-        cr.set_source_rgb(0.91, 1.0, 0.85);
+        cr.set_source_rgb(0.62, 0.73, 0.92);
         texto(cr, 22.0, 17.5, "+  Agregar pistas", 10.5, true);
         // El rango elegido también en la regla.
         if let Some((a, b, _, _)) = self.rango.get() {
             let (xa, xb) = (x_de(a).max(CABECERA), x_de(b).min(ancho));
             if xb > xa {
-                cr.set_source_rgba(0.70, 0.78, 0.65, 0.45);
+                cr.set_source_rgba(0.29, 0.48, 0.82, 0.45);
                 cr.rectangle(xa, ALTO_COMPASES - 5.0, xb - xa, 4.0);
                 let _ = cr.fill();
             }
@@ -3504,7 +3532,7 @@ impl Arreglo {
                 cr.rectangle(0.0, y, CABECERA, h);
                 let _ = cr.fill();
                 // Chinche: la pista está fijada arriba.
-                cr.set_source_rgb(0.91, 1.0, 0.85);
+                cr.set_source_rgb(0.62, 0.73, 0.92);
                 cr.arc(CABECERA - 24.0, y + 12.0, 3.5, 0.0, 2.0 * PI);
                 let _ = cr.fill();
                 cr.rectangle(CABECERA - 24.75, y + 12.0, 1.5, 7.0);
@@ -3513,7 +3541,7 @@ impl Arreglo {
             let (r, g, b) = rgb(p.color);
             // Fila continua (como el carril): la elegida, teñida; una línea fina abajo.
             if elegida == Some(k) || p.marcada {
-                cr.set_source_rgba(0.70, 0.78, 0.65, if elegida == Some(k) { 0.16 } else { 0.11 });
+                cr.set_source_rgba(0.29, 0.48, 0.82, if elegida == Some(k) { 0.16 } else { 0.11 });
                 cr.rectangle(0.0, y, CABECERA, h);
                 let _ = cr.fill();
             }
@@ -3595,6 +3623,29 @@ impl Arreglo {
                     cr.clip();
                     cr.set_source_rgb(1.0, 1.0, 1.0);
                     texto(cr, px + 5.0, y + 41.0, &gr.nombre, 8.5, true);
+                    let _ = cr.restore();
+                }
+            }
+            // Inserts a la vista en la cabecera (si la pista es alta): los efectos y un lugar libre.
+            {
+                let (desde, n, xa, xb) = Self::ranuras_cabecera(y, h);
+                let mostrar = n.min(p.fx.len() + 1);
+                for i in 0..mostrar {
+                    let ry = desde + i as f64 * 17.0;
+                    let f = p.fx.get(i);
+                    let encendido = f.is_some_and(|f| !f.bypass.load(Relaxed));
+                    crate::perilla::ranura(cr, xa, ry, xb - xa, 15.0, f.map(|_| (encendido, (0.3, 0.9, 0.45))));
+                    let t = match f {
+                        Some(f) => f.nombre().to_string(),
+                        None if p.fx.len() > n - 1 && i == n - 1 => format!("+{} más", p.fx.len() - (n - 1)),
+                        None => "+  Agregar efecto".into(),
+                    };
+                    let t = if i == n - 1 && p.fx.len() > n { format!("+{} más", p.fx.len() - (n - 1)) } else { t };
+                    let _ = cr.save();
+                    cr.rectangle(xa, ry, xb - xa - 2.0, 15.0);
+                    cr.clip();
+                    cr.set_source_rgba(0.91, 0.91, 0.91, if f.is_some() { 0.95 } else { 0.5 });
+                    texto(cr, xa + if f.is_some() { 11.0 } else { 6.0 }, ry + 11.0, &t, 9.0, false);
                     let _ = cr.restore();
                 }
             }
@@ -3690,7 +3741,7 @@ impl Arreglo {
         }
         let _ = cr.restore();
         if alto_fijo > 0.0 {
-            cr.set_source_rgba(0.91, 1.0, 0.85, 0.6);
+            cr.set_source_rgba(0.62, 0.73, 0.92, 0.6);
             cr.rectangle(0.0, REGLA + alto_fijo - 1.0, CABECERA, 2.0);
             let _ = cr.fill();
         }

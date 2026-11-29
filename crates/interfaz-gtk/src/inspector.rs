@@ -21,7 +21,8 @@ fn fila(t: &str, control: &impl IsA<gtk::Widget>) -> Caja {
     let f = Caja::new(Orientation::Horizontal, 6);
     let l = Label::new(Some(t));
     l.add_css_class("info");
-    l.set_width_chars(10);
+    l.set_width_chars(11);
+    l.set_max_width_chars(11);
     l.set_xalign(0.0);
     f.append(&l);
     control.set_hexpand(true);
@@ -216,13 +217,14 @@ pub fn llenar(e: &Rc<App>, k: Option<usize>, caja: &Caja) {
         let db0 = 20.0 * (params.in_gain.get().max(1e-6) as f64).log10();
         let g = {
             let (p, e) = (params.clone(), e.clone());
-            crate::perilla::perilla("", (db0 + 24.0) / 48.0, 0.5, true, crate::perilla::ROJO, 78, [(0.0, "-24"), (0.25, "-12"), (0.5, "0"), (0.75, "+12"), (1.0, "+24")].iter().map(|(t, n)| (*t, n.to_string())).collect(), |v| format!("{:+.1} dB", v * 48.0 - 24.0), move |v| {
+            crate::perilla::perilla("GANANCIA", (db0 + 24.0) / 48.0, 0.5, true, crate::perilla::ROJO, 92, [(0.0, "-24"), (0.25, "-12"), (0.5, "0"), (0.75, "+12"), (1.0, "+24")].iter().map(|(t, n)| (*t, n.to_string())).collect(), |v| format!("{:+.1} dB", v * 48.0 - 24.0), move |v| {
                 p.in_gain.set(10f32.powf((v * 48.0 - 24.0) as f32 / 20.0));
                 e.cambios.set(true);
             })
         };
-        g.set_halign(Align::Start);
-        caja.append(&fila("Ganancia", &g));
+        // Del mismo tamaño que las de volumen y panorama, centrada.
+        g.set_halign(Align::Center);
+        caja.append(&g);
     }
 
     // Polaridad y retardo.
@@ -349,12 +351,11 @@ pub fn llenar(e: &Rc<App>, k: Option<usize>, caja: &Caja) {
         let agregar = Caja::new(Orientation::Horizontal, 4);
         agregar.add_css_class("linked");
         let destinos: Vec<(Option<usize>, String)> = buses.iter().filter(|(j, _)| !envios.iter().any(|en| en.0 == *j)).map(|(j, n)| (Some(*j), format!("→ {n}"))).chain([(None, "+ Bus nuevo".to_string())]).collect();
-        let flujo = gtk::FlowBox::new();
-        flujo.set_selection_mode(gtk::SelectionMode::None);
-        flujo.set_max_children_per_line(3);
+        // Un botón por destino, uno debajo del otro y todos del mismo ancho y alto.
+        let flujo = Caja::new(Orientation::Vertical, 4);
         for (destino, t) in destinos {
             let b = Button::with_label(&t);
-            b.add_css_class("chico");
+            b.set_hexpand(true);
             b.set_tooltip_text(Some("Agregar un envío (después del fader) a este bus"));
             let (e, c) = (e.clone(), caja.clone());
             b.connect_clicked(move |_| {
@@ -369,7 +370,7 @@ pub fn llenar(e: &Rc<App>, k: Option<usize>, caja: &Caja) {
                 avisar_cambio(&e);
                 llenar(&e, Some(k), &c);
             });
-            flujo.insert(&b, -1);
+            flujo.append(&b);
         }
         caja.append(&flujo);
     }
@@ -402,19 +403,16 @@ pub fn llenar(e: &Rc<App>, k: Option<usize>, caja: &Caja) {
         caja.append(&f);
     }
     let botones_cc = Caja::new(Orientation::Horizontal, 4);
-    let l_ap = Label::new(Some("Aprender"));
-    l_ap.add_css_class("info");
-    botones_cc.append(&l_ap);
+    botones_cc.set_homogeneous(true);
     for (texto, que) in [("Volumen", "vol"), ("Panorama", "pan")] {
         let b = Button::with_label(texto);
-        b.add_css_class("chico");
         b.set_hexpand(true);
         b.set_tooltip_text(Some("Después mueve una perilla o fader del teclado MIDI"));
         let e2 = e.clone();
         b.connect_clicked(move |_| e2.aprender(format!("{que}:{k}")));
         botones_cc.append(&b);
     }
-    caja.append(&botones_cc);
+    caja.append(&fila("Aprender", &botones_cc));
     // Inserts: diez lugares numerados (como en el mixer); cada efecto con su encendido y su nombre (abre la vista de
     // efectos del panel de abajo); los libres también la abren para agregar.
     let _ = n_fx;

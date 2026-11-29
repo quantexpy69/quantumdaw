@@ -852,12 +852,12 @@ impl Sync {
             cr.set_source_rgba(0.35, 0.55, 1.0, 0.15);
             cr.rectangle(x0, 0.0, x1 - x0, alto);
             let _ = cr.fill();
-            cr.set_source_rgba(0.91, 1.0, 0.85, 0.95);
+            cr.set_source_rgba(0.62, 0.73, 0.92, 0.95);
             cr.rectangle(x0, 0.0, 1.5, alto);
             cr.rectangle(x1 - 1.5, 0.0, 1.5, alto);
             cr.rectangle(x0, 0.0, x1 - x0, 3.0);
             let _ = cr.fill();
-            cr.set_source_rgb(0.91, 1.0, 0.85);
+            cr.set_source_rgb(0.62, 0.73, 0.92);
             cr.move_to(x0 + 6.0, alto - 8.0);
             let _ = cr.show_text(&format!("rango {:.2} s", (rb - ra) as f64 / sr));
         }
