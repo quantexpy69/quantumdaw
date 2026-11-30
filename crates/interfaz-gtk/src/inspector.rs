@@ -260,6 +260,36 @@ pub fn llenar(e: &Rc<App>, k: Option<usize>, caja: &Caja) {
             });
         }
         caja.append(&fila("Velocidad %", &vel));
+        // Propiedades MIDI en tiempo real: cambian cómo suenan las notas sin tocarlas.
+        const REJILLAS: [(u32, &str); 7] = [(0, "No"), (4, "1/4"), (8, "1/8"), (12, "1/8 tresillo"), (16, "1/16"), (24, "1/16 tresillo"), (32, "1/32")];
+        let nombres: Vec<&str> = REJILLAS.iter().map(|r| r.1).collect();
+        let cuant = gtk::DropDown::from_strings(&nombres);
+        cuant.set_selected(REJILLAS.iter().position(|r| r.0 == params.cuantizar.load(Relaxed)).unwrap_or(0) as u32);
+        cuant.set_tooltip_text(Some("Cuantizar en tiempo real: las notas suenan en la rejilla sin moverlas en la región"));
+        {
+            let (p, e) = (params.clone(), e.clone());
+            cuant.connect_selected_notify(move |d| {
+                p.cuantizar.store(REJILLAS.get(d.selected() as usize).map_or(0, |r| r.0), Relaxed);
+                e.cambios.set(true);
+            });
+        }
+        caja.append(&fila("Cuantizar", &cuant));
+        for (nombre, min, max, valor, ayuda, cual) in [
+            ("Fuerza %", 1.0, 100.0, params.cuantizar_fuerza.get(), "Cuánto se acercan las notas a la rejilla (100 % = justo encima)", 0),
+            ("Duración %", 5.0, 400.0, params.duracion.get(), "Largo de las notas: 50 % las acorta a la mitad, 200 % las alarga al doble", 1),
+        ] {
+            let s = gtk::Scale::with_range(Orientation::Horizontal, min, max, 1.0);
+            s.set_value(valor as f64);
+            s.set_draw_value(true);
+            s.set_value_pos(gtk::PositionType::Right);
+            s.set_tooltip_text(Some(ayuda));
+            let (p, e) = (params.clone(), e.clone());
+            s.connect_value_changed(move |s| {
+                if cual == 0 { p.cuantizar_fuerza.set(s.value() as f32) } else { p.duracion.set(s.value() as f32) }
+                e.cambios.set(true);
+            });
+            caja.append(&fila(nombre, &s));
+        }
     }
 
     // Salida: Master o un bus (los buses no salen a otro bus, así no hay ciclos).

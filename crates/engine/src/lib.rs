@@ -242,18 +242,20 @@ impl Clip {
         }
     }
 
-    /// Añade a `ev` los note on/off que caen en `[pos, end)` (offset dentro del bloque).
-    fn events(&self, pos: u64, end: u64, ev: &mut Events) {
+    /// Añade a `ev` los note on/off que caen en `[pos, end)` (offset dentro del bloque), con las
+    /// propiedades MIDI en tiempo real de la pista (`prop`).
+    fn events(&self, pos: u64, end: u64, ev: &mut Events, prop: PropMidi) {
         let Source::Midi(notes) = &self.src else {
             return;
         };
         let origin = self.origin();
         for n in notes.iter() {
-            let on = origin + n.start as i64;
-            let off = (on + n.len as i64).min(self.end() as i64);
-            if on < self.start as i64 || on >= self.end() as i64 {
+            let original = origin + n.start as i64;
+            if original < self.start as i64 || original >= self.end() as i64 {
                 continue;
             }
+            let (on, off) = prop.aplicar(original, n.len as i64);
+            let off = off.min(self.end() as i64).max(on + 1);
             if (pos as i64..end as i64).contains(&on) {
                 let at = (on - pos as i64) as usize;
                 ev.push(at, [0xB0, CC_GANANCIA, n.gain.min(127)]);
@@ -264,6 +266,45 @@ impl Clip {
                 ev.push((off - pos as i64) as usize, [0x80, n.key, 0]);
             }
         }
+    }
+}
+
+/// Propiedades MIDI en tiempo real de una pista para un bloque: rejilla de cuantizar (frames, 0 =
+/// no), fuerza (0..1) y factor de duración.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PropMidi {
+    pub rejilla: f64,
+    pub fuerza: f64,
+    pub duracion: f64,
+}
+
+impl Default for PropMidi {
+    fn default() -> Self {
+        Self { rejilla: 0.0, fuerza: 1.0, duracion: 1.0 }
+    }
+}
+
+impl PropMidi {
+    /// Las de los parámetros de una pista, al tempo `bpm` y frecuencia `sr`.
+    pub fn de(p: &Params, sr: f64, bpm: f32) -> Self {
+        let div = p.cuantizar.load(Relaxed);
+        Self {
+            rejilla: if div == 0 { 0.0 } else { sr * 60.0 / bpm.max(1.0) as f64 * 4.0 / div as f64 },
+            fuerza: (p.cuantizar_fuerza.get() as f64 / 100.0).clamp(0.0, 1.0),
+            duracion: (p.duracion.get() as f64 / 100.0).clamp(0.05, 4.0),
+        }
+    }
+
+    /// Inicio y final de una nota que empieza en `on` y dura `largo` (frames).
+    pub fn aplicar(&self, on: i64, largo: i64) -> (i64, i64) {
+        let inicio = if self.rejilla > 0.0 {
+            let q = (on as f64 / self.rejilla).round() * self.rejilla;
+            (on as f64 + (q - on as f64) * self.fuerza).round().max(0.0) as i64
+        } else {
+            on
+        };
+        let largo = ((largo as f64 * self.duracion).round() as i64).max(1);
+        (inicio, inicio + largo)
     }
 }
 
@@ -312,6 +353,12 @@ pub struct Params {
     /// Instrumento: semitonos que se suben o bajan las notas y cambio de velocidad (−100..+100 %).
     pub transponer: AtomicI32,
     pub velocidad: AtomicF32,
+    /// Propiedades MIDI en tiempo real (no tocan las notas guardadas): cuantizar a 1/n de redonda
+    /// (0 = no; 12 y 24 son tresillos de corchea y semicorchea), con qué fuerza (0..100 %), y
+    /// duración de las notas (% de su largo; 100 = como están).
+    pub cuantizar: AtomicU32,
+    pub cuantizar_fuerza: AtomicF32,
+    pub duracion: AtomicF32,
     /// Multiplicador del VCA que controla la pista (1 = sin VCA; 0 = VCA en mute).
     pub vca: AtomicF32,
     /// Ganancias efectivas L/R y de monitoreo del bloque anterior (suavizado sin clics).
@@ -412,6 +459,9 @@ impl Default for Params {
             retardo: AtomicI64::new(0),
             transponer: AtomicI32::new(0),
             velocidad: AtomicF32::new(0.0),
+            cuantizar: AtomicU32::new(0),
+            cuantizar_fuerza: AtomicF32::new(100.0),
+            duracion: AtomicF32::new(100.0),
             vca: AtomicF32::new(1.0),
             in_meter: Default::default(),
             meter: Default::default(),
@@ -1420,7 +1470,8 @@ impl Engine {
                 let mut ev = Events::new();
                 if cx.playing && pos_clips >= 0 {
                     let fin = (cx.end as i64 - p.retardo.load(Relaxed)).max(0) as u64;
-                    node.clips.iter().for_each(|c| c.events(pos_clips as u64, fin, &mut ev));
+                    let prop = PropMidi::de(p, self.sample_rate as f64, tempo::bpm_at(&self.tempo.load(), pos_clips as f64));
+                    node.clips.iter().for_each(|c| c.events(pos_clips as u64, fin, &mut ev, prop));
                 }
                 if listening {
                     // Solo lo del teclado que eligió la pista (lo de QUANTUM llega siempre).
@@ -1780,6 +1831,45 @@ fn callback(e: Arc<Engine>, ch: usize, mut r: Rings) -> impl FnMut(&mut [f32], &
             let antes = e.carga.get();
             e.carga.set(if ahora > antes { ahora } else { antes + (ahora - antes) * 0.05 });
         }
+    }
+}
+
+#[cfg(test)]
+mod pruebas_prop_midi {
+    use super::*;
+
+    #[test]
+    fn cuantizar_y_duracion_en_tiempo_real() {
+        // 120 BPM a 48 kHz: una negra = 24000 frames; a 1/16, la rejilla es de 6000.
+        let p = Params::default();
+        assert_eq!(PropMidi::de(&p, 48_000.0, 120.0).aplicar(6100, 1000), (6100, 7100));
+        p.cuantizar.store(16, Relaxed);
+        let prop = PropMidi::de(&p, 48_000.0, 120.0);
+        assert_eq!(prop.rejilla, 6000.0);
+        assert_eq!(prop.aplicar(6100, 1000), (6000, 7000));
+        assert_eq!(prop.aplicar(8900, 1000), (6000, 7000));
+        assert_eq!(prop.aplicar(9100, 1000), (12000, 13000));
+        // A mitad de fuerza: la mitad del camino.
+        p.cuantizar_fuerza.set(50.0);
+        assert_eq!(PropMidi::de(&p, 48_000.0, 120.0).aplicar(6400, 1000), (6200, 7200));
+        // Duración al 50 %.
+        p.cuantizar.store(0, Relaxed);
+        p.duracion.set(50.0);
+        assert_eq!(PropMidi::de(&p, 48_000.0, 120.0).aplicar(100, 1000), (100, 600));
+        // En la región: la nota corrida suena una sola vez, en su lugar nuevo.
+        p.duracion.set(100.0);
+        p.cuantizar.store(16, Relaxed);
+        p.cuantizar_fuerza.set(100.0);
+        let notas = vec![Note { start: 6100, len: 1000, key: 60, vel: 100, gain: 100, attack: 0 }];
+        let c = Clip::new(Source::Midi(Arc::new(notas)), 0, 48_000);
+        let prop = PropMidi::de(&p, 48_000.0, 120.0);
+        let mut ons = vec![];
+        for b in (0..48_000u64).step_by(512) {
+            let mut ev = Events::new();
+            c.events(b, b + 512, &mut ev, prop);
+            ons.extend(ev.as_slice().iter().filter(|e| e.1[0] == 0x90).map(|e| b + e.0 as u64));
+        }
+        assert_eq!(ons, vec![6000]);
     }
 }
 

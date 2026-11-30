@@ -137,6 +137,8 @@ mod tests {
         t.params.gain.set(0.5);
         t.params.pan.set(-0.25);
         t.params.invert.store(true, Relaxed);
+        t.params.cuantizar.store(16, Relaxed);
+        t.params.duracion.set(50.0);
         t.alto = 140.0;
         t.envios = vec![(3, 0.7)];
         t.grupo = Some(1);
@@ -149,6 +151,9 @@ mod tests {
         assert!((p.params.gain.get() - 0.5).abs() < 1e-6);
         assert!((p.params.pan.get() + 0.25).abs() < 1e-6);
         assert!(p.params.invert.load(Relaxed));
+        assert_eq!(p.params.cuantizar.load(Relaxed), 16);
+        assert_eq!(p.params.duracion.get(), 50.0);
+        assert_eq!(p.params.cuantizar_fuerza.get(), 100.0);
         assert_eq!(p.alto, 140.0);
         assert_eq!(p.fx.len(), 1);
         // El ruteo no viaja con el preset.

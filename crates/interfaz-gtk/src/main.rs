@@ -1677,8 +1677,8 @@ fn construir(app: &Application) {
     insp_caja.set_margin_end(10);
     insp_caja.set_margin_bottom(10);
     let insp_desplazar = gtk::ScrolledWindow::new();
-    // Si se lo achica más que su contenido, aparece la barra de lado en vez de impedirlo.
-    insp_desplazar.set_policy(gtk::PolicyType::Automatic, gtk::PolicyType::Automatic);
+    // Nunca de costado: el panel toma el ancho que pide su contenido (así nada queda cortado).
+    insp_desplazar.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
     insp_desplazar.set_vexpand(true);
     insp_desplazar.set_child(Some(&insp_caja));
     // QUANTUM_INSPECTOR_FIN: el inspector abierto y desplazado hasta abajo (capturas).

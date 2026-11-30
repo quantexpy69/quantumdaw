@@ -345,6 +345,9 @@ pub fn pista_de(i: usize, ts: &TrackState, dir: &Path, sr: u32, cargados: &mut H
         pista.params.retardo.store((ts.retardo_ms / 1000.0 * sr as f32) as i64, Relaxed);
         pista.params.transponer.store(ts.transponer.clamp(-48, 48), Relaxed);
         pista.params.velocidad.set(ts.velocidad.clamp(-100.0, 100.0));
+        pista.params.cuantizar.store(ts.midi_cuantizar.min(64), Relaxed);
+        pista.params.cuantizar_fuerza.set(if ts.midi_fuerza > 0.0 { ts.midi_fuerza.clamp(1.0, 100.0) } else { 100.0 });
+        pista.params.duracion.set(if ts.midi_duracion > 0.0 { ts.midi_duracion.clamp(5.0, 400.0) } else { 100.0 });
         pista.auto_apagada = ts.auto_apagada;
         {
             use crate::pista::*;
@@ -673,6 +676,10 @@ pub fn estado_de(t: &Pista, sr: u32) -> TrackState {
     ts.retardo_ms = t.params.retardo.load(Relaxed) as f32 / sr as f32 * 1000.0;
     ts.transponer = t.params.transponer.load(Relaxed);
     ts.velocidad = t.params.velocidad.get();
+    ts.midi_cuantizar = t.params.cuantizar.load(Relaxed);
+    let (fuerza, duracion) = (t.params.cuantizar_fuerza.get(), t.params.duracion.get());
+    ts.midi_fuerza = if (fuerza - 100.0).abs() < 0.01 { 0.0 } else { fuerza };
+    ts.midi_duracion = if (duracion - 100.0).abs() < 0.01 { 0.0 } else { duracion };
     ts.teclado = t.teclado.clone().unwrap_or_default();
     ts.auto_apagada = t.auto_apagada;
     ts.auto_mode = match t.modo_auto {

@@ -294,6 +294,14 @@ pub struct TrackState {
     pub transponer: i32,
     #[serde(default, skip_serializing_if = "es_cero")]
     pub velocidad: f32,
+    /// Propiedades MIDI en tiempo real: cuantizar a 1/n de redonda (0 = no), su fuerza (%, 0 = 100)
+    /// y la duración de las notas (%, 0 = 100).
+    #[serde(default, skip_serializing_if = "es_cero_u32")]
+    pub midi_cuantizar: u32,
+    #[serde(default, skip_serializing_if = "es_cero")]
+    pub midi_fuerza: f32,
+    #[serde(default, skip_serializing_if = "es_cero")]
+    pub midi_duracion: f32,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub auto_apagada: bool,
     /// Curva de tono de la pista (segundos, semitonos): cambia el tono de sus regiones de audio.
@@ -552,4 +560,8 @@ impl Project {
 
 fn is_cero(v: &f32) -> bool {
     *v == 0.0
+}
+
+fn es_cero_u32(v: &u32) -> bool {
+    *v == 0
 }
