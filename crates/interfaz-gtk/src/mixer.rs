@@ -574,15 +574,13 @@ impl Mixer {
                 }
             }
             Zona::Auto => {
-                // Modo de automatización: leer → escribir → apagada → leer.
+                // Modo de automatización (cicla por los seis).
                 if let Some(k) = tira
                     && let Some(p) = self.e.pistas.borrow_mut().get_mut(k)
                 {
-                    (p.auto_apagada, p.auto_escribir) = match (p.auto_apagada, p.auto_escribir) {
-                        (false, false) => (false, true),
-                        (false, true) => (true, false),
-                        _ => (false, false),
-                    };
+                    // Leer → Touch → Latch → Escribir → Trim → Apagada → Leer.
+                    let m = (p.modo_auto + 1) % nucleo::pista::MODOS_AUTO.len() as u8;
+                    p.poner_modo_auto(m);
                     p.params.auto_read.store(!p.auto_apagada && p.tiene_auto(), Relaxed);
                     self.e.cambios.set(true);
                 }
@@ -684,7 +682,7 @@ impl Mixer {
             }
             let c = p.color;
             let rgb = (((c >> 16) & 255) as f64 / 255.0, ((c >> 8) & 255) as f64 / 255.0, (c & 255) as f64 / 255.0);
-            let auto = if p.auto_escribir { "escribir" } else if p.auto_apagada { "apagada" } else { "leer" };
+            let auto = nucleo::pista::MODOS_AUTO[(p.modo_auto as usize).min(5)];
             self.tira(cr, x0, ANCHO, alto, &InfoTira { nombre: &p.nombre, numero: Some(k + 1), color: rgb, params: &p.params, nivel: niveles.get(k).copied().unwrap_or(0.0), elegida: elegida == Some(k), con_botones: true, fx: Some(&p.fx), io: Some((entrada_de(&pistas, k), salida_de(&pistas, k))), auto: Some(auto), envios: envios_de(&pistas, k) });
             // Grupo: una franja de su color bajo el color de la pista, continua entre sus tiras.
             if let Some(g) = p.grupo.and_then(|g| self.e.grupos.borrow().get(g).map(|g| g.color)) {
@@ -794,7 +792,7 @@ impl Mixer {
         if let (Some(y0), Some(modo)) = (d.auto_y, t.auto) {
             seccion(cr, x0, w, y0, "AUTO");
             casilla(cr, x0, w, y0 + ETIQ, modo, None, true);
-            if modo == "escribir" {
+            if modo != "Leer" && modo != "Apagada" {
                 cr.set_source_rgb(0.90, 0.30, 0.25);
                 cr.arc(x0 + w - 13.0, y0 + ETIQ + 7.5, 2.5, 0.0, 2.0 * PI);
                 let _ = cr.fill();

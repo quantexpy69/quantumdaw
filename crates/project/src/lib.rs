@@ -317,7 +317,7 @@ pub struct TrackState {
     pub playlists: Vec<PlaylistState>,
     /// Polaridad invertida.
     pub invert: bool,
-    /// Modo de automatización: 0 Lectura, 1 Apagado, 2 Toque, 3 Retención, 4 Escritura.
+    /// Modo de automatización: 0 Lectura, 1 Apagado, 2 Toque, 3 Retención, 4 Escritura, 5 Trim.
     pub auto_mode: u8,
     /// Proxy (render previo al fader en Proxies/) y la firma del contenido con que se generó.
     pub proxy_file: String,

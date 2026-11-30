@@ -108,6 +108,9 @@ pub struct Pista {
     pub auto_apagada: bool,
     /// Automatización en «Escribir»: mientras suena, el volumen (y el panorama) quedan como puntos.
     pub auto_escribir: bool,
+    /// Modo de automatización (`AUTO_LEER`… `AUTO_APAGADA`); `auto_apagada` y `auto_escribir`
+    /// se derivan de él con `poner_modo_auto`.
+    pub modo_auto: u8,
     /// Entrada de la interfaz que graba y escucha (pistas de audio) y teclado MIDI que la toca
     /// (pistas de instrumento; `None`: todos).
     pub entrada: EntradaAudio,
@@ -472,6 +475,33 @@ pub fn crear_bus_de_carpeta(pistas: &mut Vec<Pista>, carpetas: &[Carpeta], c: us
 
 /// Las pistas de una carpeta con bus salen a él (guardando la salida que tenían); las que salieron
 /// de la carpeta vuelven a su salida de antes. El bus toma el nombre de su carpeta.
+/// Mueve las pistas `mover` (índices) para que queden juntas antes de la que estaba en `destino`
+/// (`pistas.len()`: al final), en el orden que tenían. Corrige las salidas y los envíos a buses que
+/// apuntan por índice. Devuelve, por cada índice viejo, su índice nuevo.
+pub fn mover_pistas(pistas: &mut Vec<Pista>, mover: &[usize], destino: usize) -> Vec<usize> {
+    let n = pistas.len();
+    let mut elegidas: Vec<usize> = mover.iter().copied().filter(|&k| k < n).collect();
+    elegidas.sort_unstable();
+    elegidas.dedup();
+    let destino = destino.min(n);
+    let resto = |rango: std::ops::Range<usize>| rango.filter(|k| !elegidas.contains(k)).collect::<Vec<_>>();
+    let orden: Vec<usize> = resto(0..destino).into_iter().chain(elegidas.iter().copied()).chain(resto(destino..n)).collect();
+    let mut nuevo = vec![0; n];
+    for (i, &viejo) in orden.iter().enumerate() {
+        nuevo[viejo] = i;
+    }
+    let mut viejas: Vec<Option<Pista>> = std::mem::take(pistas).into_iter().map(Some).collect();
+    *pistas = orden.iter().map(|&k| viejas[k].take().expect("cada pista una vez")).collect();
+    for p in pistas.iter_mut() {
+        p.salida = p.salida.map(|s| nuevo.get(s).copied().unwrap_or(s));
+        p.salida_antes = p.salida_antes.map(|a| a.map(|s| nuevo.get(s).copied().unwrap_or(s)));
+        for e in p.envios.iter_mut() {
+            e.0 = nuevo.get(e.0).copied().unwrap_or(e.0);
+        }
+    }
+    nuevo
+}
+
 pub fn rutear_carpetas(pistas: &mut [Pista], carpetas: &[Carpeta]) {
     let buses: Vec<Option<usize>> = (0..carpetas.len()).map(|c| bus_de_carpeta(pistas, c)).collect();
     for (c, b) in buses.iter().enumerate() {
@@ -606,7 +636,36 @@ pub enum TipoPista {
 }
 
 /// Alto de una pista nueva y límites al cambiarlo con Ctrl+rueda.
+/// Modos de automatización: leer, Touch (escribe mientras se mueve), Latch (escribe desde que se
+/// mueve hasta parar), Escribir (todo el paso), Trim (sube o baja la curva que había) y apagada.
+pub const AUTO_LEER: u8 = 0;
+pub const AUTO_TOUCH: u8 = 1;
+pub const AUTO_LATCH: u8 = 2;
+pub const AUTO_ESCRIBIR: u8 = 3;
+pub const AUTO_TRIM: u8 = 4;
+pub const AUTO_APAGADA: u8 = 5;
+pub const MODOS_AUTO: [&str; 6] = ["Leer", "Touch", "Latch", "Escribir", "Trim", "Apagada"];
+
+impl Pista {
+    pub fn poner_modo_auto(&mut self, m: u8) {
+        self.modo_auto = m.min(AUTO_APAGADA);
+        self.auto_apagada = self.modo_auto == AUTO_APAGADA;
+        self.auto_escribir = matches!(self.modo_auto, AUTO_TOUCH | AUTO_LATCH | AUTO_ESCRIBIR | AUTO_TRIM);
+    }
+}
+
 pub const ALTO_PISTA: f32 = 92.0;
+/// Altos con nombre (como los de una consola): del más chico al más grande.
+pub const ALTOS: [(&str, f32); 7] = [("Micro", 40.0), ("Mini", 52.0), ("Chico", 70.0), ("Mediano", 92.0), ("Grande", 140.0), ("Jumbo", 220.0), ("Extremo", 320.0)];
+
+/// El alto con nombre siguiente (`paso` = 1) o anterior (−1) al alto `actual`.
+pub fn alto_vecino(actual: f32, paso: i32) -> f32 {
+    let i = ALTOS.iter().position(|&(_, h)| h >= actual - 0.5).unwrap_or(ALTOS.len() - 1) as i32;
+    // Si no estaba justo en uno, el «siguiente» es ese mismo.
+    let exacto = ALTOS.get(i as usize).is_some_and(|&(_, h)| (h - actual).abs() < 0.5);
+    let j = if paso > 0 { if exacto { i + 1 } else { i } } else { i - 1 };
+    ALTOS[j.clamp(0, ALTOS.len() as i32 - 1) as usize].1
+}
 
 pub const ALTO_MIN: f32 = 40.0;
 
@@ -639,6 +698,7 @@ impl Pista {
             auto_visible: false,
             auto_apagada: false,
             auto_escribir: false,
+            modo_auto: AUTO_LEER,
             auto_param: 0,
             entrada: EntradaAudio::Estereo(0),
             teclado: None,
@@ -784,5 +844,22 @@ mod pruebas_grupos {
         assert_eq!(g.len(), 1);
         assert_eq!((p[1].grupo, p[2].grupo, p[3].grupo), (None, Some(0), Some(0)));
         assert_eq!(g[0].nombre, "Grupo 2");
+    }
+
+    #[test]
+    fn mover_pistas_corrige_salidas_y_envios() {
+        let mut v: Vec<Pista> = (0..4).map(|i| Pista::nueva(format!("P{i}"), 0, TipoPista::Audio, vec![])).collect();
+        v[0].salida = Some(3);
+        v[1].envios = vec![(3, 0.5)];
+        // La 3 (un bus) pasa al principio.
+        let nuevo = mover_pistas(&mut v, &[3], 0);
+        assert_eq!(nuevo, vec![1, 2, 3, 0]);
+        assert_eq!(v.iter().map(|p| p.nombre.as_str()).collect::<Vec<_>>(), ["P3", "P0", "P1", "P2"]);
+        assert_eq!(v[1].salida, Some(0));
+        assert_eq!(v[2].envios[0].0, 0);
+        // Dos juntas (0 y 1) al final, en su orden.
+        mover_pistas(&mut v, &[0, 1], 4);
+        assert_eq!(v.iter().map(|p| p.nombre.as_str()).collect::<Vec<_>>(), ["P1", "P2", "P3", "P0"]);
+        assert_eq!(v[0].envios[0].0, 2);
     }
 }

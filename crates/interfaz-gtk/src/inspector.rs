@@ -128,25 +128,14 @@ pub fn llenar(e: &Rc<App>, k: Option<usize>, caja: &Caja) {
         // Panel negro de equipo; el color de la pista, como una franja arriba.
         let (r, g, b) = ((color >> 16) & 255, (color >> 8) & 255, color & 255);
         let prov = gtk::CssProvider::new();
-        prov.load_from_string(&format!("box {{ border-top: 3px solid rgb({r},{g},{b}); }}"));
+        prov.load_from_string(&format!("box {{ border-left: 4px solid rgb({r},{g},{b}); }}"));
         #[allow(deprecated)]
         tarjeta.style_context().add_provider(&prov, gtk::STYLE_PROVIDER_PRIORITY_USER);
     }
     tarjeta.append(&cabecera);
+    tarjeta.append(&botones_rims(e, k, &params));
     tarjeta.append(&tira_mini(e, k, &params, color));
-    // Tornillos en las esquinas, encima del panel.
-    let marco = gtk::Overlay::new();
-    marco.set_child(Some(&tarjeta));
-    let tornillos = gtk::DrawingArea::new();
-    tornillos.set_can_target(false);
-    tornillos.set_draw_func(|_, cr, w, h| {
-        let (w, h) = (w as f64, h as f64);
-        for (x, y) in [(7.0, 12.0), (w - 7.0, 12.0), (7.0, h - 7.0), (w - 7.0, h - 7.0)] {
-            crate::perilla::tornillo(cr, x, y);
-        }
-    });
-    marco.add_overlay(&tornillos);
-    caja.append(&marco);
+    caja.append(&tarjeta);
     // Color de la pista.
     let colores = gtk::FlowBox::new();
     colores.set_selection_mode(gtk::SelectionMode::None);
@@ -175,17 +164,14 @@ pub fn llenar(e: &Rc<App>, k: Option<usize>, caja: &Caja) {
     // Automatización: leerla o apagarla (queda guardada, solo no suena).
     // Escribir: mientras suena, lo que se mueve con una perilla MIDI queda como puntos (al grabar en
     // la pista armada se escribe igual, sin elegirlo).
-    let auto = gtk::DropDown::from_strings(&["Leer", "Apagada", "Escribir"]);
-    auto.set_selected({
-        let p = &e.pistas.borrow()[k];
-        if p.auto_escribir { 2 } else if p.auto_apagada { 1 } else { 0 }
-    });
+    let auto = gtk::DropDown::from_strings(&nucleo::pista::MODOS_AUTO);
+    auto.set_selected(e.pistas.borrow()[k].modo_auto as u32);
+    auto.set_tooltip_text(Some("Leer: la curva mueve fader y panorama · Touch: escribe mientras mueves y vuelve al soltar · Latch: escribe desde que mueves hasta parar · Escribir: graba todo el paso · Trim: sube o baja la curva que había · Apagada: no suena"));
     {
         let e = e.clone();
         auto.connect_selected_notify(move |d| {
             if let Some(p) = e.pistas.borrow_mut().get_mut(k) {
-                p.auto_apagada = d.selected() == 1;
-                p.auto_escribir = d.selected() == 2;
+                p.poner_modo_auto(d.selected() as u8);
             }
             e.reconstruir();
             avisar_cambio(&e);
@@ -217,14 +203,12 @@ pub fn llenar(e: &Rc<App>, k: Option<usize>, caja: &Caja) {
         let db0 = 20.0 * (params.in_gain.get().max(1e-6) as f64).log10();
         let g = {
             let (p, e) = (params.clone(), e.clone());
-            crate::perilla::perilla("GANANCIA", (db0 + 24.0) / 48.0, 0.5, true, crate::perilla::ROJO, 92, [(0.0, "-24"), (0.25, "-12"), (0.5, "0"), (0.75, "+12"), (1.0, "+24")].iter().map(|(t, n)| (*t, n.to_string())).collect(), |v| format!("{:+.1} dB", v * 48.0 - 24.0), move |v| {
-                p.in_gain.set(10f32.powf((v * 48.0 - 24.0) as f32 / 20.0));
+            deslizador(-24.0, 24.0, db0, 0.0, |v| format!("{v:+.1} dB"), move |v| {
+                p.in_gain.set(10f32.powf(v as f32 / 20.0));
                 e.cambios.set(true);
             })
         };
-        // Del mismo tamaño que las de volumen y panorama, centrada.
-        g.set_halign(Align::Center);
-        caja.append(&g);
+        caja.append(&fila("Ganancia", &g));
     }
 
     // Polaridad y retardo.
@@ -842,36 +826,101 @@ fn tira_mini(e: &Rc<App>, k: usize, params: &std::sync::Arc<engine::Params>, col
             None => gtk::glib::ControlFlow::Break,
         });
     }
-    // Volumen y panorama: perillas de consola en el color de la pista, una al lado de la otra.
+    // Volumen y panorama: barras horizontales con su valor al lado (doble clic: 0 dB / centro).
     let _ = color;
-    let fila = Caja::new(Orientation::Horizontal, 18);
-    fila.set_halign(Align::Center);
     let vol = {
         let (p, e) = (params.clone(), e.clone());
-        crate::perilla::perilla("VOLUMEN", engine::fader_pos(params.gain.get()) as f64, engine::fader_pos(1.0) as f64, false, crate::perilla::PIZARRA, 92, marcas_volumen(), |v| format!("{} dB", db_txt(engine::fader_gain(v as f32))), move |v| {
+        deslizador(0.0, 1.0, engine::fader_pos(params.gain.get()) as f64, engine::fader_pos(1.0) as f64, |v| format!("{} dB", db_txt(engine::fader_gain(v as f32))), move |v| {
             p.gain.set(engine::fader_gain(v as f32));
             e.cambios.set(true);
         })
     };
-    let texto_pan = |v: f64| {
-        let v = v * 2.0 - 1.0;
-        if v.abs() < 0.02 { "C".to_string() } else if v < 0.0 { format!("L{:.0}", -v * 100.0) } else { format!("R{:.0}", v * 100.0) }
-    };
     let pan = {
         let (p, e) = (params.clone(), e.clone());
-        crate::perilla::perilla("PANORAMA", (params.pan.get() as f64 + 1.0) / 2.0, 0.5, true, crate::perilla::GRAFITO, 92, vec![(0.0, "L".into()), (0.5, "C".into()), (1.0, "R".into())], texto_pan, move |v| {
-            p.pan.set((v * 2.0 - 1.0) as f32);
+        deslizador(-1.0, 1.0, params.pan.get() as f64, 0.0, |v| if v.abs() < 0.02 { "C".to_string() } else if v < 0.0 { format!("L {:.0}", -v * 100.0) } else { format!("R {:.0}", v * 100.0) }, move |v| {
+            p.pan.set(v as f32);
             e.cambios.set(true);
         })
     };
-    fila.append(&vol);
-    fila.append(&pan);
-    caja.append(&fila);
+    caja.append(&fila("Volumen", &vol));
+    caja.append(&fila("Panorama", &pan));
     caja.append(&vu);
     caja
 }
 
+/// Una barra horizontal con su valor a la derecha (doble clic: vuelve a `defecto`).
+fn deslizador(min: f64, max: f64, valor: f64, defecto: f64, texto: impl Fn(f64) -> String + 'static, cambio: impl Fn(f64) + 'static) -> Caja {
+    let f = Caja::new(Orientation::Horizontal, 8);
+    let s = gtk::Scale::with_range(Orientation::Horizontal, min, max, (max - min) / 200.0);
+    s.set_draw_value(false);
+    s.set_value(valor);
+    s.set_hexpand(true);
+    s.add_css_class("insp-barra");
+    let v = Label::new(Some(&texto(valor)));
+    v.add_css_class("insp-lectura");
+    v.set_width_chars(6);
+    s.set_size_request(90, -1);
+    {
+        let v = v.clone();
+        s.connect_value_changed(move |s| {
+            v.set_text(&texto(s.value()));
+            cambio(s.value());
+        });
+    }
+    let doble = gtk::GestureClick::new();
+    doble.set_button(1);
+    {
+        let s = s.clone();
+        doble.connect_pressed(move |_, n, _, _| {
+            if n == 2 {
+                s.set_value(defecto);
+            }
+        });
+    }
+    s.add_controller(doble);
+    f.append(&s);
+    f.append(&v);
+    f
+}
+
+/// Botones R (grabar), I (entrada), M (silencio) y S (solo), los cuatro iguales y bien a la vista.
+/// En un grupo, cambian todas sus pistas (como en la cabecera y el mixer).
+fn botones_rims(e: &Rc<App>, k: usize, params: &std::sync::Arc<engine::Params>) -> Caja {
+    let fila = Caja::new(Orientation::Horizontal, 6);
+    fila.set_homogeneous(true);
+    let campos: [(&str, &str, &str, fn(&engine::Params) -> &std::sync::atomic::AtomicBool); 4] = [
+        ("R", "rims-r", "Armar para grabar", |p| &p.arm),
+        ("I", "rims-i", "Escuchar la entrada", |p| &p.monitor),
+        ("M", "rims-m", "Silenciar", |p| &p.mute),
+        ("S", "rims-s", "Solo", |p| &p.solo),
+    ];
+    for (letra, clase, ayuda, campo) in campos {
+        let b = gtk::ToggleButton::with_label(letra);
+        b.add_css_class("rims");
+        b.add_css_class(clase);
+        b.set_tooltip_text(Some(ayuda));
+        b.set_active(campo(params).load(Relaxed));
+        let e = e.clone();
+        b.connect_toggled(move |b| {
+            let v = b.is_active();
+            let mut todas = e.grupo_de(k);
+            if todas.is_empty() {
+                todas.push(k);
+            }
+            for i in todas {
+                if let Some(p) = e.pistas.borrow().get(i) {
+                    campo(&p.params).store(v, Relaxed);
+                }
+            }
+            e.cambios.set(true);
+        });
+        fila.append(&b);
+    }
+    fila
+}
+
 /// Números de la escala de volumen (en la posición del fader).
+#[allow(dead_code)]
 fn marcas_volumen() -> Vec<(f64, String)> {
     [(-144.0, "-∞"), (-24.0, "-24"), (-12.0, "-12"), (-6.0, "-6"), (0.0, "0"), (6.0, "+6")]
         .iter()

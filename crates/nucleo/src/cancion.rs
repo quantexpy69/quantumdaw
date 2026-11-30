@@ -346,6 +346,20 @@ pub fn pista_de(i: usize, ts: &TrackState, dir: &Path, sr: u32, cargados: &mut H
         pista.params.transponer.store(ts.transponer.clamp(-48, 48), Relaxed);
         pista.params.velocidad.set(ts.velocidad.clamp(-100.0, 100.0));
         pista.auto_apagada = ts.auto_apagada;
+        {
+            use crate::pista::*;
+            // En el archivo: 0 lectura, 1 apagado, 2 toque, 3 retención, 4 escritura, 5 trim.
+            let m = match ts.auto_mode {
+                1 => AUTO_APAGADA,
+                2 => AUTO_TOUCH,
+                3 => AUTO_LATCH,
+                4 => AUTO_ESCRIBIR,
+                5 => AUTO_TRIM,
+                _ if ts.auto_apagada => AUTO_APAGADA,
+                _ => AUTO_LEER,
+            };
+            pista.poner_modo_auto(m);
+        }
         pista.tono_auto = ts.tono_auto.iter().map(|&(t, st)| ((t * sr as f64) as u64, ((st + 12.0) / 24.0).clamp(0.0, 1.0))).collect();
         // Entrada de la interfaz (mono o par estéreo) y teclado MIDI de la pista.
         pista.entrada = crate::pista::EntradaAudio::de_proyecto(ts.input, ts.kind != TrackKind::AudioMono);
@@ -657,6 +671,14 @@ pub fn guardar(dir: &Path, a: &Ajustes, pistas: &[Pista], sr: u32) -> anyhow::Re
             ts.velocidad = t.params.velocidad.get();
             ts.teclado = t.teclado.clone().unwrap_or_default();
             ts.auto_apagada = t.auto_apagada;
+            ts.auto_mode = match t.modo_auto {
+                crate::pista::AUTO_APAGADA => 1,
+                crate::pista::AUTO_TOUCH => 2,
+                crate::pista::AUTO_LATCH => 3,
+                crate::pista::AUTO_ESCRIBIR => 4,
+                crate::pista::AUTO_TRIM => 5,
+                _ => 0,
+            };
             if t.tipo == TipoPista::Audio {
                 ts.input = t.entrada.a_proyecto().0;
                 if let crate::pista::EntradaAudio::Mono(_) = t.entrada {

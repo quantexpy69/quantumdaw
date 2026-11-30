@@ -70,17 +70,23 @@ const BORDE: f64 = 5.0;
 pub const CABECERA: f64 = 220.0;
 /// Donde empiezan los botones R · FX · I · A · M · S de la cabecera (deja lugar al vúmetro).
 const BOTONES: f64 = CABECERA - 184.0;
+/// Cajas de vista y modo de automatización en la cabecera: ancho total y dónde van (desde arriba).
+const CAJAS_ANCHO: f64 = 112.0;
+const CAJAS_Y: f64 = 34.0;
+
 /// Lado del botón que borra una toma (en su cabecera).
 const BORRAR_TOMA: f64 = 16.0;
 
 /// Alto de la regla de compases y de cada carril chico de arriba (acordes y tempo).
 const ALTO_COMPASES: f64 = 26.0;
 const CARRIL: f64 = 22.0;
-const Y_MARCAS: f64 = ALTO_COMPASES;
-const Y_ACORDES: f64 = ALTO_COMPASES + CARRIL;
-const Y_TEMPO: f64 = ALTO_COMPASES + 2.0 * CARRIL;
+/// Regla de minutos y segundos (bajo la de compases).
+const Y_SEG: f64 = ALTO_COMPASES;
+const Y_MARCAS: f64 = ALTO_COMPASES + CARRIL;
+const Y_ACORDES: f64 = ALTO_COMPASES + 2.0 * CARRIL;
+const Y_TEMPO: f64 = ALTO_COMPASES + 3.0 * CARRIL;
 /// Donde empiezan las pistas: la regla y, debajo, los carriles de acordes y de tempo.
-pub const REGLA: f64 = ALTO_COMPASES + 3.0 * CARRIL;
+pub const REGLA: f64 = ALTO_COMPASES + 4.0 * CARRIL;
 
 /// Automatización que se está editando: pista, punto que se arrastra (si hay) y último tiempo del
 /// lápiz.
@@ -125,6 +131,11 @@ pub struct Arreglo {
     marca_arr: Cell<Option<(usize, f64)>>,
     /// Fader de volumen de una cabecera que se arrastra: pista y posición al empezar.
     fader_arr: Cell<Option<(usize, f32)>>,
+    /// Alto de una pista que se está estirando desde su borde de abajo: pista y alto al empezar.
+    alto_arr: Cell<Option<(usize, f32)>>,
+    /// Pista que se arrastra desde su cabecera para reordenar, y antes de cuál quedaría.
+    pista_arr: Cell<Option<usize>>,
+    pista_dest: Cell<Option<usize>>,
     /// Pico de cada vúmetro (cae despacio).
     picos: RefCell<Vec<f64>>,
     /// Video que se arrastra: pista y segundo en que empezaba.
@@ -188,7 +199,7 @@ impl Arreglo {
         vus.set_margin_bottom(14);
         vus.set_can_target(false);
         raiz.add_overlay(&vus);
-        let a = Rc::new(Self { raiz, area, cursor, cursor_x: Cell::new(-1.0), vus, hadj, zoom: Cell::new(40.0), offy: Cell::new(0.0), mouse_x: Cell::new(0.0), mouse_y: Cell::new(0.0), arrastre: RefCell::new(None), auto: RefCell::new(None), regla: Cell::new(None), rango: Cell::new(None), rango_ini: Cell::new(None), acorde_arr: RefCell::new(None), estirado: Cell::new(None), hover: Cell::new(None), mods: Cell::new(gdk::ModifierType::empty()), marca_arr: Cell::new(None), fader_arr: Cell::new(None), picos: RefCell::new(vec![]), video_arr: Cell::new(None), miniaturas: RefCell::new(Default::default()), comp_arr: Cell::new(None), comp_sel: Cell::new(None), e });
+        let a = Rc::new(Self { raiz, area, cursor, cursor_x: Cell::new(-1.0), vus, hadj, zoom: Cell::new(40.0), offy: Cell::new(0.0), mouse_x: Cell::new(0.0), mouse_y: Cell::new(0.0), arrastre: RefCell::new(None), auto: RefCell::new(None), regla: Cell::new(None), rango: Cell::new(None), rango_ini: Cell::new(None), acorde_arr: RefCell::new(None), estirado: Cell::new(None), hover: Cell::new(None), mods: Cell::new(gdk::ModifierType::empty()), marca_arr: Cell::new(None), fader_arr: Cell::new(None), alto_arr: Cell::new(None), pista_arr: Cell::new(None), pista_dest: Cell::new(None), picos: RefCell::new(vec![]), video_arr: Cell::new(None), miniaturas: RefCell::new(Default::default()), comp_arr: Cell::new(None), comp_sel: Cell::new(None), e });
         Self::conectar(&a);
         a
     }
@@ -243,7 +254,7 @@ impl Arreglo {
                 let t = a.tiempo_en(x);
                 x > CABECERA && y > REGLA && t >= ta && t <= tb && a.pista_en(y).is_some_and(|(k, _, _)| k >= k0 && k <= k1)
             });
-            if (x > CABECERA && y < ALTO_COMPASES) || en_rango {
+            if (x > CABECERA && y < Y_MARCAS) || en_rango {
                 a.menu_loop(x, y);
                 return;
             }
@@ -355,7 +366,7 @@ impl Arreglo {
                 a.editar_tempo(x);
                 return;
             }
-            if n == 2 && y < ALTO_COMPASES && x > CABECERA
+            if n == 2 && y < Y_MARCAS && x > CABECERA
                 && let Some(m) = &a.e.motor
             {
                 let t = a.tiempo_en(x) * a.sr();
@@ -565,6 +576,28 @@ impl Arreglo {
                     a.area.queue_draw();
                     return;
                 }
+                if let Some((k, alto0)) = a.alto_arr.get() {
+                    let nuevo = (alto0 + dy as f32).clamp(nucleo::pista::ALTO_MIN, nucleo::pista::ALTO_MAX);
+                    if let Some(p) = a.e.pistas.borrow_mut().get_mut(k) {
+                        p.alto = nuevo;
+                    }
+                    a.e.cambios.set(true);
+                    a.actualizar_rango();
+                    return;
+                }
+                if a.pista_arr.get().is_some() {
+                    if dy.abs() > 6.0 {
+                        let y = y0 + dy;
+                        let n = a.e.pistas.borrow().len();
+                        let destino = match a.pista_en(y.max(REGLA)) {
+                            Some((kk, yy, hh)) => if y < yy + hh / 2.0 { kk } else { kk + 1 },
+                            None => n,
+                        };
+                        a.pista_dest.set(Some(destino));
+                        a.area.queue_draw();
+                    }
+                    return;
+                }
                 if let Some((k, p0)) = a.fader_arr.get() {
                     let pos = (p0 + dx as f32 / (CABECERA - 56.0 - 34.0) as f32).clamp(0.0, 1.0);
                     let pistas = a.e.pistas.borrow();
@@ -614,6 +647,17 @@ impl Arreglo {
             a.regla.set(None);
             a.rango_ini.set(None);
             a.video_arr.set(None);
+            if a.alto_arr.take().is_some() {
+                a.area.queue_draw();
+                return;
+            }
+            if let Some(k) = a.pista_arr.take() {
+                if let Some(d) = a.pista_dest.take() {
+                    a.reordenar(k, d);
+                }
+                a.area.queue_draw();
+                return;
+            }
             // Comping: el tramo marcado en una toma pasa a la pista.
             if a.comp_arr.take().is_some() {
                 if let Some((k, t, ta, tb)) = a.comp_sel.take() {
@@ -683,6 +727,12 @@ impl Arreglo {
             if hover != a.hover.get() {
                 a.hover.set(hover);
                 a.area.queue_draw();
+            }
+            if let Some((_, y0, h)) = a.pista_en(y)
+                && y >= y0 + h - 5.0
+            {
+                a.area.set_cursor_from_name(Some("row-resize"));
+                return;
             }
             if x > CABECERA && (Y_ACORDES..Y_TEMPO).contains(&y) {
                 a.area.set_cursor_from_name(Some(match a.acorde_en(x) {
@@ -796,6 +846,118 @@ impl Arreglo {
         }
         self.comp_arr.set(Some((k, t, self.tiempo_en(x))));
         self.comp_sel.set(None);
+    }
+
+    /// Vista de la pista: forma de onda (o notas) o una curva de automatización.
+    fn menu_vista(&self, k: usize, x: f64, y: f64) {
+        use crate::menu::{Item, mostrar, opcion};
+        let e = self.e.clone();
+        let area = self.area.clone();
+        let poner = move |visible: bool, param: u8| {
+            let (e, area) = (e.clone(), area.clone());
+            move || {
+                if let Some(p) = e.pistas.borrow_mut().get_mut(k) {
+                    p.auto_visible = visible;
+                    if visible {
+                        p.auto_param = param;
+                    }
+                }
+                area.queue_draw();
+            }
+        };
+        let es_midi = self.e.pistas.borrow().get(k).is_some_and(|p| p.tipo == nucleo::pista::TipoPista::Instrumento);
+        mostrar(&self.area, x, y, vec![
+            Item::Titulo("Vista de la pista".into()),
+            opcion("view-list-symbolic", if es_midi { "Notas" } else { "Forma de onda" }, "", poner(false, 0)),
+            opcion("audio-volume-high-symbolic", "Volumen", "", poner(true, 0)),
+            opcion("object-flip-horizontal-symbolic", "Panorama", "", poner(true, 1)),
+        ]);
+    }
+
+    /// Modo de automatización de la pista (Leer, Touch, Latch, Escribir, Trim, Apagada).
+    fn menu_modo_auto(&self, k: usize, x: f64, y: f64) {
+        use crate::menu::{Item, mostrar, opcion};
+        let actual = self.e.pistas.borrow().get(k).map_or(0, |p| p.modo_auto);
+        let ayudas = ["La curva mueve fader y panorama", "Escribe mientras mueves; al soltar vuelve a leer", "Escribe desde que mueves hasta parar", "Graba volumen y panorama en todo el paso", "Sube o baja la curva que había", "La curva queda guardada pero no suena"];
+        let mut items = vec![Item::Titulo("Automatización".into())];
+        for (i, nombre) in nucleo::pista::MODOS_AUTO.iter().enumerate() {
+            let (e, area) = (self.e.clone(), self.area.clone());
+            let marca = if i as u8 == actual { "  ✓" } else { "" };
+            items.push(opcion("media-record-symbolic", format!("{nombre}{marca} — {}", ayudas[i]), "", move || {
+                if let Some(p) = e.pistas.borrow_mut().get_mut(k) {
+                    p.poner_modo_auto(i as u8);
+                }
+                e.cambios.set(true);
+                e.reconstruir();
+                area.queue_draw();
+            }));
+        }
+        mostrar(&self.area, x, y, items);
+    }
+
+    /// Alto de las pistas elegidas (o de la elegida): `Some(h)` o, con `None`, el que hace que todas
+    /// las pistas quepan en la ventana.
+    pub fn poner_alto(&self, alto: Option<f32>) {
+        let mut pistas = self.e.pistas.borrow_mut();
+        let elegidas: Vec<usize> = {
+            let m: Vec<usize> = pistas.iter().enumerate().filter(|(_, p)| p.marcada).map(|(i, _)| i).collect();
+            if m.is_empty() { self.e.elegida.get().into_iter().collect() } else { m }
+        };
+        let h = match alto {
+            Some(h) => h,
+            None => {
+                let n = pistas.iter().filter(|p| p.bus_de.is_none()).count().max(1) as f64;
+                ((self.area.height() as f64 - REGLA - 8.0) / n) as f32
+            }
+        }
+        .clamp(nucleo::pista::ALTO_MIN, nucleo::pista::ALTO_MAX);
+        // «Ajustar» cambia todas; un alto con nombre, las elegidas.
+        for (i, p) in pistas.iter_mut().enumerate() {
+            if alto.is_none() || elegidas.contains(&i) {
+                p.alto = h;
+            }
+        }
+        drop(pistas);
+        self.e.cambios.set(true);
+        self.actualizar_rango();
+    }
+
+    /// Un alto con nombre más (`paso` = 1) o menos (−1) para las pistas elegidas.
+    pub fn alto_paso(&self, paso: i32) {
+        let actual = self.e.elegida.get().and_then(|k| self.e.pistas.borrow().get(k).map(|p| p.alto)).unwrap_or(nucleo::pista::ALTO_PISTA);
+        self.poner_alto(Some(nucleo::pista::alto_vecino(actual, paso)));
+    }
+
+    /// Mueve la pista `k` (o las elegidas, si `k` es una de ellas; o todo su grupo) para que quede
+    /// antes de la que estaba en `destino`. Se deshace con Ctrl+Z.
+    fn reordenar(&self, k: usize, destino: usize) {
+        let mover: Vec<usize> = {
+            let pistas = self.e.pistas.borrow();
+            let marcadas: Vec<usize> = pistas.iter().enumerate().filter(|(_, p)| p.marcada).map(|(i, _)| i).collect();
+            if marcadas.len() > 1 && marcadas.contains(&k) {
+                marcadas
+            } else {
+                let g = self.e.grupo_de(k);
+                if g.len() > 1 { g } else { vec![k] }
+            }
+        };
+        // Soltada en su mismo lugar: nada.
+        let (min, max) = (*mover.iter().min().unwrap_or(&k), *mover.iter().max().unwrap_or(&k));
+        if mover.len() == max - min + 1 && (min..=max + 1).contains(&destino) {
+            return;
+        }
+        self.e.paso(false);
+        let nuevo = nucleo::pista::mover_pistas(&mut self.e.pistas.borrow_mut(), &mover, destino);
+        let cambiar = |i: usize| nuevo.get(i).copied().unwrap_or(i);
+        self.e.elegida.set(self.e.elegida.get().map(cambiar));
+        self.e.region.set(self.e.region.get().map(|(i, j)| (cambiar(i), j)));
+        self.e.cambios.set(true);
+        self.e.reconstruir();
+        let f = self.e.al_cambiar.borrow().clone();
+        if let Some(f) = f {
+            f();
+        }
+        *self.e.aviso.borrow_mut() = Some(if mover.len() > 1 { format!("{} pistas movidas", mover.len()) } else { "Pista movida".into() });
     }
 
     /// Borra la toma `t` (o, con `None`, las que la pista no usa).
@@ -1438,7 +1600,7 @@ impl Arreglo {
                 crate::agregar_pistas::abrir(&self.e, &self.area, x, ALTO_COMPASES);
                 return;
             }
-            if x > CABECERA && y < ALTO_COMPASES {
+            if x > CABECERA && y < Y_MARCAS {
                 self.regla.set(Some(tiempo));
                 self.llevar_cursor(tiempo);
             } else if x > CABECERA && y < Y_ACORDES {
@@ -1468,6 +1630,12 @@ impl Arreglo {
         let Some((k, y0, h)) = self.pista_en(y) else { return };
         let previa = self.e.elegida.get();
         self.e.elegida.set(Some(k));
+        // El borde de abajo de la pista (en la cabecera o en el carril): estirar su alto.
+        if y >= y0 + h - 5.0 {
+            let alto = self.e.pistas.borrow()[k].alto;
+            self.alto_arr.set(Some((k, alto)));
+            return;
+        }
         if x < CABECERA {
             let by = y0 + h - 30.0;
             let boton = (0..6).find(|&i| {
@@ -1495,8 +1663,23 @@ impl Arreglo {
                     return;
                 }
             }
+            // Las cajas de vista y de automatización.
+            if boton.is_none() && h >= 64.0 && y >= y0 + CAJAS_Y && y <= y0 + CAJAS_Y + 14.0 {
+                let x0 = CABECERA - 36.0 - CAJAS_ANCHO;
+                if x >= x0 && x < x0 + 58.0 {
+                    self.menu_vista(k, x, y);
+                    return;
+                }
+                if x >= x0 + 62.0 && x < x0 + CAJAS_ANCHO {
+                    self.menu_modo_auto(k, x, y);
+                    return;
+                }
+            }
             // Fuera de los botones: elegir pistas (Ctrl+clic suma o quita; Mayús+clic, un tramo).
+            // Arrastrar la cabecera hacia arriba o abajo reordena (la pista, las elegidas o su grupo).
             if boton.is_none() {
+                self.pista_arr.set(Some(k));
+                self.pista_dest.set(None);
                 let m = self.mods.get();
                 let mut pistas = self.e.pistas.borrow_mut();
                 if m.contains(gdk::ModifierType::CONTROL_MASK) {
@@ -1581,11 +1764,14 @@ impl Arreglo {
                 self.rango_ini.set(Some((tiempo, k)));
             }
             self.e.region.set(None);
-            self.llevar_cursor(tiempo);
+            self.llevar_cursor(self.ajustar(tiempo));
             self.area.queue_draw();
             return;
         };
         self.e.region.set(Some((k, j)));
+        // Un clic en cualquier parte de la pista (también sobre una región) lleva ahí el cursor de
+        // reproducción, ajustado a la rejilla si está activa; si está sonando, sigue desde ahí.
+        self.llevar_cursor(self.ajustar(tiempo));
         let sr = self.sr();
         match self.e.herramienta.get() {
             // Cuchilla: divide la región en el tiempo del clic (ajustado a la rejilla).
@@ -1638,7 +1824,6 @@ impl Arreglo {
             // vacío); un clic lleva el cursor.
             _ if modo == Modo::Rango => {
                 self.rango_ini.set(Some((tiempo, k)));
-                self.llevar_cursor(tiempo);
             }
             _ => {
                 self.e.paso(false);
@@ -2277,6 +2462,27 @@ impl Arreglo {
             (p.tipo == nucleo::pista::TipoPista::Audio && !p.bus).then_some(p.entrada)
         };
         let mut items = vec![Item::Titulo(nombre)];
+        // Alto de las pistas elegidas: los altos con nombre y «Ajustar a la ventana».
+        {
+            let actual = e.pistas.borrow()[k].alto;
+            items.push(Item::Titulo("Alto de la pista · Alt+− / Alt++".into()));
+            for (nombre, h) in nucleo::pista::ALTOS {
+                let w = Rc::downgrade(a);
+                let marca = if (actual - h).abs() < 0.5 { "  ✓" } else { "" };
+                items.push(opcion("view-continuous-symbolic", format!("{nombre}{marca}"), "", move || {
+                    if let Some(a) = w.upgrade() {
+                        a.poner_alto(Some(h));
+                    }
+                }));
+            }
+            let w = Rc::downgrade(a);
+            items.push(opcion("zoom-fit-best-symbolic", "Ajustar a la ventana", "", move || {
+                if let Some(a) = w.upgrade() {
+                    a.poner_alto(None);
+                }
+            }));
+            items.push(Item::Separador);
+        }
         if let Some(en) = entrada {
             let (e2, area) = (e.clone(), a.area.clone());
             items.push(opcion("audio-input-microphone-symbolic", format!("Entrada: {}…", crate::inspector::nombre_entrada(&e, en)), "", move || {
@@ -2992,6 +3198,9 @@ impl Arreglo {
             if y < ALTO_COMPASES {
                 return None;
             }
+            if y < Y_MARCAS {
+                return Some("Regla de minutos y segundos".into());
+            }
             if y < Y_ACORDES {
                 return Some("Marcadores: M agrega uno en el cursor · doble clic para ponerle nombre".into());
             }
@@ -3019,7 +3228,7 @@ impl Arreglo {
             }
             return (y < y0 + 48.0).then(|| "Clic: elegir · Ctrl+clic o Mayús+clic: elegir varias (Ctrl+G las agrupa) · Doble clic: nombre · Ctrl+rueda: alto".into());
         }
-        if y < ALTO_COMPASES {
+        if y < Y_MARCAS {
             return Some("Clic: llevar el cursor · Arrastrar: marcar el loop · Doble clic en el loop: quitarlo".into());
         }
         if y < Y_ACORDES {
@@ -3061,7 +3270,7 @@ impl Arreglo {
         let (offx, zoom) = (self.hadj.value(), self.zoom.get());
         let x_de = |t: f64| CABECERA + t * zoom - offx;
         // Fondo y nombres en la columna de las cabeceras.
-        for (y, fondo, nombre) in [(Y_MARCAS, 0.148, "MARCADORES"), (Y_ACORDES, 0.142, "ACORDES"), (Y_TEMPO, 0.135, "TEMPO")] {
+        for (y, fondo, nombre) in [(Y_SEG, 0.155, "MIN:SEG"), (Y_MARCAS, 0.148, "MARCADORES"), (Y_ACORDES, 0.142, "ACORDES"), (Y_TEMPO, 0.135, "TEMPO")] {
             cr.set_source_rgb(fondo, fondo + 0.008, fondo + 0.03);
             cr.rectangle(0.0, y, ancho, CARRIL);
             let _ = cr.fill();
@@ -3070,6 +3279,30 @@ impl Arreglo {
             let _ = cr.fill();
             cr.set_source_rgba(0.56, 0.56, 0.56, 1.0);
             texto(cr, 14.0, y + 14.5, nombre, 9.0, true);
+        }
+        // Minutos y segundos: una marca cada tanto (que los números no se encimen) y rayitas.
+        {
+            let _ = cr.save();
+            cr.rectangle(CABECERA, Y_SEG, ancho - CABECERA, CARRIL);
+            cr.clip();
+            let paso = [0.5f64, 1.0, 2.0, 5.0, 10.0, 15.0, 30.0, 60.0, 120.0, 300.0].into_iter().find(|&p| p * zoom >= 64.0).unwrap_or(600.0);
+            let sub = paso / 5.0;
+            let t0 = (offx / zoom / sub).floor().max(0.0) as i64;
+            let t1 = ((offx + ancho) / zoom / sub).ceil() as i64;
+            for i in t0..=t1 {
+                let t = i as f64 * sub;
+                let x = x_de(t);
+                let mayor = i % 5 == 0;
+                cr.set_source_rgba(1.0, 1.0, 1.0, if mayor { 0.40 } else { 0.14 });
+                cr.rectangle(x, Y_SEG + if mayor { 10.0 } else { 15.0 }, 1.0, if mayor { 12.0 } else { 7.0 });
+                let _ = cr.fill();
+                if mayor {
+                    cr.set_source_rgba(0.80, 0.80, 0.80, 0.9);
+                    let txt = if paso < 1.0 { format!("{}:{:04.1}", (t / 60.0) as u64, t % 60.0) } else { format!("{}:{:02}", (t / 60.0) as u64, (t % 60.0).round() as u64) };
+                    texto(cr, x + 4.0, Y_SEG + 15.0, &txt, 9.0, false);
+                }
+            }
+            let _ = cr.restore();
         }
         let _ = cr.save();
         cr.rectangle(CABECERA, Y_MARCAS, ancho - CABECERA, 3.0 * CARRIL);
@@ -3280,6 +3513,16 @@ impl Arreglo {
                         cr.set_source_rgb(1.0, 1.0, 1.0);
                         texto(cr, cx + 14.0, yg + 3.0, &t, 10.0, true);
                     }
+                }
+                // La ganancia de la región, siempre a la vista abajo a la izquierda (como en una consola).
+                if rh >= 40.0 && vx1 - vx0.max(CABECERA) > 60.0 {
+                    let t = texto_db(c.gain);
+                    let bx = vx0.max(CABECERA) + 4.0;
+                    redondeado(cr, bx, ry + rh - 17.0, 46.0, 13.0, 2.0);
+                    cr.set_source_rgba(0.0, 0.0, 0.0, 0.45);
+                    let _ = cr.fill();
+                    cr.set_source_rgba(1.0, 1.0, 1.0, 0.9);
+                    texto(cr, bx + 4.0, ry + rh - 7.5, &t, 8.5, true);
                 }
                 // Fundidos: la parte que se apaga, sombreada, con la línea y su tirador.
                 let (fi, fo) = (c.fade_in as f64 / sr * zoom, c.fade_out as f64 / sr * zoom);
@@ -3587,6 +3830,13 @@ impl Arreglo {
                     cr.rectangle(x + t as f64 * tiempo * zoom, 21.0, 1.0, ALTO_COMPASES - 21.0);
                 }
                 let _ = cr.fill();
+                // Con mucho zoom, cada tiempo con su número (compás.tiempo).
+                if tiempo * zoom >= 46.0 {
+                    cr.set_source_rgba(0.70, 0.70, 0.70, 0.75);
+                    for t in 1..n {
+                        texto(cr, x + t as f64 * tiempo * zoom + 3.0, 20.0, &format!("{}.{}", k + 1, t + 1), 8.5, false);
+                    }
+                }
             }
         }
         let _ = cr.restore();
@@ -3728,12 +3978,13 @@ impl Arreglo {
             if h >= 64.0 {
                 cr.set_source_rgba(0.56, 0.56, 0.56, 1.0);
                 texto(cr, 34.0, y + 41.0, tipo, 10.5, false);
-                // El nombre del grupo, en una cápsula de su color.
-                if let Some(gr) = grupo {
+                // El nombre del grupo, en una cápsula de su color (si no van las cajas de vista y
+                // automatización, que ocupan ese lugar; el grupo igual se ve en el corchete).
+                if let Some(gr) = grupo.filter(|_| p.tipo == nucleo::pista::TipoPista::Video) {
                     let ancho_tipo = cr.text_extents(tipo).map_or(50.0, |t| t.x_advance());
                     cr.select_font_face("Rubik", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
                     cr.set_font_size(8.5);
-                    let ancho_g = cr.text_extents(&gr.nombre).map_or(40.0, |t| t.x_advance()).min(CABECERA - 34.0 - ancho_tipo - 30.0);
+                    let ancho_g = cr.text_extents(&gr.nombre).map_or(40.0, |t| t.x_advance()).min(CABECERA - 34.0 - ancho_tipo - 30.0 - CAJAS_ANCHO).max(10.0);
                     let px = 34.0 + ancho_tipo + 8.0;
                     let (gr_r, gr_g, gr_b) = rgb(gr.color);
                     redondeado(cr, px, y + 32.0, ancho_g + 10.0, 12.0, 4.0);
@@ -3745,6 +3996,34 @@ impl Arreglo {
                     cr.set_source_rgb(1.0, 1.0, 1.0);
                     texto(cr, px + 5.0, y + 41.0, &gr.nombre, 8.5, true);
                     let _ = cr.restore();
+                }
+            }
+            // Vista y modo de automatización: dos cajas a la derecha de la línea del tipo.
+            if h >= 64.0 && p.tipo != nucleo::pista::TipoPista::Video {
+                let vista = if !p.auto_visible { "Onda".to_string() } else { match p.auto_param { 0 => "Volumen".into(), 1 => "Panorama".into(), 2 => "Tono".into(), _ => "Parám.".into() } };
+                let modo = nucleo::pista::MODOS_AUTO[(p.modo_auto as usize).min(5)];
+                for (bx, bw, t, activa) in [(CABECERA - 36.0 - CAJAS_ANCHO, 58.0, vista.as_str(), p.auto_visible), (CABECERA - 36.0 - CAJAS_ANCHO + 62.0, CAJAS_ANCHO - 62.0, modo, p.modo_auto != 0)] {
+                    redondeado(cr, bx, y + CAJAS_Y, bw, 14.0, 2.0);
+                    cr.set_source_rgba(0.0, 0.0, 0.0, 0.35);
+                    let _ = cr.fill();
+                    let _ = cr.save();
+                    cr.rectangle(bx, y + CAJAS_Y, bw - 9.0, 14.0);
+                    cr.clip();
+                    if activa && t != "Leer" && t != "Onda" {
+                        if matches!(t, "Escribir" | "Touch" | "Latch" | "Trim") { cr.set_source_rgb(0.95, 0.42, 0.36) } else { cr.set_source_rgb(0.55, 0.75, 1.0) }
+                    } else {
+                        cr.set_source_rgba(0.88, 0.88, 0.88, 0.95);
+                    }
+                    texto(cr, bx + 4.0, y + CAJAS_Y + 10.5, t, 8.5, true);
+                    let _ = cr.restore();
+                    // Flechita del menú.
+                    cr.set_source_rgba(0.75, 0.75, 0.75, 0.9);
+                    let (ax, ay) = (bx + bw - 6.0, y + CAJAS_Y + 6.0);
+                    cr.move_to(ax - 2.5, ay);
+                    cr.line_to(ax + 2.5, ay);
+                    cr.line_to(ax, ay + 3.0);
+                    cr.close_path();
+                    let _ = cr.fill();
                 }
             }
             // Inserts a la vista en la cabecera (si la pista es alta): los efectos y un lugar libre.
@@ -3870,6 +4149,17 @@ impl Arreglo {
         cr.set_source_rgba(1.0, 1.0, 1.0, 0.08);
         cr.rectangle(CABECERA - 1.0, 0.0, 1.0, alto);
         let _ = cr.fill();
+        // Reordenando: una línea azul donde quedaría la pista.
+        if let Some(d) = self.pista_dest.get() {
+            let filas = self.pantalla(&pistas, &carpetas).0;
+            let y = match filas.get(d) {
+                Some(&(y, _)) => y,
+                None => filas.last().map_or(REGLA, |&(y, h)| y + h),
+            };
+            cr.set_source_rgb(0.094, 0.467, 0.949);
+            cr.rectangle(0.0, y - 1.5, ancho, 3.0);
+            let _ = cr.fill();
+        }
     }
 }
 

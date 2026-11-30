@@ -96,6 +96,7 @@ pub fn perilla(titulo: &str, inicial: f64, defecto: f64, bipolar: bool, color: (
 pub const PIZARRA: (f64, f64, f64) = (0.22, 0.31, 0.38);
 #[allow(dead_code)]
 pub const PETROLEO: (f64, f64, f64) = (0.12, 0.30, 0.33);
+#[allow(dead_code)]
 pub const ROJO: (f64, f64, f64) = (0.50, 0.08, 0.09);
 pub const GRAFITO: (f64, f64, f64) = (0.17, 0.17, 0.19);
 

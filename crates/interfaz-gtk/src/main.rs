@@ -335,6 +335,21 @@ switch slider { background: #E4E4E4; border: none; box-shadow: none; }
 check:checked, radio:checked { background: #1877F2; border-color: #0E5FCC; color: #FFFFFF; }
 progressbar progress { background: #1877F2; border-radius: 3px; }
 progressbar trough { background: #000000; border-radius: 3px; }
+/* Inspector minimalista: tarjeta plana con el color de la pista a la izquierda, botones R I M S
+   grandes y parejos, barras de volumen y panorama con su lectura. */
+.insp-tarjeta { background: #2F2F2F; border: 1px solid #1A1A1A; border-radius: 3px; box-shadow: none; padding: 10px 12px 12px; }
+.insp-seccion { margin-top: 12px; padding: 5px 8px; border: none; background: #262626; border-top: 1px solid #1A1A1A; border-bottom: 1px solid #1A1A1A; font-size: 10.5px; letter-spacing: 1px; color: #BDBDBD; }
+button.rims { min-height: 28px; min-width: 28px; padding: 0; font-size: 12px; font-weight: 800; background: #383838; border: 1px solid #1A1A1A; color: #CFCFCF; box-shadow: none; }
+button.rims:hover { background: #404040; }
+button.rims-r:checked { background: #D9433A; border-color: #A3302A; color: #FFFFFF; }
+button.rims-i:checked { background: #3FA35C; border-color: #2E7A44; color: #FFFFFF; }
+button.rims-m:checked { background: #E0A43A; border-color: #A87A27; color: #1A1205; }
+button.rims-s:checked { background: #1877F2; border-color: #0E5FCC; color: #FFFFFF; }
+scale.insp-barra trough { min-height: 4px; background: #111111; border-radius: 2px; }
+scale.insp-barra highlight { background: #1877F2; border-radius: 2px; }
+scale.insp-barra slider { min-width: 14px; min-height: 14px; margin: -6px; border-radius: 3px; background: #E4E4E4; border: 1px solid #1A1A1A; box-shadow: none; }
+.insp-lectura { font-size: 11px; font-weight: 700; color: #E4E4E4; background: #111111; border-radius: 3px; padding: 3px 6px; }
+.inspector button.muestra-color { min-width: 14px; min-height: 14px; }
 "#;
 
 /// Íconos de QUANTUM (los SVG de la interfaz de Slint), pintados del color de la barra y dibujados al
@@ -492,6 +507,8 @@ struct App {
     punch: Cell<bool>,
     /// Perillas MIDI escribiendo automatización: (pista, carril) → último frame escrito.
     escritura: RefCell<std::collections::HashMap<(usize, u8), u64>>,
+    /// Trim: el último valor de cada perilla (pista, carril), para sumar lo que se movió.
+    trim_previo: RefCell<std::collections::HashMap<(usize, u8), f32>>,
     region: Cell<Option<(usize, usize)>>,
     /// Región copiada (Ctrl+C / Ctrl+X) para pegar.
     portapapeles: RefCell<Option<engine::Clip>>,
@@ -1074,6 +1091,46 @@ impl App {
         let mfx = self.motor.as_ref().map(|m| (**m.motor.master_fx.load()).clone()).unwrap_or_default();
         nucleo::controles::nombre(destino, &self.pistas.borrow(), &mfx)
     }
+    /// Automatización mientras suena, según el modo de cada pista: Escribir graba volumen y
+    /// panorama en todo el paso; Latch sigue escribiendo el último valor desde que se movió; Touch
+    /// vuelve a leer cuando se deja de mover (0,4 s).
+    fn automatizar_paso(&self) {
+        use nucleo::pista::{AUTO_ESCRIBIR, AUTO_LATCH, AUTO_TOUCH};
+        let Some(m) = &self.motor else { return };
+        if !m.motor.playing.load(Relaxed) {
+            self.trim_previo.borrow_mut().clear();
+            return;
+        }
+        let pos = m.motor.pos.load(Relaxed);
+        let soltar = (m.motor.sample_rate as f64 * 0.4) as u64;
+        let Ok(mut pistas) = self.pistas.try_borrow_mut() else { return };
+        let mut escritura = self.escritura.borrow_mut();
+        for (k, p) in pistas.iter_mut().enumerate() {
+            for carril in [0u8, 1] {
+                let tocada = escritura.get(&(k, carril)).copied();
+                let escribir = match p.modo_auto {
+                    AUTO_ESCRIBIR => true,
+                    AUTO_LATCH => tocada.is_some(),
+                    AUTO_TOUCH => {
+                        if tocada.is_some_and(|t| pos > t + soltar) {
+                            escritura.remove(&(k, carril));
+                        }
+                        false
+                    }
+                    _ => false,
+                };
+                if !escribir {
+                    continue;
+                }
+                p.params.auto_read.store(false, Relaxed);
+                let valor = if carril == 1 { p.params.pan.get() } else { engine::fader_pos(p.params.gain.get()) };
+                let puntos = if carril == 1 { &mut p.pan_auto } else { &mut p.vol_auto };
+                nucleo::controles::escribir_punto(puntos, tocada, pos, valor);
+                escritura.insert((k, carril), pos);
+                self.cambios.set(true);
+            }
+        }
+    }
     /// Lo que llegó de las perillas: aprende o mueve lo asignado. Dice si algo cambió.
     fn atender_controles(&self) -> bool {
         let eventos = engine::controles();
@@ -1099,8 +1156,22 @@ impl App {
                 let Some((k, carril, valor)) = nucleo::controles::carril_de(d, *v) else { continue };
                 let Some(p) = pistas.get_mut(k) else { continue };
                 p.params.auto_read.store(false, Relaxed);
-                let escribir = sonando && ((grabando && p.params.arm.load(Relaxed)) || p.auto_escribir);
-                if escribir {
+                use nucleo::pista::{AUTO_ESCRIBIR, AUTO_LATCH, AUTO_TOUCH, AUTO_TRIM};
+                let modo = p.modo_auto;
+                let escribir = sonando && ((grabando && p.params.arm.load(Relaxed)) || matches!(modo, AUTO_TOUCH | AUTO_LATCH | AUTO_ESCRIBIR | AUTO_TRIM));
+                if escribir && modo == AUTO_TRIM && !(grabando && p.params.arm.load(Relaxed)) {
+                    // Trim: lo que se movió la perilla sube o baja la curva que había desde aquí.
+                    let previo = self.trim_previo.borrow().get(&(k, carril)).copied().unwrap_or(valor);
+                    let delta = valor - previo;
+                    let (min, max) = if carril == 1 { (-1.0, 1.0) } else { (0.0, 1.0) };
+                    let puntos = if carril == 1 { &mut p.pan_auto } else { &mut p.vol_auto };
+                    for pt in puntos.iter_mut().filter(|pt| pt.0 >= pos) {
+                        pt.1 = (pt.1 + delta).clamp(min, max);
+                    }
+                    self.trim_previo.borrow_mut().insert((k, carril), valor);
+                    self.escritura.borrow_mut().insert((k, carril), pos);
+                    self.cambios.set(true);
+                } else if escribir {
                     let desde = self.escritura.borrow().get(&(k, carril)).copied();
                     let puntos = if carril == 1 { &mut p.pan_auto } else { &mut p.vol_auto };
                     nucleo::controles::escribir_punto(puntos, desde, pos, valor);
@@ -1446,7 +1517,7 @@ fn construir(app: &Application) {
         Ok((motor, flujos)) => (Some(Motor { motor, _flujos: Box::new(flujos) }), String::new()),
         Err(e) => (None, format!(" · sin audio: {e:#}")),
     };
-    let estado = Rc::new(App { en_inicio: Cell::new(true), motor, bpm: Cell::new(120.0), metrica: Cell::new((4, 4)), cargando: RefCell::new(None), dir: RefCell::new(None), cambios: Cell::new(false), metronomo: Cell::new(false), looping: Cell::new(false), atras: RefCell::new(vec![]), adelante: RefCell::new(vec![]), ultimo_paso: Cell::new(None), pistas: RefCell::new(vec![]), elegida: Cell::new(None), importando: RefCell::new(None), seguir: Cell::new(true), herramienta: Cell::new(0), iman: Cell::new(true), rejilla: Cell::new(4), modo_edicion: Cell::new(Default::default()), inteligente: Cell::new(true), punch: Cell::new(false), escritura: RefCell::new(Default::default()), region: Cell::new(None), portapapeles: RefCell::new(None), midi: RefCell::new(None), midi_nombres: RefCell::new(vec![]), cuenta: Cell::new(false), cuenta_compases: Cell::new(1), al_cambiar: RefCell::new(None), niveles: RefCell::new(vec![]), nivel_master: Cell::new(0.0), grabacion: RefCell::new(Default::default()), ventanas: RefCell::new(Default::default()), cadena_copiada: RefCell::new(vec![]), autoguardado: Cell::new(std::time::Instant::now()), aviso: RefCell::new(None), acordes: RefCell::new(vec![]), grupos: RefCell::new(vec![]), marcadores: RefCell::new(vec![]), carpetas: RefCell::new(vec![]), vcas: RefCell::new(vec![]), controles: RefCell::new(Default::default()), ventana: RefCell::new(None), fx_copiado: RefCell::new(None), videos: RefCell::new(Default::default()), visor: RefCell::new(None) });
+    let estado = Rc::new(App { en_inicio: Cell::new(true), motor, bpm: Cell::new(120.0), metrica: Cell::new((4, 4)), cargando: RefCell::new(None), dir: RefCell::new(None), cambios: Cell::new(false), metronomo: Cell::new(false), looping: Cell::new(false), atras: RefCell::new(vec![]), adelante: RefCell::new(vec![]), ultimo_paso: Cell::new(None), pistas: RefCell::new(vec![]), elegida: Cell::new(None), importando: RefCell::new(None), seguir: Cell::new(true), herramienta: Cell::new(0), iman: Cell::new(true), rejilla: Cell::new(4), modo_edicion: Cell::new(Default::default()), inteligente: Cell::new(true), punch: Cell::new(false), escritura: RefCell::new(Default::default()), trim_previo: RefCell::new(Default::default()), region: Cell::new(None), portapapeles: RefCell::new(None), midi: RefCell::new(None), midi_nombres: RefCell::new(vec![]), cuenta: Cell::new(false), cuenta_compases: Cell::new(1), al_cambiar: RefCell::new(None), niveles: RefCell::new(vec![]), nivel_master: Cell::new(0.0), grabacion: RefCell::new(Default::default()), ventanas: RefCell::new(Default::default()), cadena_copiada: RefCell::new(vec![]), autoguardado: Cell::new(std::time::Instant::now()), aviso: RefCell::new(None), acordes: RefCell::new(vec![]), grupos: RefCell::new(vec![]), marcadores: RefCell::new(vec![]), carpetas: RefCell::new(vec![]), vcas: RefCell::new(vec![]), controles: RefCell::new(Default::default()), ventana: RefCell::new(None), fx_copiado: RefCell::new(None), videos: RefCell::new(Default::default()), visor: RefCell::new(None) });
     // Plugins VST3, VST2 y LV2: se buscan en otro hilo; el catálogo de efectos los suma al terminar.
     nucleo::plugins::buscar(nucleo::plugins::carpetas(&nucleo::proyecto::Ajustes::cargar()));
     vigilar_plugins();
@@ -2403,6 +2474,15 @@ fn construir(app: &Application) {
             });
         }));
     }
+    // Alto de las pistas: un alto con nombre más o menos (Alt+− / Alt++).
+    for (nombre, paso) in [("alto-mas", 1), ("alto-menos", -1)] {
+        let arr = arr.clone();
+        accion(nombre, Box::new(move || arr.alto_paso(paso)));
+    }
+    {
+        let arr = arr.clone();
+        accion("alto-ajustar", Box::new(move || arr.poner_alto(None)));
+    }
     {
         let (e, l, avisar, roll) = (estado.clone(), lista.clone(), avisar.clone(), roll.clone());
         accion("duplicar", Box::new(move || {
@@ -2928,6 +3008,9 @@ fn construir(app: &Application) {
         ("app.modo-edicion::spot", &["<Alt>4"]),
         ("app.acercar", &["<Control>plus", "<Control>equal"]),
         ("app.alejar", &["<Control>minus"]),
+        ("app.alto-mas", &["<Alt>plus", "<Alt>equal"]),
+        ("app.alto-menos", &["<Alt>minus"]),
+        ("app.alto-ajustar", &["<Alt><Shift>f"]),
         ("app.tempo-mas", &["<Control>Up"]),
         ("app.tempo-menos", &["<Control>Down"]),
         ("app.inspector", &["i"]),
@@ -3202,6 +3285,7 @@ fn construir(app: &Application) {
                     e.reconstruir();
                     arr.redibujar();
                 }
+                e.automatizar_paso();
                 if e.atender_controles() {
                     let f = e.al_cambiar.borrow().clone();
                     if let Some(f) = f {
