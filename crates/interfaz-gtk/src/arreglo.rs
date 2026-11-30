@@ -70,9 +70,8 @@ const BORDE: f64 = 5.0;
 pub const CABECERA: f64 = 220.0;
 /// Donde empiezan los botones R · FX · I · A · M · S de la cabecera (deja lugar al vúmetro).
 const BOTONES: f64 = CABECERA - 184.0;
-/// Cajas de vista y modo de automatización en la cabecera: ancho total y dónde van (desde arriba).
+/// Cajas de vista y modo de automatización en la cabecera: ancho total.
 const CAJAS_ANCHO: f64 = 112.0;
-const CAJAS_Y: f64 = 34.0;
 
 /// Lado del botón que borra una toma (en su cabecera).
 const BORRAR_TOMA: f64 = 16.0;
@@ -1637,12 +1636,7 @@ impl Arreglo {
             return;
         }
         if x < CABECERA {
-            let by = y0 + h - 30.0;
-            let boton = (0..6).find(|&i| {
-                let bx = BOTONES + i as f64 * 28.0;
-                x >= bx && x <= bx + 24.0 && y >= by && y <= by + 20.0
-            });
-            let boton = boton.map(|i| i as i32 - 1);
+            let boton = Self::boton_cabecera(y0, h, x, y).map(|i| i as i32 - 1);
             // Un insert de la cabecera: editar el efecto ahí mismo, o elegir uno nuevo.
             if boton.is_none() {
                 let (desde, n, xa, xb) = Self::ranuras_cabecera(y0, h);
@@ -1664,7 +1658,9 @@ impl Arreglo {
                 }
             }
             // Las cajas de vista y de automatización.
-            if boton.is_none() && h >= 64.0 && y >= y0 + CAJAS_Y && y <= y0 + CAJAS_Y + 14.0 {
+            let fila2 = Cab::de(y0, h).fila2;
+            if let Some(f2) = fila2.filter(|&f2| boton.is_none() && y >= f2 && y <= f2 + 14.0) {
+                let _ = f2;
                 let x0 = CABECERA - 36.0 - CAJAS_ANCHO;
                 if x >= x0 && x < x0 + 58.0 {
                     self.menu_vista(k, x, y);
@@ -2760,17 +2756,29 @@ impl Arreglo {
         pop.popup();
     }
 
-    /// El fader de volumen de la cabecera de una pista de alto `h` que empieza en `y0`: desde, hasta
-    /// (x) y la y de su riel. `None` si la pista es baja (no lleva fader).
     /// Inserts en la cabecera (pistas altas): desde qué y, cuántos lugares entran y la x de la
     /// columna (la misma del fader).
     fn ranuras_cabecera(y0: f64, h: f64) -> (f64, usize, f64, f64) {
-        let (desde, hasta) = (y0 + 52.0, y0 + h - 52.0);
-        (desde, (((hasta - desde) / 17.0).floor().max(0.0) as usize).min(10), 34.0, CABECERA - 56.0)
+        let c = Cab::de(y0, h);
+        (c.inserts.0, c.inserts.1, 34.0, CABECERA - 56.0)
     }
 
+    /// El fader de volumen de la cabecera de una pista de alto `h` que empieza en `y0`: desde, hasta
+    /// (x) y la y de su riel. `None` si la pista es baja (no lleva fader).
     fn riel_fader(y0: f64, h: f64) -> Option<(f64, f64, f64)> {
-        (h >= 84.0).then_some((34.0, CABECERA - 56.0, y0 + h - 40.0))
+        Cab::de(y0, h).fader.map(|fy| (34.0, CABECERA - 56.0, fy))
+    }
+
+    /// El botón de la cabecera bajo (x, y): 0 armar, 1 FX, 2 entrada, 3 automatización, 4 M, 5 S.
+    fn boton_cabecera(y0: f64, h: f64, x: f64, y: f64) -> Option<usize> {
+        let c = Cab::de(y0, h);
+        if y < c.botones_y || y > c.botones_y + 20.0 {
+            return None;
+        }
+        c.botones.iter().enumerate().find(|&(i, _)| {
+            let bx = c.boton_x(i);
+            x >= bx && x <= bx + 24.0
+        }).map(|(_, &b)| b)
     }
 
     /// ¿(x, y) cae en el fader de la cabecera de la pista `k`?
@@ -3214,12 +3222,7 @@ impl Arreglo {
                 return Some("Volumen de la pista: arrastrar · doble clic: 0 dB".into());
             }
             let (_, y0, h) = self.pista_en(y)?;
-            let by = y0 + h - 30.0;
-            if y >= by && y <= by + 20.0 {
-                let i = (0..6).find(|&i| {
-                    let bx = BOTONES + i as f64 * 28.0;
-                    x >= bx && x <= bx + 24.0
-                })?;
+            if let Some(i) = Self::boton_cabecera(y0, h, x, y) {
                 return Some(["Armar para grabar", "Efectos de la pista", "Escuchar la entrada (monitoreo)", "Mostrar la automatización", "Silenciar (M)", "Solo (S)"][i].into());
             }
             let grupo = self.e.pistas.borrow().get(self.pista_en(y)?.0).and_then(|p| p.grupo);
@@ -3939,86 +3942,84 @@ impl Arreglo {
                 }
                 let _ = cr.fill();
             }
+            let cab = Cab::de(y, h);
             // El número y el nombre van en una placa (más clara), como en una consola.
-            redondeado(cr, 12.0, y + 9.0, CABECERA - 46.0, 24.0, 3.0);
+            let py = cab.placa_y;
+            redondeado(cr, 12.0, py, cab.placa_ancho, Cab::PLACA_ALTO, 3.0);
             cr.set_source_rgba(0.0, 0.0, 0.0, 0.28);
             let _ = cr.fill();
-            redondeado(cr, 12.5, y + 9.5, CABECERA - 47.0, 23.0, 3.0);
+            redondeado(cr, 12.5, py + 0.5, cab.placa_ancho - 1.0, Cab::PLACA_ALTO - 1.0, 3.0);
             cr.set_source_rgba(1.0, 1.0, 1.0, 0.07);
             cr.set_line_width(1.0);
             let _ = cr.stroke();
             cr.set_source_rgba(0.70, 0.70, 0.70, 1.0);
-            texto(cr, 17.0, y + 26.0, &(k + 1).to_string(), 11.0, true);
+            let num = (k + 1).to_string();
+            texto(cr, 17.0, py + 15.5, &num, 10.5, true);
+            let x_icono = 17.0 + cr.text_extents(&num).map_or(7.0, |t| t.x_advance()) + 6.0;
             // Imagen de referencia (si tiene) y el nombre a su lado.
-            let x_nombre = if p.icono.is_empty() {
+            if p.icono.is_empty() {
                 // Sin imagen elegida: el ícono del tipo de pista, en gris.
                 let tipo_ic = match p.tipo {
                     nucleo::pista::TipoPista::Instrumento => "teclado",
                     nucleo::pista::TipoPista::Video => "video",
                     nucleo::pista::TipoPista::Audio => if p.bus { "bus" } else { "audio" },
                 };
-                crate::iconos_pista::dibujar(cr, tipo_ic, 33.0, y + 13.0, 16.0, (0.62, 0.66, 0.73));
-                56.0
+                crate::iconos_pista::dibujar(cr, tipo_ic, x_icono, py + 4.0, 14.0, (0.62, 0.66, 0.73));
             } else {
-                crate::iconos_pista::dibujar(cr, &p.icono, 33.0, y + 12.0, 18.0, (r, g, b));
-                56.0
-            };
-            cr.set_source_rgba(0.93, 0.93, 0.93, 1.0);
-            let mut nombre = p.nombre.clone();
-            let max = if p.icono.is_empty() { 20 } else { 17 };
-            if nombre.chars().count() > max {
-                nombre = nombre.chars().take(max - 1).collect::<String>() + "…";
+                crate::iconos_pista::dibujar(cr, &p.icono, x_icono, py + 3.0, 16.0, (r, g, b));
             }
-            texto(cr, x_nombre, y + 26.0, &nombre, 13.0, true);
+            let x_nombre = x_icono + 20.0;
+            cr.set_source_rgba(0.93, 0.93, 0.93, 1.0);
+            cr.select_font_face("Rubik", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
+            cr.set_font_size(12.5);
+            let nombre = recortar(cr, &p.nombre, 12.0 + cab.placa_ancho - 6.0 - x_nombre);
+            texto(cr, x_nombre, py + 15.5, &nombre, 12.5, true);
             let tipo = match p.tipo {
-                nucleo::pista::TipoPista::Instrumento => "Instrumento",
+                nucleo::pista::TipoPista::Instrumento => "Instr.",
                 nucleo::pista::TipoPista::Video => "Video",
+                nucleo::pista::TipoPista::Audio if p.bus => "Bus",
                 nucleo::pista::TipoPista::Audio => "Audio",
             };
-            if h >= 64.0 {
-                cr.set_source_rgba(0.56, 0.56, 0.56, 1.0);
-                texto(cr, 34.0, y + 41.0, tipo, 10.5, false);
-                // El nombre del grupo, en una cápsula de su color (si no van las cajas de vista y
-                // automatización, que ocupan ese lugar; el grupo igual se ve en el corchete).
+            if let Some(f2) = cab.fila2 {
+                cr.set_source_rgba(0.60, 0.60, 0.60, 1.0);
+                texto(cr, 17.0, f2 + 10.5, tipo, 9.5, false);
+                // El nombre del grupo, en una cápsula de su color (solo en video: en las demás van
+                // las cajas de vista y automatización; el grupo igual se ve en el corchete).
                 if let Some(gr) = grupo.filter(|_| p.tipo == nucleo::pista::TipoPista::Video) {
-                    let ancho_tipo = cr.text_extents(tipo).map_or(50.0, |t| t.x_advance());
                     cr.select_font_face("Rubik", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
                     cr.set_font_size(8.5);
-                    let ancho_g = cr.text_extents(&gr.nombre).map_or(40.0, |t| t.x_advance()).min(CABECERA - 34.0 - ancho_tipo - 30.0 - CAJAS_ANCHO).max(10.0);
-                    let px = 34.0 + ancho_tipo + 8.0;
+                    let t = recortar(cr, &gr.nombre, CABECERA - 60.0 - 60.0);
+                    let ancho_g = cr.text_extents(&t).map_or(40.0, |t| t.x_advance());
+                    let px = 60.0;
                     let (gr_r, gr_g, gr_b) = rgb(gr.color);
-                    redondeado(cr, px, y + 32.0, ancho_g + 10.0, 12.0, 4.0);
+                    redondeado(cr, px, f2 + 1.0, ancho_g + 10.0, 12.0, 4.0);
                     cr.set_source_rgba(gr_r, gr_g, gr_b, 0.85);
                     let _ = cr.fill();
-                    let _ = cr.save();
-                    cr.rectangle(px, y + 32.0, ancho_g + 8.0, 12.0);
-                    cr.clip();
                     cr.set_source_rgb(1.0, 1.0, 1.0);
-                    texto(cr, px + 5.0, y + 41.0, &gr.nombre, 8.5, true);
-                    let _ = cr.restore();
+                    texto(cr, px + 5.0, f2 + 10.0, &t, 8.5, true);
                 }
             }
             // Vista y modo de automatización: dos cajas a la derecha de la línea del tipo.
-            if h >= 64.0 && p.tipo != nucleo::pista::TipoPista::Video {
+            if let Some(f2) = cab.fila2.filter(|_| p.tipo != nucleo::pista::TipoPista::Video) {
                 let vista = if !p.auto_visible { "Onda".to_string() } else { match p.auto_param { 0 => "Volumen".into(), 1 => "Panorama".into(), 2 => "Tono".into(), _ => "Parám.".into() } };
                 let modo = nucleo::pista::MODOS_AUTO[(p.modo_auto as usize).min(5)];
                 for (bx, bw, t, activa) in [(CABECERA - 36.0 - CAJAS_ANCHO, 58.0, vista.as_str(), p.auto_visible), (CABECERA - 36.0 - CAJAS_ANCHO + 62.0, CAJAS_ANCHO - 62.0, modo, p.modo_auto != 0)] {
-                    redondeado(cr, bx, y + CAJAS_Y, bw, 14.0, 2.0);
+                    redondeado(cr, bx, f2, bw, 14.0, 2.0);
                     cr.set_source_rgba(0.0, 0.0, 0.0, 0.35);
                     let _ = cr.fill();
                     let _ = cr.save();
-                    cr.rectangle(bx, y + CAJAS_Y, bw - 9.0, 14.0);
+                    cr.rectangle(bx, f2, bw - 9.0, 14.0);
                     cr.clip();
                     if activa && t != "Leer" && t != "Onda" {
                         if matches!(t, "Escribir" | "Touch" | "Latch" | "Trim") { cr.set_source_rgb(0.95, 0.42, 0.36) } else { cr.set_source_rgb(0.55, 0.75, 1.0) }
                     } else {
                         cr.set_source_rgba(0.88, 0.88, 0.88, 0.95);
                     }
-                    texto(cr, bx + 4.0, y + CAJAS_Y + 10.5, t, 8.5, true);
+                    texto(cr, bx + 4.0, f2 + 10.5, t, 8.5, true);
                     let _ = cr.restore();
                     // Flechita del menú.
                     cr.set_source_rgba(0.75, 0.75, 0.75, 0.9);
-                    let (ax, ay) = (bx + bw - 6.0, y + CAJAS_Y + 6.0);
+                    let (ax, ay) = (bx + bw - 6.0, f2 + 6.0);
                     cr.move_to(ax - 2.5, ay);
                     cr.line_to(ax + 2.5, ay);
                     cr.line_to(ax, ay + 3.0);
@@ -4058,9 +4059,10 @@ impl Arreglo {
                 ("S", p.params.solo.load(Relaxed), (0.23, 0.43, 0.88)),
             ];
             // Teclas de equipo, todas del mismo tamaño (las del mixer son iguales).
-            for (i, (t, activo, luz)) in botones.into_iter().enumerate() {
-                let bx = BOTONES + i as f64 * 28.0;
-                let by = y + h - 30.0;
+            for (i, &n) in cab.botones.iter().enumerate() {
+                let (t, activo, luz) = botones[n];
+                let bx = cab.boton_x(i);
+                let by = cab.botones_y;
                 if t == "●" {
                     // Armar: la tecla con un punto rojo dibujado (encendido si está armada).
                     crate::perilla::tecla(cr, bx, by, 24.0, 20.0, "", activo, luz, 10.0);
@@ -4077,7 +4079,7 @@ impl Arreglo {
                 cr.rectangle(0.0, y, CABECERA, h);
                 let _ = cr.fill();
                 cr.set_source_rgba(0.88, 0.88, 0.88, 0.9);
-                texto(cr, CABECERA - 82.0, y + 26.0, "desactivada", 9.0, true);
+                texto(cr, CABECERA - 96.0, cab.fila2.map_or(cab.placa_y + 15.5, |f| f + 10.5), "desactivada", 9.0, true);
             }
             let _ = cr.restore();
         }
@@ -4161,6 +4163,65 @@ impl Arreglo {
             let _ = cr.fill();
         }
     }
+}
+
+/// Cómo se reparte la cabecera de una pista según su alto (lo usan el dibujo y los clics, así nunca
+/// se enciman), de arriba abajo: la placa con el nombre, la fila del tipo y las cajas de vista y
+/// automatización, los botones, el fader y los inserts. Las pistas bajas (Micro, Mini) van en
+/// una sola fila: el nombre y los botones de armar, M y S.
+struct Cab {
+    placa_y: f64,
+    placa_ancho: f64,
+    fila2: Option<f64>,
+    fader: Option<f64>,
+    inserts: (f64, usize),
+    botones_y: f64,
+    botones: &'static [usize],
+    compacta: bool,
+}
+
+impl Cab {
+    const PLACA_ALTO: f64 = 22.0;
+
+    fn de(y0: f64, h: f64) -> Cab {
+        if h < 64.0 {
+            return Cab {
+                placa_y: y0 + ((h - Self::PLACA_ALTO) / 2.0).floor(),
+                placa_ancho: CABECERA - 18.0 - 3.0 * 28.0 - 14.0,
+                fila2: None,
+                fader: None,
+                inserts: (y0, 0),
+                botones_y: y0 + ((h - 20.0) / 2.0).floor(),
+                botones: &[0, 4, 5],
+                compacta: true,
+            };
+        }
+        // Todo va anclado arriba, en este orden; lo que no entra en el alto no se muestra.
+        let fila2 = (h >= 70.0).then_some(y0 + 30.0);
+        let botones_y = if h >= 74.0 { y0 + 49.0 } else { y0 + h - 25.0 };
+        let fader = (h >= 92.0).then_some(y0 + 80.0);
+        let desde = y0 + 96.0;
+        let n = if fader.is_some() { (((y0 + h - 6.0 - desde) / 17.0).floor().max(0.0) as usize).min(10) } else { 0 };
+        Cab { placa_y: y0 + 5.0, placa_ancho: CABECERA - 46.0, fila2, fader, inserts: (desde, n), botones_y, botones: &[0, 1, 2, 3, 4, 5], compacta: false }
+    }
+
+    /// X del botón número `i` de los que se ven.
+    fn boton_x(&self, i: usize) -> f64 {
+        if self.compacta { CABECERA - 18.0 - 3.0 * 28.0 + 4.0 + i as f64 * 28.0 } else { BOTONES + i as f64 * 28.0 }
+    }
+}
+
+/// `t` cortado con «…» para que entre en `ancho` px con la letra que tiene `cr`.
+fn recortar(cr: &cairo::Context, t: &str, ancho: f64) -> String {
+    let mide = |s: &str| cr.text_extents(s).map_or(0.0, |e| e.x_advance());
+    if mide(t) <= ancho {
+        return t.to_string();
+    }
+    let mut c: Vec<char> = t.chars().collect();
+    while !c.is_empty() && mide(&(c.iter().collect::<String>() + "…")) > ancho {
+        c.pop();
+    }
+    c.into_iter().collect::<String>() + "…"
 }
 
 /// Corta en `corte` (frames) la región de la pista que lo cruza (si hay una y no queda en nada).
