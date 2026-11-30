@@ -1264,6 +1264,11 @@ fn menus() -> gio::Menu {
         seccion(&[("Inspector", "app.inspector"), ("Panel inferior", "app.panel"), ("Biblioteca", "app.biblioteca"), ("Visor de video", "app.visor-video")]),
         seccion(&[("Acercar", "app.acercar"), ("Alejar", "app.alejar"), ("Ajustar a la rejilla", "app.iman")]),
     ]);
+    let columnas = gio::Menu::new();
+    for (bit, nombre) in arreglo::COLUMNAS_TODAS {
+        columnas.append(Some(nombre), Some(&format!("app.columna-{bit}")));
+    }
+    ver.append_submenu(Some("Columnas de las pistas"), &columnas);
     ver.append_submenu(Some("Paso de la rejilla"), &seccion(&[("Compás", "app.rejilla::1"), ("1/2", "app.rejilla::2"), ("1/4", "app.rejilla::4"), ("1/8", "app.rejilla::8"), ("1/16", "app.rejilla::16")]));
     barra.append_submenu(Some("Ver"), &ver);
     let transporte = menu(&[
@@ -2806,6 +2811,14 @@ fn construir(app: &Application) {
             if let Some(m) = &e.motor {
                 m.motor.pos.store(0, Relaxed);
             }
+        }));
+    }
+    // Columnas de las cabeceras de las pistas (Ver → Columnas de las pistas).
+    for (bit, _) in arreglo::COLUMNAS_TODAS {
+        let a = arr.clone();
+        interruptor_accion(&format!("columna-{bit}"), arreglo::columnas() & bit != 0, Box::new(move |v| {
+            let m = if v { arreglo::columnas() | bit } else { arreglo::columnas() & !bit };
+            a.poner_columnas(m);
         }));
     }
     {

@@ -81,6 +81,8 @@ pub struct Ajustes {
     pub favoritas: Vec<PathBuf>,
     /// Escuchar el archivo al elegirlo en el navegador (sin ajuste = sí).
     pub previa_auto: Option<bool>,
+    /// Columnas a la vista en las cabeceras de las pistas (inserts, envíos, entrada y salida).
+    pub columnas_pista: u8,
 }
 
 impl Ajustes {

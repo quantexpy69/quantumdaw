@@ -66,7 +66,7 @@ const PLACA: f64 = 22.0;
 const LECTURAS: f64 = 20.0;
 
 /// Texto de la salida de la pista `k` («→ Master», «→ Bus 1»).
-fn salida_de(pistas: &[nucleo::pista::Pista], k: usize) -> String {
+pub(crate) fn salida_de(pistas: &[nucleo::pista::Pista], k: usize) -> String {
     let p = &pistas[k];
     let salida = match p.salida.and_then(|s| pistas.get(s)) {
         Some(b) => b.nombre.clone(),
@@ -76,7 +76,7 @@ fn salida_de(pistas: &[nucleo::pista::Pista], k: usize) -> String {
 }
 
 /// Texto de la entrada de la pista `k`: canales de la interfaz, teclado MIDI o nada.
-fn entrada_de(pistas: &[nucleo::pista::Pista], k: usize) -> String {
+pub(crate) fn entrada_de(pistas: &[nucleo::pista::Pista], k: usize) -> String {
     use nucleo::pista::{EntradaAudio, TipoPista};
     let p = &pistas[k];
     if p.bus {
@@ -218,39 +218,7 @@ impl Mixer {
 
     /// Clic derecho en un envío: antes o después del fader, encender o apagar, quitar.
     fn menu_envio(&self, k: usize, i: usize, x: f64, y: f64) {
-        use crate::menu::{Item, mostrar, opcion};
-        use nucleo::pista::{ENVIO_APAGADO, ENVIO_PRE};
-        let (nombre, nivel, modo) = {
-            let pistas = self.e.pistas.borrow();
-            let Some(p) = pistas.get(k) else { return };
-            let Some(&(d, g)) = p.envios.get(i) else { return };
-            (pistas.get(d).map_or_else(|| "?".into(), |b| b.nombre.clone()), g, p.modo_envio(i))
-        };
-        let hacer = |f: Box<dyn Fn(&mut nucleo::pista::Pista)>| {
-            let (e, area) = (self.e.clone(), self.area.clone());
-            move || {
-                e.paso(false);
-                if let Some(p) = e.pistas.borrow_mut().get_mut(k) {
-                    f(p);
-                }
-                e.reconstruir();
-                e.cambios.set(true);
-                area.queue_draw();
-            }
-        };
-        let items = vec![
-            Item::Titulo(format!("Envío a «{nombre}» · {} dB", db_txt(nivel))),
-            opcion("go-up-symbolic", if modo & ENVIO_PRE != 0 { "Pasar a después del fader" } else { "Pasar a antes del fader (pre)" }, "", hacer(Box::new(move |p| p.alternar_envio(i, ENVIO_PRE)))),
-            opcion(if modo & ENVIO_APAGADO != 0 { "media-playback-start-symbolic" } else { "media-playback-pause-symbolic" }, if modo & ENVIO_APAGADO != 0 { "Encender el envío" } else { "Apagar el envío" }, "", hacer(Box::new(move |p| p.alternar_envio(i, ENVIO_APAGADO)))),
-            opcion("view-refresh-symbolic", "Nivel a 0 dB", "", hacer(Box::new(move |p| {
-                if let Some(e) = p.envios.get_mut(i) {
-                    e.1 = 1.0;
-                }
-            }))),
-            Item::Separador,
-            opcion("user-trash-symbolic", "Quitar el envío", "", hacer(Box::new(move |p| p.quitar_envio(i)))),
-        ];
-        mostrar(&self.area, x, y, items);
+        menu_envio(&self.e, &self.area, k, i, x, y);
     }
 
     fn conectar(m: &Rc<Self>) {
@@ -1009,4 +977,41 @@ fn bandera<'a>(p: &'a engine::Params, zona: &Zona) -> &'a std::sync::atomic::Ato
         Zona::Arm => &p.arm,
         _ => &p.solo,
     }
+}
+
+/// Menú de un envío (clic derecho): antes o después del fader, encender o apagar, nivel, quitar.
+pub fn menu_envio(e: &Rc<App>, area: &gtk::DrawingArea, k: usize, i: usize, x: f64, y: f64) {
+    use crate::menu::{Item, mostrar, opcion};
+    use nucleo::pista::{ENVIO_APAGADO, ENVIO_PRE};
+    let (nombre, nivel, modo) = {
+        let pistas = e.pistas.borrow();
+        let Some(p) = pistas.get(k) else { return };
+        let Some(&(d, g)) = p.envios.get(i) else { return };
+        (pistas.get(d).map_or_else(|| "?".into(), |b| b.nombre.clone()), g, p.modo_envio(i))
+    };
+    let hacer = |f: Box<dyn Fn(&mut nucleo::pista::Pista)>| {
+        let (e, area) = (e.clone(), area.clone());
+        move || {
+            e.paso(false);
+            if let Some(p) = e.pistas.borrow_mut().get_mut(k) {
+                f(p);
+            }
+            e.reconstruir();
+            e.cambios.set(true);
+            area.queue_draw();
+        }
+    };
+    let items = vec![
+        Item::Titulo(format!("Envío a «{nombre}» · {} dB", db_txt(nivel))),
+        opcion("go-up-symbolic", if modo & ENVIO_PRE != 0 { "Pasar a después del fader" } else { "Pasar a antes del fader (pre)" }, "", hacer(Box::new(move |p| p.alternar_envio(i, ENVIO_PRE)))),
+        opcion(if modo & ENVIO_APAGADO != 0 { "media-playback-start-symbolic" } else { "media-playback-pause-symbolic" }, if modo & ENVIO_APAGADO != 0 { "Encender el envío" } else { "Apagar el envío" }, "", hacer(Box::new(move |p| p.alternar_envio(i, ENVIO_APAGADO)))),
+        opcion("view-refresh-symbolic", "Nivel a 0 dB", "", hacer(Box::new(move |p| {
+            if let Some(e) = p.envios.get_mut(i) {
+                e.1 = 1.0;
+            }
+        }))),
+        Item::Separador,
+        opcion("user-trash-symbolic", "Quitar el envío", "", hacer(Box::new(move |p| p.quitar_envio(i)))),
+    ];
+    mostrar(area, x, y, items);
 }
