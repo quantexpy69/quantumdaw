@@ -4155,7 +4155,13 @@ impl Arreglo {
                 cr.rectangle(0.0, y, cabecera(), h);
                 let _ = cr.fill();
                 cr.set_source_rgba(0.88, 0.88, 0.88, 0.9);
-                texto(cr, NOMBRE - 96.0, cab.fila2.map_or(cab.placa_y + 15.5, |f| f + 10.5), "desactivada", 9.0, true);
+                // La etiqueta tapa las cajas de vista y automatización (que no se usan apagada).
+                let (lx, ly) = (NOMBRE - 36.0 - CAJAS_ANCHO, cab.fila2.unwrap_or(cab.placa_y + 4.0));
+                redondeado(cr, lx, ly, CAJAS_ANCHO, 14.0, 2.0);
+                cr.set_source_rgb(0.16, 0.16, 0.16);
+                let _ = cr.fill();
+                cr.set_source_rgba(0.88, 0.88, 0.88, 0.9);
+                texto(cr, lx + 26.0, ly + 10.5, "desactivada", 9.0, true);
             }
             let _ = cr.restore();
         }

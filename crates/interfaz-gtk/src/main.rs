@@ -13,6 +13,7 @@ mod iconos_pista;
 mod mixer;
 mod efectos_ui;
 mod inspector;
+mod commit_ui;
 mod dialogo;
 mod presets_pista_ui;
 mod exportar;
@@ -1254,6 +1255,7 @@ fn menus() -> gio::Menu {
         seccion(&[("Nueva pista de audio", "app.nueva-audio"), ("Nueva pista de instrumento", "app.nueva-instrumento"), ("Nueva pista de bus", "app.nueva-bus")]),
         seccion(&[("Cambiar nombre…", "app.renombrar"), ("Duplicar pista", "app.duplicar"), ("Eliminar pista", "app.eliminar")]),
         seccion(&[("Guardar preset de pista…", "app.guardar-preset-pista"), ("Presets de pista…", "app.presets-pista")]),
+        seccion(&[("Commit (grabar instrumento e inserts)", "app.commit-pista"), ("Bounce de pista (con volumen y panorama)", "app.bounce-pista")]),
         seccion(&[("Agrupar las pistas elegidas", "app.agrupar"), ("Desagrupar", "app.desagrupar"), ("Cambiar el nombre del grupo…", "app.renombrar-grupo")]),
         seccion(&[("Importar video…", "app.importar-video"), ("Visor de video", "app.visor-video")]),
         seccion(&[("Crear VCA con las pistas elegidas", "app.crear-vca"), ("Quitar el VCA de la pista", "app.quitar-vca"), ("Fijar arriba / soltar", "app.fijar")]),
@@ -2470,6 +2472,14 @@ fn construir(app: &Application) {
         }));
     }
     {
+        let e = estado.clone();
+        accion("commit-pista", Box::new(move || commit_ui::procesar(&e, commit_ui::Modo::Commit)));
+    }
+    {
+        let e = estado.clone();
+        accion("bounce-pista", Box::new(move || commit_ui::procesar(&e, commit_ui::Modo::Bounce)));
+    }
+    {
         let (e, v) = (estado.clone(), ventana.clone());
         accion("guardar-preset-pista", Box::new(move || presets_pista_ui::guardar(&e, &v)));
     }
@@ -3062,7 +3072,7 @@ fn construir(app: &Application) {
         app.set_accels_for_action(a, teclas);
     }
     app.set_accels_for_action("app.rehacer", &["<Control><Shift>z", "<Control>y"]);
-    for (a, t) in [("app.renombrar", "F2"), ("app.grabar", "<Control>r"), ("app.exportar", "<Control>e"), ("app.preferencias", "<Control>comma"), ("app.copiar", "<Control>c"), ("app.cortar", "<Control>x"), ("app.pegar", "<Control>v"), ("app.borrar", "Delete"), ("app.atras", "comma"), ("app.adelante", "period"), ("app.importar", "<Control><Shift>i"), ("app.nueva", "<Control>n"), ("app.guardar-como", "<Control><Shift>s"), ("app.nueva-audio", "<Control>t"), ("app.nueva-instrumento", "<Control><Shift>t"), ("app.duplicar", "<Control>d"), ("app.eliminar", "<Control>Delete"), ("app.agrupar", "<Control>g"), ("app.desagrupar", "<Control><Shift>g"), ("app.marcador", "m"), ("app.teclado-virtual", "<Alt>k"), ("app.cuantizar", "q"), ("app.cuantizar-todo", "<Shift>q"), ("app.crear-carpeta", "<Control><Shift>f"), ("app.guardar-preset-pista", "<Alt><Shift>p")] {
+    for (a, t) in [("app.renombrar", "F2"), ("app.grabar", "<Control>r"), ("app.exportar", "<Control>e"), ("app.preferencias", "<Control>comma"), ("app.copiar", "<Control>c"), ("app.cortar", "<Control>x"), ("app.pegar", "<Control>v"), ("app.borrar", "Delete"), ("app.atras", "comma"), ("app.adelante", "period"), ("app.importar", "<Control><Shift>i"), ("app.nueva", "<Control>n"), ("app.guardar-como", "<Control><Shift>s"), ("app.nueva-audio", "<Control>t"), ("app.nueva-instrumento", "<Control><Shift>t"), ("app.duplicar", "<Control>d"), ("app.eliminar", "<Control>Delete"), ("app.agrupar", "<Control>g"), ("app.desagrupar", "<Control><Shift>g"), ("app.marcador", "m"), ("app.teclado-virtual", "<Alt>k"), ("app.cuantizar", "q"), ("app.cuantizar-todo", "<Shift>q"), ("app.crear-carpeta", "<Control><Shift>f"), ("app.guardar-preset-pista", "<Alt><Shift>p"), ("app.commit-pista", "<Alt><Shift>c"), ("app.bounce-pista", "<Alt><Shift>b")] {
         app.set_accels_for_action(a, &[t]);
     }
 
