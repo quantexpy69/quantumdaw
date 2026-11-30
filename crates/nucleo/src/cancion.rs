@@ -613,98 +613,98 @@ pub fn estados_de(clips: &[Clip], sr: u32) -> Vec<project::ClipState> {
 
 pub fn guardar(dir: &Path, a: &Ajustes, pistas: &[Pista], sr: u32) -> anyhow::Result<()> {
     let mut p = project::Project::load(dir)?;
-    p.tracks = pistas
-        .iter()
-        .map(|t| {
-            // Las pistas nuevas guardan sus regiones de audio (importadas a la carpeta de la canción).
-            let mut ts = t.original.clone().unwrap_or_else(|| {
-                let mut n = TrackState::default();
-                n.kind = match t.tipo {
-                    TipoPista::Instrumento => TrackKind::Midi,
-                    TipoPista::Video => TrackKind::Video,
-                    TipoPista::Audio => TrackKind::AudioStereo,
-                };
-                n
-            });
-            // Las regiones como están ahora (se pueden haber movido, recortado o dividido), la
-            // automatización y el alto.
-            ts.clips = regiones_de(t, sr);
-            ts.takes = t.tomas.iter().map(|c| estados_de(c, sr)).collect();
-            ts.show_takes = t.tomas_visibles;
-            ts.take_height = if (t.alto_toma - crate::pista::ALTO_TOMA).abs() < 0.5 { 0.0 } else { t.alto_toma };
-            ts.comp.clear();
-            ts.playlist = if t.playlist == "Principal" { String::new() } else { t.playlist.clone() };
-            ts.playlists = t.playlists.iter().map(|(n, c)| project::PlaylistState { name: n.clone(), clips: estados_de(c, sr) }).collect();
-            ts.vol_auto = t.vol_auto.iter().map(|&(f, v)| (f as f64 / sr as f64, v)).collect();
-            ts.pan_auto = t.pan_auto.iter().map(|&(f, v)| (f as f64 / sr as f64, v)).collect();
-            ts.height = t.alto;
-            ts.name = t.nombre.clone();
-            ts.color = a_rgb(t.color);
-            ts.group = t.grupo;
-            ts.carpeta = t.carpeta;
-            ts.vca = t.vca;
-            ts.fijada = t.fijada;
-            ts.icono = t.icono.clone();
-            ts.desactivada = t.desactivada;
-            ts.gain = t.params.gain.get();
-            ts.pan = t.params.pan.get();
-            ts.mute = t.params.mute.load(Relaxed);
-            ts.solo = t.params.solo.load(Relaxed);
-            ts.sends = t.envios.clone();
-            ts.bus_carpeta = t.bus_de;
-            ts.midi_fx = t.midi_fx.iter().map(|m| project::MidiFxState { kind: m.tipo.clave().into(), params: m.params.iter().map(|p| p.get()).collect(), bypass: m.bypass.load(Relaxed) }).collect();
-            ts.fx_auto = t
-                .fx_auto
-                .iter()
-                .filter(|a| !a.puntos.is_empty())
-                .filter_map(|a| Some(project::FxAutoState { fx: t.fx.iter().position(|f| Arc::ptr_eq(f, &a.fx))?, param: a.param, points: a.puntos.iter().map(|&(f, v)| (f as f64 / sr as f64, v)).collect() }))
-                .collect();
-            ts.sends_modo = if t.envios_modo.iter().any(|&m| m != 0) { t.envios_modo.clone() } else { vec![] };
-            ts.no_master = t.salida.is_some();
-            ts.salida = t.salida;
-            ts.bus = t.bus;
-            ts.monitor = t.params.monitor.load(Relaxed);
-            ts.in_gain_db = 20.0 * t.params.in_gain.get().max(1e-6).log10();
-            ts.fase_invertida = t.params.invert.load(Relaxed);
-            ts.retardo_ms = t.params.retardo.load(Relaxed) as f32 / sr as f32 * 1000.0;
-            ts.transponer = t.params.transponer.load(Relaxed);
-            ts.velocidad = t.params.velocidad.get();
-            ts.teclado = t.teclado.clone().unwrap_or_default();
-            ts.auto_apagada = t.auto_apagada;
-            ts.auto_mode = match t.modo_auto {
-                crate::pista::AUTO_APAGADA => 1,
-                crate::pista::AUTO_TOUCH => 2,
-                crate::pista::AUTO_LATCH => 3,
-                crate::pista::AUTO_ESCRIBIR => 4,
-                crate::pista::AUTO_TRIM => 5,
-                _ => 0,
-            };
-            if t.tipo == TipoPista::Audio {
-                ts.input = t.entrada.a_proyecto().0;
-                if let crate::pista::EntradaAudio::Mono(_) = t.entrada {
-                    ts.kind = TrackKind::AudioMono;
-                } else {
-                    ts.kind = TrackKind::AudioStereo;
-                }
-            }
-            // La cadena de efectos y el instrumento (librería, plugin con su estado, o sintetizador).
-            ts.fx = t.fx.iter().map(|f| estado_fx(f)).collect();
-            if let Some(id) = &t.libreria {
-                ts.instrument = format!("libreria:{id}");
-            }
-            if let Some(pl) = &t.plugin {
-                ts.instrument = pl.clave();
-                ts.plugin_params = pl.params.iter().map(|p| p.get()).collect();
-                ts.plugin_estado = estado_plugin(pl);
-            }
-            if let Some(sy) = &t.synth {
-                ts.synth = sy.params.iter().map(|p| p.get()).collect();
-            }
-            ts
-        })
-        .collect();
+    p.tracks = pistas.iter().map(|t| estado_de(t, sr)).collect();
     p.save(dir)?;
     guardar_ajustes(dir, a)
+}
+
+/// Cómo se guarda la pista `t` en el proyecto (regiones, efectos, instrumento, ruteo y ajustes).
+pub fn estado_de(t: &Pista, sr: u32) -> TrackState {
+    // Las pistas nuevas guardan sus regiones de audio (importadas a la carpeta de la canción).
+    let mut ts = t.original.clone().unwrap_or_else(|| {
+        let mut n = TrackState::default();
+        n.kind = match t.tipo {
+            TipoPista::Instrumento => TrackKind::Midi,
+            TipoPista::Video => TrackKind::Video,
+            TipoPista::Audio => TrackKind::AudioStereo,
+        };
+        n
+    });
+    // Las regiones como están ahora (se pueden haber movido, recortado o dividido), la
+    // automatización y el alto.
+    ts.clips = regiones_de(t, sr);
+    ts.takes = t.tomas.iter().map(|c| estados_de(c, sr)).collect();
+    ts.show_takes = t.tomas_visibles;
+    ts.take_height = if (t.alto_toma - crate::pista::ALTO_TOMA).abs() < 0.5 { 0.0 } else { t.alto_toma };
+    ts.comp.clear();
+    ts.playlist = if t.playlist == "Principal" { String::new() } else { t.playlist.clone() };
+    ts.playlists = t.playlists.iter().map(|(n, c)| project::PlaylistState { name: n.clone(), clips: estados_de(c, sr) }).collect();
+    ts.vol_auto = t.vol_auto.iter().map(|&(f, v)| (f as f64 / sr as f64, v)).collect();
+    ts.pan_auto = t.pan_auto.iter().map(|&(f, v)| (f as f64 / sr as f64, v)).collect();
+    ts.height = t.alto;
+    ts.name = t.nombre.clone();
+    ts.color = a_rgb(t.color);
+    ts.group = t.grupo;
+    ts.carpeta = t.carpeta;
+    ts.vca = t.vca;
+    ts.fijada = t.fijada;
+    ts.icono = t.icono.clone();
+    ts.desactivada = t.desactivada;
+    ts.gain = t.params.gain.get();
+    ts.pan = t.params.pan.get();
+    ts.mute = t.params.mute.load(Relaxed);
+    ts.solo = t.params.solo.load(Relaxed);
+    ts.sends = t.envios.clone();
+    ts.bus_carpeta = t.bus_de;
+    ts.midi_fx = t.midi_fx.iter().map(|m| project::MidiFxState { kind: m.tipo.clave().into(), params: m.params.iter().map(|p| p.get()).collect(), bypass: m.bypass.load(Relaxed) }).collect();
+    ts.fx_auto = t
+        .fx_auto
+        .iter()
+        .filter(|a| !a.puntos.is_empty())
+        .filter_map(|a| Some(project::FxAutoState { fx: t.fx.iter().position(|f| Arc::ptr_eq(f, &a.fx))?, param: a.param, points: a.puntos.iter().map(|&(f, v)| (f as f64 / sr as f64, v)).collect() }))
+        .collect();
+    ts.sends_modo = if t.envios_modo.iter().any(|&m| m != 0) { t.envios_modo.clone() } else { vec![] };
+    ts.no_master = t.salida.is_some();
+    ts.salida = t.salida;
+    ts.bus = t.bus;
+    ts.monitor = t.params.monitor.load(Relaxed);
+    ts.in_gain_db = 20.0 * t.params.in_gain.get().max(1e-6).log10();
+    ts.fase_invertida = t.params.invert.load(Relaxed);
+    ts.retardo_ms = t.params.retardo.load(Relaxed) as f32 / sr as f32 * 1000.0;
+    ts.transponer = t.params.transponer.load(Relaxed);
+    ts.velocidad = t.params.velocidad.get();
+    ts.teclado = t.teclado.clone().unwrap_or_default();
+    ts.auto_apagada = t.auto_apagada;
+    ts.auto_mode = match t.modo_auto {
+        crate::pista::AUTO_APAGADA => 1,
+        crate::pista::AUTO_TOUCH => 2,
+        crate::pista::AUTO_LATCH => 3,
+        crate::pista::AUTO_ESCRIBIR => 4,
+        crate::pista::AUTO_TRIM => 5,
+        _ => 0,
+    };
+    if t.tipo == TipoPista::Audio {
+        ts.input = t.entrada.a_proyecto().0;
+        if let crate::pista::EntradaAudio::Mono(_) = t.entrada {
+            ts.kind = TrackKind::AudioMono;
+        } else {
+            ts.kind = TrackKind::AudioStereo;
+        }
+    }
+    // La cadena de efectos y el instrumento (librería, plugin con su estado, o sintetizador).
+    ts.fx = t.fx.iter().map(|f| estado_fx(f)).collect();
+    if let Some(id) = &t.libreria {
+        ts.instrument = format!("libreria:{id}");
+    }
+    if let Some(pl) = &t.plugin {
+        ts.instrument = pl.clave();
+        ts.plugin_params = pl.params.iter().map(|p| p.get()).collect();
+        ts.plugin_estado = estado_plugin(pl);
+    }
+    if let Some(sy) = &t.synth {
+        ts.synth = sy.params.iter().map(|p| p.get()).collect();
+    }
+    ts
 }
 
 /// Quita la pista `i` de los envíos y salidas de las demás y corre los índices (después de borrarla).

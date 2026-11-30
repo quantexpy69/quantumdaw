@@ -18,6 +18,7 @@ pub mod midi_archivo;
 pub mod pista;
 pub mod plugins;
 pub mod presets;
+pub mod presets_pista;
 pub mod proyecto;
 pub mod separar;
 pub mod masterizacion;

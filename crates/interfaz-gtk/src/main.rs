@@ -14,6 +14,7 @@ mod mixer;
 mod efectos_ui;
 mod inspector;
 mod dialogo;
+mod presets_pista_ui;
 mod exportar;
 mod preferencias;
 mod patron;
@@ -322,6 +323,10 @@ window.dialogo { background: #2F2F2F; }
 .dialogo-grilla { margin: 10px 16px 12px; }
 .dialogo-etiqueta { color: #A8A8A8; font-size: 11px; }
 .dialogo-pie { padding: 10px 14px; border-top: 1px solid #1A1A1A; background: #2A2A2A; }
+.dialogo list { background: #1F1F1F; border-radius: 3px; }
+.dialogo list row { border-radius: 2px; }
+.dialogo list row:hover { background: #333333; }
+.dialogo list row:selected { background: #1877F2; color: #FFFFFF; }
 button.dialogo-boton { min-width: 88px; min-height: 26px; }
 button.primario, button.suggested-action { background: #1877F2; border-color: #0E5FCC; color: #FFFFFF; font-weight: 700; }
 button.primario:hover, button.suggested-action:hover { background: #3A8BF5; }
@@ -1248,6 +1253,7 @@ fn menus() -> gio::Menu {
     barra.append_submenu(Some("Pista"), &menu(&[
         seccion(&[("Nueva pista de audio", "app.nueva-audio"), ("Nueva pista de instrumento", "app.nueva-instrumento"), ("Nueva pista de bus", "app.nueva-bus")]),
         seccion(&[("Cambiar nombre…", "app.renombrar"), ("Duplicar pista", "app.duplicar"), ("Eliminar pista", "app.eliminar")]),
+        seccion(&[("Guardar preset de pista…", "app.guardar-preset-pista"), ("Presets de pista…", "app.presets-pista")]),
         seccion(&[("Agrupar las pistas elegidas", "app.agrupar"), ("Desagrupar", "app.desagrupar"), ("Cambiar el nombre del grupo…", "app.renombrar-grupo")]),
         seccion(&[("Importar video…", "app.importar-video"), ("Visor de video", "app.visor-video")]),
         seccion(&[("Crear VCA con las pistas elegidas", "app.crear-vca"), ("Quitar el VCA de la pista", "app.quitar-vca"), ("Fijar arriba / soltar", "app.fijar")]),
@@ -2464,6 +2470,24 @@ fn construir(app: &Application) {
         }));
     }
     {
+        let (e, v) = (estado.clone(), ventana.clone());
+        accion("guardar-preset-pista", Box::new(move || presets_pista_ui::guardar(&e, &v)));
+    }
+    {
+        let (e, l, v) = (estado.clone(), lista.clone(), ventana.clone());
+        accion("presets-pista", Box::new(move || {
+            let (e2, l2) = (e.clone(), l.clone());
+            let listo: Rc<dyn Fn()> = Rc::new(move || {
+                mostrar_pistas(&l2, &e2);
+                let f = e2.al_cambiar.borrow().clone();
+                if let Some(f) = f {
+                    f();
+                }
+            });
+            presets_pista_ui::ventana(&e, &v, listo);
+        }));
+    }
+    {
         let (e, l, v) = (estado.clone(), lista.clone(), ventana.clone());
         accion("renombrar", Box::new(move || {
             let Some(k) = e.elegida.get().filter(|&k| k < e.pistas.borrow().len()) else { return };
@@ -3038,7 +3062,7 @@ fn construir(app: &Application) {
         app.set_accels_for_action(a, teclas);
     }
     app.set_accels_for_action("app.rehacer", &["<Control><Shift>z", "<Control>y"]);
-    for (a, t) in [("app.renombrar", "F2"), ("app.grabar", "<Control>r"), ("app.exportar", "<Control>e"), ("app.preferencias", "<Control>comma"), ("app.copiar", "<Control>c"), ("app.cortar", "<Control>x"), ("app.pegar", "<Control>v"), ("app.borrar", "Delete"), ("app.atras", "comma"), ("app.adelante", "period"), ("app.importar", "<Control><Shift>i"), ("app.nueva", "<Control>n"), ("app.guardar-como", "<Control><Shift>s"), ("app.nueva-audio", "<Control>t"), ("app.nueva-instrumento", "<Control><Shift>t"), ("app.duplicar", "<Control>d"), ("app.eliminar", "<Control>Delete"), ("app.agrupar", "<Control>g"), ("app.desagrupar", "<Control><Shift>g"), ("app.marcador", "m"), ("app.teclado-virtual", "<Alt>k"), ("app.cuantizar", "q"), ("app.cuantizar-todo", "<Shift>q"), ("app.crear-carpeta", "<Control><Shift>f")] {
+    for (a, t) in [("app.renombrar", "F2"), ("app.grabar", "<Control>r"), ("app.exportar", "<Control>e"), ("app.preferencias", "<Control>comma"), ("app.copiar", "<Control>c"), ("app.cortar", "<Control>x"), ("app.pegar", "<Control>v"), ("app.borrar", "Delete"), ("app.atras", "comma"), ("app.adelante", "period"), ("app.importar", "<Control><Shift>i"), ("app.nueva", "<Control>n"), ("app.guardar-como", "<Control><Shift>s"), ("app.nueva-audio", "<Control>t"), ("app.nueva-instrumento", "<Control><Shift>t"), ("app.duplicar", "<Control>d"), ("app.eliminar", "<Control>Delete"), ("app.agrupar", "<Control>g"), ("app.desagrupar", "<Control><Shift>g"), ("app.marcador", "m"), ("app.teclado-virtual", "<Alt>k"), ("app.cuantizar", "q"), ("app.cuantizar-todo", "<Shift>q"), ("app.crear-carpeta", "<Control><Shift>f"), ("app.guardar-preset-pista", "<Alt><Shift>p")] {
         app.set_accels_for_action(a, &[t]);
     }
 
@@ -3146,7 +3170,7 @@ fn construir(app: &Application) {
                             e.elegida.set(Some(2));
                             sync_ui::abrir(&e);
                         }
-                        // QUANTUM_DIALOGO=exportar|preferencias|renombrar: abre esa ventana (capturas).
+                        // QUANTUM_DIALOGO=exportar|preferencias|renombrar|presets-pista: abre esa ventana (capturas).
                         if let Ok(d) = std::env::var("QUANTUM_DIALOGO") {
                             app.activate_action(&d, None);
                         }
