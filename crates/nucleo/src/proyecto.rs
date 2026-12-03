@@ -51,6 +51,9 @@ pub struct Ajustes {
     pub entrada: String,
     pub frecuencia: u32,
     pub bufer: u32,
+    /// Motor de audio (Linux): "" automático (PipeWire nativo si está en marcha, si no ALSA),
+    /// "alsa" siempre por ALSA.
+    pub sistema: String,
     pub ver_marca: Option<bool>,
     /// Carpetas propias donde también se buscan plugins (VST3, VST2, LV2).
     pub carpetas_plugins: Vec<PathBuf>,
@@ -113,7 +116,7 @@ impl Ajustes {
             input: self.entrada.clone(),
             rate: self.frecuencia,
             buffer: self.bufer,
-            sistema: String::new(),
+            sistema: self.sistema.clone(),
         }
     }
 }

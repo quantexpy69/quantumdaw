@@ -61,11 +61,32 @@ impl EntradaAudio {
     }
 }
 
-/// Colores de pista: apagados (como cinta de rotulación de consola) pero bien distintos entre sí.
-pub const COLORES: [u32; 10] = [
-    0xB4555C, 0xC0883F, 0x6A9C62, 0x4C8FA6, 0x7B70AE, 0xA06A88, 0xB07A50, 0x5B80B4, 0x8C9A52,
-    0x4E978C,
+/// Colores de pista: vivos y bien distintos entre sí, para que cada pista se reconozca de lejos
+/// sobre el fondo gris oscuro.
+pub const COLORES: [u32; 12] = [
+    0xFF4D5E, 0xFF8A2E, 0xFFC531, 0x7ED646, 0x22D3A0, 0x25C2F2, 0x4E86FF, 0x8F6BFF, 0xD45CF0,
+    0xFF5FA8, 0xB8E04A, 0xF0A070,
 ];
+
+/// La paleta de antes (apagada): las pistas con uno de estos colores pasan al vivo que le
+/// corresponde al abrir la canción.
+const COLORES_ANTES: [(u32, u32); 10] = [
+    (0xB4555C, 0xFF4D5E),
+    (0xC0883F, 0xFF8A2E),
+    (0x6A9C62, 0x7ED646),
+    (0x4C8FA6, 0x25C2F2),
+    (0x7B70AE, 0x8F6BFF),
+    (0xA06A88, 0xFF5FA8),
+    (0xB07A50, 0xF0A070),
+    (0x5B80B4, 0x4E86FF),
+    (0x8C9A52, 0xB8E04A),
+    (0x4E978C, 0x22D3A0),
+];
+
+/// El color vivo que reemplaza a uno de la paleta de antes (los demás quedan igual).
+pub fn color_vivo(c: u32) -> u32 {
+    COLORES_ANTES.iter().find(|(a, _)| *a == c).map_or(c, |(_, n)| *n)
+}
 
 /// Una pista: sus parámetros (compartidos con el hilo de audio) y sus regiones.
 #[derive(Clone)]
@@ -861,5 +882,19 @@ mod pruebas_grupos {
         mover_pistas(&mut v, &[0, 1], 4);
         assert_eq!(v.iter().map(|p| p.nombre.as_str()).collect::<Vec<_>>(), ["P1", "P2", "P3", "P0"]);
         assert_eq!(v[0].envios[0].0, 2);
+    }
+}
+
+#[cfg(test)]
+mod pruebas_colores {
+    use super::*;
+
+    #[test]
+    fn la_paleta_de_antes_pasa_a_la_viva() {
+        assert_eq!(color_vivo(0xB4555C), COLORES[0]);
+        assert_eq!(color_vivo(0x4E978C), 0x22D3A0);
+        // Un color propio (no de la paleta de antes) queda igual.
+        assert_eq!(color_vivo(0xF26D6D), 0xF26D6D);
+        assert!(COLORES.iter().all(|&c| color_vivo(c) == c));
     }
 }

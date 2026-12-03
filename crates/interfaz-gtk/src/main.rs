@@ -31,6 +31,7 @@ mod region_ui;
 mod separar_ui;
 mod sync_ui;
 mod afinacion_ui;
+mod color_ui;
 
 use gtk::prelude::*;
 use gtk::{Align, Application, ApplicationWindow, Box as Caja, Button, CssProvider, Image, Label, Orientation, ToggleButton, gdk, gio, glib};
@@ -616,6 +617,34 @@ impl App {
     }
     /// Si hay cambios sin guardar: «Guardar», «Cerrar sin guardar» o «Cancelar»; con las dos
     /// primeras sigue con `despues`. Sin cambios, sigue directamente.
+    /// Vuelve a abrir QUANTUM (con la canción abierta, si hay) y cierra este: así se aplican la
+    /// configuración de audio y lo que solo se lee al arrancar. Si hay cambios, pregunta antes.
+    fn reiniciar(self: &Rc<Self>) {
+        let e = self.clone();
+        self.preguntar_guardar("¿Guardar la canción antes de reiniciar QUANTUM?", move || {
+            // Si el programa se reinstaló mientras estaba abierto, Linux agrega « (deleted)».
+            let exe = std::env::current_exe().map(|p| PathBuf::from(p.to_string_lossy().trim_end_matches(" (deleted)").to_string()));
+            let Ok(exe) = exe else {
+                *e.aviso.borrow_mut() = Some("No se pudo reiniciar: ábrelo de nuevo a mano".into());
+                return;
+            };
+            let mut cmd = std::process::Command::new(exe);
+            cmd.env_remove("QUANTUM_ABRIR");
+            if let Some(dir) = e.dir.borrow().clone() {
+                cmd.env("QUANTUM_ABRIR", dir);
+            }
+            match cmd.spawn() {
+                Ok(_) => {
+                    e.cambios.set(false);
+                    if let Some(app) = gio::Application::default() {
+                        app.quit();
+                    }
+                }
+                Err(err) => *e.aviso.borrow_mut() = Some(format!("No se pudo reiniciar: {err}")),
+            }
+        });
+    }
+
     fn preguntar_guardar(self: &Rc<Self>, mensaje: &str, despues: impl FnOnce() + 'static) {
         if !self.cambios.get() || self.dir.borrow().is_none() {
             despues();
@@ -1749,6 +1778,10 @@ fn construir(app: &Application) {
     marco.set_overflow(gtk::Overflow::Hidden);
     marco.append(&arr.raiz);
     let pila = gtk::Stack::new();
+    // Solo la página a la vista cuenta para el ancho mínimo (si no, el Master, aunque esté oculto,
+    // no deja achicar la ventana).
+    pila.set_hhomogeneous(false);
+    pila.set_vhomogeneous(false);
     pila.set_hexpand(true);
     pila.set_vexpand(true);
     // La página de inicio, con desplazamiento: así no le impone su alto mínimo al arreglo (que
@@ -1862,7 +1895,10 @@ fn construir(app: &Application) {
     let abajo_grupos = Caja::new(Orientation::Horizontal, 14);
     abajo_grupos.set_halign(Align::Center);
     abajo_grupos.set_hexpand(true);
-    abajo.append(&abajo_grupos);
+    // La barra no impone su ancho a la ventana: en ventanas angostas se ocultan los datos de
+    // rendimiento (ver más abajo) y, si aun así no entra, se recorta en vez de agrandar la ventana.
+    let abajo_desp = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::External).vscrollbar_policy(gtk::PolicyType::Never).propagate_natural_width(true).propagate_natural_height(true).hexpand(true).child(&abajo_grupos).build();
+    abajo.append(&abajo_desp);
     let (abajo_izq, abajo_centro, abajo_der) = (Caja::new(Orientation::Horizontal, 0), Caja::new(Orientation::Horizontal, 0), Caja::new(Orientation::Horizontal, 0));
     abajo_centro.add_css_class("transporte-centro");
     abajo_grupos.append(&abajo_izq);
@@ -2031,6 +2067,7 @@ fn construir(app: &Application) {
     raiz.append(&barra_cb);
     raiz.append(&medio);
     raiz.append(&abajo);
+    let abajo_izq_resp = abajo_izq.clone();
     raiz.append(&estado_txt);
     // Mientras se ve la página de inicio, el DAW de fondo no responde: las herramientas y el
     // transporte quedan apagados y los atajos sin Ctrl/Alt también (así se escribe tranquilo).
@@ -2061,6 +2098,19 @@ fn construir(app: &Application) {
         })
     };
     let ventana = ApplicationWindow::builder().application(app).title("QUANTUM").default_width(1440).default_height(880).child(&raiz).build();
+    // Ventanas angostas: la barra de transporte oculta los datos de rendimiento (DSP, kHz y tiempo
+    // de grabación libre) para que el transporte, el tempo y el vúmetro sigan enteros.
+    {
+        let izq = abajo_izq_resp.clone();
+        let ajustar = move |v: &ApplicationWindow| {
+            let ancho = if v.width() > 0 { v.width() } else { v.default_width() };
+            izq.set_visible(ancho >= 1500);
+        };
+        ajustar(&ventana);
+        ventana.connect_default_width_notify(ajustar.clone());
+        ventana.connect_maximized_notify(ajustar.clone());
+        ventana.connect_fullscreened_notify(ajustar);
+    }
     teclado::conectar(&teclado, app, &ventana);
     ventana.add_css_class("quantum");
 
@@ -2159,11 +2209,15 @@ fn construir(app: &Application) {
                 }
             });
         }
+        // Cerrar la ventana principal cierra el programa entero: la ventana de inicio (oculta) y
+        // el visor de video siguen siendo de la aplicación y, si no, la dejaban viva en segundo plano.
+        let app = app.clone();
         ventana.connect_close_request(move |v| {
             if e.grabando() {
                 e.terminar_grabacion();
             }
             if !e.cambios.get() || e.dir.borrow().is_none() {
+                app.quit();
                 return glib::Propagation::Proceed;
             }
             let (e2, v2) = (e.clone(), v.clone());
@@ -3118,7 +3172,8 @@ fn construir(app: &Application) {
         let mas = mas.clone();
         let mix_abajo = mix_abajo.clone();
         let abajo_pila = abajo_pila.clone();
-        let insp_previo = Cell::new((Some(usize::MAX), usize::MAX, None::<(usize, usize)>));
+        // Pista elegida, cantidad de pistas, región elegida y color de la pista elegida.
+        let insp_previo = Cell::new((Some(usize::MAX), usize::MAX, None::<(usize, usize)>, 0u32));
         let (midi_luz, luz_midi) = (midi_luz.clone(), luz_midi.clone());
         let ultimo_midi = Cell::new(std::time::Instant::now());
         let apagar_en = Cell::new(std::time::Instant::now());
@@ -3465,12 +3520,13 @@ fn construir(app: &Application) {
             let _ = (pos, sr, sonando);
             // Inspector: se vuelve a llenar cuando cambia la pista elegida o la cantidad de pistas.
             if inspector.is_visible() {
-                let ahora = (e.elegida.get(), e.pistas.borrow().len(), e.region.get());
+                let color = e.elegida.get().and_then(|k| e.pistas.borrow().get(k).map(|p| p.color)).unwrap_or(0);
+                let ahora = (e.elegida.get(), e.pistas.borrow().len(), e.region.get(), color);
                 if insp_previo.replace(ahora) != ahora {
                     inspector::llenar(&e, ahora.0.filter(|&k| k < ahora.1), &insp_caja);
                 }
             } else {
-                insp_previo.set((Some(usize::MAX), usize::MAX, None));
+                insp_previo.set((Some(usize::MAX), usize::MAX, None, 0));
             }
             if pila.visible_child_name().as_deref() == Some("master") {
                 mas.tick();
@@ -3536,7 +3592,9 @@ fn construir(app: &Application) {
     // El inicio: un recuadro redondeado aparte, encima del DAW (que queda detrás).
     {
         ventana.present();
-        let ini = gtk::Window::builder().application(app).title("QUANTUM").decorated(false).modal(true).transient_for(&ventana).default_width(1040).default_height(700).build();
+        // No es modal: el DAW de atrás ya queda apagado mientras se ve (`ajustar_inicio`), y así la
+        // ventana principal se sigue pudiendo cerrar, mover y cambiar de tamaño.
+        let ini = gtk::Window::builder().application(app).title("QUANTUM").decorated(false).modal(false).transient_for(&ventana).default_width(1040).default_height(700).build();
         ini.add_css_class("inicio-ventana");
         let marco = Caja::new(Orientation::Vertical, 0);
         marco.add_css_class("inicio-marco");
@@ -3677,5 +3735,7 @@ fn main() -> glib::ExitCode {
     let flags = gio::ApplicationFlags::NON_UNIQUE;
     let app = Application::builder().application_id(ID).flags(flags).build();
     app.connect_activate(construir);
-    app.run()
+    let codigo = app.run();
+    // Al cerrar, el proceso termina aunque quede vivo algún hilo (audio, plugins, análisis).
+    std::process::exit(codigo.value())
 }

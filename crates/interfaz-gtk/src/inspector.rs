@@ -87,15 +87,24 @@ pub fn llenar(e: &Rc<App>, k: Option<usize>, caja: &Caja) {
     let cabecera = Caja::new(Orientation::Horizontal, 8);
     cabecera.add_css_class("insp-cabecera");
     let color = e.pistas.borrow()[k].color;
-    let punto = gtk::DrawingArea::new();
-    punto.set_content_width(12);
-    punto.set_content_height(12);
+    // El color de la pista: un clic abre la paleta (también las elegidas, si esta es una de ellas).
+    let a_quien = {
+        let e = e.clone();
+        move || {
+            let marcadas = e.marcadas();
+            if marcadas.contains(&k) { marcadas } else { vec![k] }
+        }
+    };
+    let punto = crate::color_ui::muestra(color, 20, false, |_| {});
     punto.set_valign(Align::Center);
-    punto.set_draw_func(move |_, cr, w, h| {
-        cr.set_source_rgb(((color >> 16) & 255) as f64 / 255.0, ((color >> 8) & 255) as f64 / 255.0, (color & 255) as f64 / 255.0);
-        cr.arc(w as f64 / 2.0, h as f64 / 2.0, 5.5, 0.0, std::f64::consts::TAU);
-        let _ = cr.fill();
-    });
+    punto.set_tooltip_text(Some("Color de la pista…"));
+    {
+        let (e, a_quien, b2) = (e.clone(), a_quien.clone(), punto.clone());
+        punto.connect_clicked(move |_| {
+            let (e, a_quien) = (e.clone(), a_quien.clone());
+            crate::color_ui::elegir(&b2, None, color, move |c| crate::color_ui::aplicar(&e, &a_quien(), c));
+        });
+    }
     nombre_e.add_css_class("insp-nombre");
     nombre_e.set_hexpand(true);
     nombre_e.set_width_chars(4);
@@ -143,21 +152,8 @@ pub fn llenar(e: &Rc<App>, k: Option<usize>, caja: &Caja) {
     colores.set_min_children_per_line(4);
     let actual = e.pistas.borrow()[k].color;
     for &c in nucleo::pista::COLORES.iter() {
-        let b = Button::new();
-        b.set_size_request(16, 16);
-        b.add_css_class("muestra-color");
-        let prov = gtk::CssProvider::new();
-        prov.load_from_string(&format!("button {{ background: #{c:06x}; min-width: 14px; min-height: 14px; padding: 0; border-radius: 4px; {} }}", if c == actual { "box-shadow: 0 0 0 2px white;" } else { "" }));
-        #[allow(deprecated)]
-        b.style_context().add_provider(&prov, gtk::STYLE_PROVIDER_PRIORITY_USER);
-        let (e, cj) = (e.clone(), caja.clone());
-        b.connect_clicked(move |_| {
-            if let Some(p) = e.pistas.borrow_mut().get_mut(k) {
-                p.color = c;
-            }
-            avisar_cambio(&e);
-            refrescar(&e, k, &cj);
-        });
+        let (e, a_quien) = (e.clone(), a_quien.clone());
+        let b = crate::color_ui::muestra(c, 18, c == actual, move |c| crate::color_ui::aplicar(&e, &a_quien(), c));
         colores.insert(&b, -1);
     }
     tarjeta.append(&colores);

@@ -1133,6 +1133,30 @@ Fuente: vandeta-audio.com (home y manual, este último leído en parte). Referen
 - **Prueba:** `QUANTUM_PRUEBA_AFINAR=formantes` (aplica volumen y formantes) o `=acordes` (corrige a los acordes).
 - Capturas: `capturas-gtk/75-afinacion-volumen-formantes.png` y `76-afinacion-acordes.png`.
 
+### Avance: ventana, colores, pistas e Inicio → Audio (03-12-2026)
+- **Ventana:**
+  - **Cambiar de tamaño:** el ancho mínimo bajó de 1469 a 876 px. Lo imponían la barra de transporte (una sola fila que no se compactaba) y la página Master, que contaba aunque estuviera oculta (la pila medía todas sus páginas).
+    - La pila ahora mide solo la página a la vista.
+    - La barra de transporte se recorta en vez de agrandar la ventana, y por debajo de 1500 px oculta DSP, kHz y el tiempo de grabación libre.
+  - **Cerrar:** Inicio era modal. Mientras se veía, la X y los bordes de la ventana principal no respondían. Ya no es modal: el DAW de atrás igual queda apagado mientras se ve. Al cerrar la ventana principal se cierra el programa entero, y el proceso termina aunque quede algún hilo vivo (audio, plugins).
+- **Colores:**
+  - Paleta nueva de 12 colores vivos (`nucleo::pista::COLORES`). Las pistas con un color de la paleta de antes pasan al vivo que le corresponde al abrir la canción (`color_vivo`, con prueba).
+  - Las regiones se ven opacas y más luminosas, y la onda y las notas van casi negras con un tinte de la pista, para que contrasten.
+  - **Elegir el color** (`color_ui.rs`): el cuadradito al lado del nombre en el inspector abre la paleta (con «Más colores…», el selector del sistema). Las muestras del inspector son más grandes, y el menú de la pista tiene «Color…». Va a las pistas elegidas, se deshace con Ctrl+Z, y el inspector se actualiza también cuando el color se cambia desde el menú.
+  - Probado pulsando una muestra en la app real: el arreglo, la cabecera y el inspector cambian enseguida.
+- **Pistas:**
+  - **Ctrl+clic y Mayús+clic** eligen pistas desde cualquier parte de la cabecera (también sobre un botón o una columna, sin tocarlo) y desde un lugar vacío del carril. Con varias elegidas, el clic derecho muestra «Agrupar las elegidas» (Ctrl+G).
+  - **Clic derecho** en un lugar vacío del carril de una pista abre el menú de esa pista (antes, el de agregar pistas, que sigue apareciendo debajo de la última).
+  - **Doble clic** debajo de la última pista agrega una pista de audio.
+  - **Menú de la pista:** «Color…», «Agregar un efecto (insert)…» e «Ícono de la pista…» (antes «Imagen…»). Un clic en el ícono de la cabecera también lo cambia.
+- **Inicio → Audio:**
+  - «Motor de audio»: Automático (PipeWire nativo si está en marcha, si no ALSA) o ALSA (`Ajustes::sistema`, que llega a `AudioConfig::sistema`).
+  - «Guardar y reiniciar QUANTUM» guarda la configuración y vuelve a abrir el programa con la misma canción (si hay cambios sin guardar, pregunta antes). Probado: el proceso viejo se cierra y arranca uno nuevo.
+  - La versión instalada se compila con PipeWire (como `install.sh`); probado: «Ahora: PipeWire · 48 kHz».
+- **Arreglado:** «Varios núcleos» se aplica también al cambiarlo en Preferencias, sin reiniciar.
+- **Sin probar con el mouse en la app** (el lienzo del arreglo no se puede pulsar desde las pruebas): el doble clic debajo de las pistas, el clic derecho en el carril y Ctrl/Mayús+clic sobre los botones de la cabecera.
+- Capturas: `capturas-gtk/77-color-de-pista.png` y `78-inicio-motor-de-audio.png`.
+
 ### Avance: fase A, edición (28-11-2026)
 - **Modos de edición** (`nucleo::barajar`): botón en la barra de herramientas, junto al imán, con **Libre · Rejilla · Shuffle · Spot** (Alt+1…4). El modo se guarda con la canción (`modo_edicion` en `proyecto.json`; 0 = rejilla, así las canciones viejas no cambian). Libre y Rejilla son el imán apagado o prendido, y N cambia entre los dos.
   - **Shuffle:** borrar una región (Supr, goma o menú) o un rango cierra el hueco. Recortarla por el inicio o el final la deja en su lugar y corre a las siguientes lo que cambió su largo. Moverla la saca de donde estaba y la mete donde se suelta: si cae sobre otra región, va justo antes de ella y corre a las que siguen. Las pistas del grupo con edición vinculada hacen lo mismo, y todo se deshace con un solo Ctrl+Z.

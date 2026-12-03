@@ -335,8 +335,9 @@ impl Arreglo {
                 crate::mixer::menu_envio(&a.e, &a.area, k, i, x, y);
                 return;
             }
-            // En la cabecera de una pista: su menú; en un lugar vacío: agregar pistas y más.
-            if x < cabecera()
+            // En la cabecera de una pista o en un lugar vacío de su carril: el menú de la pista;
+            // debajo de la última pista: agregar pistas y más.
+            if y > REGLA
                 && let Some((k, _, _)) = a.pista_en(y)
             {
                 Self::menu_pista(&a, k, x, y);
@@ -482,6 +483,11 @@ impl Arreglo {
                 && y < y0 + 34.0
             {
                 let _ = a.area.activate_action("app.renombrar", None);
+                return;
+            }
+            // Doble clic debajo de la última pista (cabeceras o carriles): pista de audio nueva.
+            if n == 2 && y > REGLA && a.pista_en(y).is_none() && a.carpeta_en(y).is_none() && a.toma_en(y).is_none() {
+                let _ = a.area.activate_action("app.nueva-audio", None);
             }
         });
         a.area.add_controller(doble);
@@ -1686,6 +1692,24 @@ impl Arreglo {
             self.alto_arr.set(Some((k, alto)));
             return;
         }
+        // Ctrl o Mayús en cualquier parte de la cabecera (también sobre un botón o una columna):
+        // elegir varias pistas, sin tocar el botón.
+        if x < cabecera() && self.eligiendo_varias() {
+            self.elegir_pistas(k, previa);
+            self.area.queue_draw();
+            return;
+        }
+        // Clic en el ícono de la pista (al lado del número): elegir otro.
+        {
+            let cab = Cab::de(y0, h);
+            let cifras = (k + 1).to_string().len() as f64;
+            let x_icono = 17.0 + cifras * 6.5 + 6.0;
+            if (x_icono - 2.0..=x_icono + 18.0).contains(&x) && (cab.placa_y..=cab.placa_y + Cab::PLACA_ALTO).contains(&y) {
+                self.e.elegida.set(Some(k));
+                self.elegir_imagen(k, x, y);
+                return;
+            }
+        }
         if x >= NOMBRE && x < cabecera() {
             self.clic_columna(k, y0, h, x, y);
             return;
@@ -1731,25 +1755,7 @@ impl Arreglo {
             if boton.is_none() {
                 self.pista_arr.set(Some(k));
                 self.pista_dest.set(None);
-                let m = self.mods.get();
-                let mut pistas = self.e.pistas.borrow_mut();
-                if m.contains(gdk::ModifierType::CONTROL_MASK) {
-                    if !pistas.iter().any(|p| p.marcada)
-                        && let Some(p) = previa.and_then(|i| pistas.get_mut(i))
-                    {
-                        p.marcada = true;
-                    }
-                    pistas[k].marcada = !pistas[k].marcada;
-                } else if m.contains(gdk::ModifierType::SHIFT_MASK) {
-                    let a = previa.unwrap_or(k);
-                    for (i, p) in pistas.iter_mut().enumerate() {
-                        p.marcada = (a.min(k)..=a.max(k)).contains(&i);
-                    }
-                } else {
-                    for (i, p) in pistas.iter_mut().enumerate() {
-                        p.marcada = i == k;
-                    }
-                }
+                self.elegir_pistas(k, previa);
             }
             match boton {
                 // R: armar la pista para grabar (todo el grupo).
@@ -1810,6 +1816,12 @@ impl Arreglo {
             }
         }
         let Some((k, j, modo)) = self.region_en(x, y) else {
+            // Lugar vacío con Ctrl o Mayús: elegir varias pistas (como en las cabeceras).
+            if self.eligiendo_varias() {
+                self.elegir_pistas(k, previa);
+                self.area.queue_draw();
+                return;
+            }
             // Lugar vacío: con el puntero, arrastrar marca un rango.
             if self.e.herramienta.get() == 0 {
                 self.rango_ini.set(Some((tiempo, k)));
@@ -2183,6 +2195,38 @@ impl Arreglo {
         self.actualizar_rango();
     }
 
+    /// Elige la pista `k` según las teclas del clic: Ctrl suma o quita, Mayús elige el tramo desde
+    /// `previa` (la que estaba elegida), sin teclas queda sola.
+    fn elegir_pistas(&self, k: usize, previa: Option<usize>) {
+        let m = self.mods.get();
+        let mut pistas = self.e.pistas.borrow_mut();
+        if k >= pistas.len() {
+            return;
+        }
+        if m.contains(gdk::ModifierType::CONTROL_MASK) {
+            if !pistas.iter().any(|p| p.marcada)
+                && let Some(p) = previa.filter(|&i| i != k).and_then(|i| pistas.get_mut(i))
+            {
+                p.marcada = true;
+            }
+            pistas[k].marcada = !pistas[k].marcada;
+        } else if m.contains(gdk::ModifierType::SHIFT_MASK) {
+            let a = previa.unwrap_or(k);
+            for (i, p) in pistas.iter_mut().enumerate() {
+                p.marcada = (a.min(k)..=a.max(k)).contains(&i);
+            }
+        } else {
+            for (i, p) in pistas.iter_mut().enumerate() {
+                p.marcada = i == k;
+            }
+        }
+    }
+
+    /// ¿El clic lleva Ctrl o Mayús (elegir varias pistas)?
+    fn eligiendo_varias(&self) -> bool {
+        self.mods.get().intersects(gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::SHIFT_MASK)
+    }
+
     pub fn redibujar(&self) {
         self.actualizar_rango();
     }
@@ -2551,8 +2595,19 @@ impl Arreglo {
                 crate::inspector::menu_entrada(&e2, &area, x, y, ks);
             }));
         }
+        {
+            let (e2, area, actual) = (e.clone(), a.area.clone(), e.pistas.borrow()[k].color);
+            items.push(opcion("applications-graphics-symbolic", "Color…", "", move || {
+                let e3 = e2.clone();
+                crate::color_ui::elegir(&area, Some((x, y)), actual, move |c| crate::color_ui::aplicar(&e3, &e3.marcadas(), c));
+            }));
+            let (e2, area) = (e.clone(), a.area.clone());
+            items.push(opcion("list-add-symbolic", "Agregar un efecto (insert)…", "", move || {
+                crate::rack::agregar_efecto_en(&e2, &area, x, y, crate::efectos_ui::Cadena::Pista(k), None);
+            }));
+        }
         items.extend(vec![
-            opcion("image-x-generic-symbolic", "Imagen de la pista…", "", move || {
+            opcion("image-x-generic-symbolic", "Ícono de la pista…", "", move || {
                 if let Some(a) = w.upgrade() {
                     a.elegir_imagen(k, x, y);
                 }
@@ -3514,8 +3569,9 @@ impl Arreglo {
                 // borde blanco.
                 redondeado(cr, vx0, ry, (vx1 - vx0).max(3.0), rh, 4.0);
                 let cuerpo = cairo::LinearGradient::new(0.0, ry, 0.0, ry + rh);
-                cuerpo.add_color_stop_rgba(0.0, (r * 1.08).min(1.0), (g * 1.08).min(1.0), (b * 1.08).min(1.0), 0.92 * alfa);
-                cuerpo.add_color_stop_rgba(1.0, r * 0.88, g * 0.88, b * 0.88, 0.92 * alfa);
+                // Opaco y luminoso: el color de la pista se ve pleno sobre el fondo oscuro.
+                cuerpo.add_color_stop_rgba(0.0, (r * 1.14).min(1.0), (g * 1.14).min(1.0), (b * 1.14).min(1.0), alfa);
+                cuerpo.add_color_stop_rgba(1.0, r * 0.97, g * 0.97, b * 0.97, alfa);
                 let _ = cr.set_source(&cuerpo);
                 let _ = cr.fill_preserve();
                 if elegida_r {
@@ -3541,13 +3597,14 @@ impl Arreglo {
                 let _ = cr.fill();
                 cr.set_source_rgba(1.0, 1.0, 1.0, 0.97 * alfa);
                 texto(cr, lx + 5.0, ry + 12.5, &nombre, 10.5, true);
-                // Lo de adentro (onda, notas), en un tono oscuro del color de la pista.
-                let (or, og, ob) = (r * 0.28, g * 0.28, b * 0.28);
+                // Lo de adentro (onda, notas), casi negro con un tinte de la pista: bien contrastado
+                // sobre el color vivo de la región.
+                let (or, og, ob) = (r * 0.12, g * 0.12, b * 0.12);
                 // Onda: el pico de cada columna de píxeles, desde los bloques precalculados.
                 if let Some(buf) = c.buf() {
                     let (medio, amp) = (ry + 15.0 + (rh - 15.0) / 2.0, (rh - 19.0) / 2.0);
                     let por_px = sr / zoom;
-                    cr.set_source_rgba(or, og, ob, 0.9 * alfa);
+                    cr.set_source_rgba(or, og, ob, 0.96 * alfa);
                     let (desde, hasta) = (vx0.max(cabecera()).floor() as i64, vx1.min(ancho).ceil() as i64);
                     for px in desde..hasta {
                         let t0 = (px as f64 - x0) * por_px;
@@ -4031,7 +4088,7 @@ impl Arreglo {
             let num = (k + 1).to_string();
             texto(cr, 17.0, py + 15.5, &num, 10.5, true);
             let x_icono = 17.0 + cr.text_extents(&num).map_or(7.0, |t| t.x_advance()) + 6.0;
-            // Imagen de referencia (si tiene) y el nombre a su lado.
+            // Ícono (si tiene; un clic en él lo cambia) y el nombre a su lado.
             if p.icono.is_empty() {
                 // Sin imagen elegida: el ícono del tipo de pista, en gris.
                 let tipo_ic = match p.tipo {

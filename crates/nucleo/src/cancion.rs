@@ -313,7 +313,7 @@ pub fn pista_de(i: usize, ts: &TrackState, dir: &Path, sr: u32, cargados: &mut H
         let color = if ts.color == [0, 0, 0] {
             COLORES[i % COLORES.len()]
         } else {
-            de_rgb(ts.color)
+            crate::pista::color_vivo(de_rgb(ts.color))
         };
         let mut pista = Pista::nueva(ts.name.clone(), color, tipo, clips);
         // Tomas y playlists.

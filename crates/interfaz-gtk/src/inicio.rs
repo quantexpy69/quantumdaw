@@ -286,13 +286,27 @@ pub fn pagina(e: &Rc<App>, recientes: &Caja, titulo: &Label, detalle: &Label) ->
     const BUFERES: [u32; 7] = [0, 64, 128, 256, 512, 1024, 2048];
     let d_bufer = gtk::DropDown::from_strings(&["El del sistema", "64 (1,3 ms)", "128 (2,7 ms)", "256 (5,3 ms)", "512 (10,7 ms)", "1024 (21 ms)", "2048 (43 ms)"]);
     d_bufer.set_selected(BUFERES.iter().position(|&b| b == ajustes.bufer).unwrap_or(0) as u32);
+    // Motor de audio (Linux): automático (PipeWire nativo si se compiló con él y está en marcha,
+    // si no ALSA) o siempre ALSA.
+    let motores: Vec<(&str, String)> = if cfg!(target_os = "linux") {
+        vec![
+            ("", if engine::PIPEWIRE_NATIVO { "Automático (PipeWire si está en marcha)".into() } else { "Automático (ALSA)".to_string() }),
+            ("alsa", "ALSA (a través de PipeWire si está)".into()),
+        ]
+    } else {
+        vec![("", "El del sistema".into())]
+    };
+    let d_motor = gtk::DropDown::from_strings(&motores.iter().map(|m| m.1.as_str()).collect::<Vec<_>>());
+    d_motor.set_selected(motores.iter().position(|m| m.0 == ajustes.sistema).unwrap_or(0) as u32);
+    d_motor.set_tooltip_text(Some("Por dónde sale y entra el audio. PipeWire nativo da la latencia elegida; ALSA es lo más compatible"));
     let rej_a = gtk::Grid::new();
     rej_a.set_row_spacing(5);
     rej_a.set_column_spacing(8);
-    fila_formulario(&rej_a, 0, "Salida", &d_salida);
-    fila_formulario(&rej_a, 1, "Entrada", &d_entrada);
-    fila_formulario(&rej_a, 2, "Frecuencia", &d_frec);
-    fila_formulario(&rej_a, 3, "Búfer (latencia)", &d_bufer);
+    fila_formulario(&rej_a, 0, "Motor de audio", &d_motor);
+    fila_formulario(&rej_a, 1, "Salida", &d_salida);
+    fila_formulario(&rej_a, 2, "Entrada", &d_entrada);
+    fila_formulario(&rej_a, 3, "Frecuencia", &d_frec);
+    fila_formulario(&rej_a, 4, "Búfer (latencia)", &d_bufer);
     audio.append(&rej_a);
     let ahora = Label::new(Some(&match &e.motor {
         Some(m) => format!("Ahora: {} · {:.1} kHz · bloques de {} muestras", m.motor.sistema, m.motor.sample_rate as f32 / 1000.0, m.motor.bloque.load(std::sync::atomic::Ordering::Relaxed)),
@@ -303,21 +317,40 @@ pub fn pagina(e: &Rc<App>, recientes: &Caja, titulo: &Label, detalle: &Label) ->
     audio.append(&ahora);
     let guardar_a = Button::with_label("Guardar configuración de audio");
     guardar_a.add_css_class("primario");
-    guardar_a.set_halign(Align::Start);
+    let reiniciar = Button::with_label("Guardar y reiniciar QUANTUM");
+    reiniciar.add_css_class("primario");
+    reiniciar.set_tooltip_text(Some("Guarda la configuración y vuelve a abrir QUANTUM con la misma canción, ya con el audio nuevo"));
+    let botones_a = Caja::new(Orientation::Horizontal, 8);
+    botones_a.append(&guardar_a);
+    botones_a.append(&reiniciar);
     let aviso_a = Label::new(None);
     aviso_a.add_css_class("info");
     aviso_a.set_halign(Align::Start);
-    audio.append(&guardar_a);
+    audio.append(&botones_a);
     audio.append(&aviso_a);
-    guardar_a.connect_clicked(move |_| {
+    let guardar_config = Rc::new(move || {
         let mut a = nucleo::proyecto::Ajustes::cargar();
+        a.sistema = motores.get(d_motor.selected() as usize).map(|m| m.0.to_string()).unwrap_or_default();
         a.salida = ids_salida.get(d_salida.selected() as usize).cloned().unwrap_or_default();
         a.entrada = ids_entrada.get(d_entrada.selected() as usize).cloned().unwrap_or_default();
         a.frecuencia = FRECUENCIAS[d_frec.selected() as usize];
         a.bufer = BUFERES[d_bufer.selected() as usize];
         a.guardar();
-        aviso_a.set_text("Guardada: se aplica la próxima vez que se abra QUANTUM (también la usa la versión de siempre).");
     });
+    {
+        let (g, aviso_a) = (guardar_config.clone(), aviso_a.clone());
+        guardar_a.connect_clicked(move |_| {
+            g();
+            aviso_a.set_text("Guardada: se aplica al reiniciar QUANTUM (también la usa la versión de siempre).");
+        });
+    }
+    {
+        let (g, e) = (guardar_config.clone(), e.clone());
+        reiniciar.connect_clicked(move |_| {
+            g();
+            e.reiniciar();
+        });
+    }
     pila.add_titled(&audio, Some("audio"), "Audio");
 
     // ── MIDI: teclados y controladores ──
