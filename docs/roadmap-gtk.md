@@ -351,7 +351,7 @@ El estado sale de revisar el código (`crates/engine`, `crates/nucleo`, `crates/
 | 10 | Pistas carpeta con bus | ✅ (faltan carpetas dentro de carpetas) | C |
 | 11 | Efectos MIDI: arpegiador, acordes y escalar la velocidad | ✅ faltan presets y seguir la pista de acordes | D |
 | 12 | Estirar el tiempo del audio sin regrabar | ✅ marcadores a mano, cuantizar y seguir el mapa de tempo | E |
-| 13 | Edición de afinación por nota | ✅ tono, tiempo, largo, cortar y unir, escuchar y guardado; faltan formantes y seguir los acordes | E |
+| 13 | Edición de afinación por nota | ✅ tono, tiempo, largo, cortar y unir, volumen y formantes, escuchar, guardado y corregir a los acordes o la tonalidad | E |
 | 14 | Audio a MIDI | ✅ melodía, ritmo y acordes, con vista previa y sensibilidad | E |
 
 **Orden de las fases:**
@@ -623,7 +623,7 @@ Dentro de cada fase, las funciones se pueden hacer en cualquier orden.
   - un loop de otro tempo sigue al de la canción, también con cambios de tempo;
   - se puede volver al original en cualquier momento.
 
-**13. Edición de afinación por nota** ✅ — 29-11-2026 (ver «Avance: lo que faltaba de la fase E»)
+**13. Edición de afinación por nota** ✅ — 29-11-2026; volumen, formantes y acordes el 03-12-2026 (ver «Avance: afinación con volumen, formantes y acordes»)
 
 - **Hay:** pestaña «Afinación» (`afinacion_ui.rs`, `engine::afinacion`), para una voz, una nota a la
   vez:
@@ -1111,6 +1111,27 @@ Fuente: vandeta-audio.com (home y manual, este último leído en parte). Referen
   - repetir en un equipo de escritorio y con el gobernador `performance`;
   - probar 10 minutos con una canción realista (menos reverbs por pista, que es lo habitual);
   - ver si los hilos de rayon, que se duermen entre bloques, tardan en despertar en vivo (en el banco no se notan).
+
+### Avance: medición en vivo (03-12-2026)
+- **Banco:** `carga` ahora tiene `--en-vivo` (cada bloque espera su turno como lo pediría la tarjeta, con prioridad de tiempo real; cuenta los cortes con un búfer de margen) y `--realista` (48 pistas de audio y 16 de instrumento con EQ y compresor, 4 buses con reverb y delay). Ejemplo: `cargo run --release -p engine --example carga -- --realista --en-vivo 600 8 128`.
+- **Despertar de los hilos:** no es el problema. Tras 2,7 ms dormidos, los 8 hilos de rayon empiezan en 50–70 µs (un 2 % del bloque por nivel).
+- **El problema es la frecuencia del procesador:** con el modo de energía «equilibrado» (`powersave` / `balance_performance`), el procesador baja de ~3,1 GHz a ~1,3 GHz cuando trabaja a ratos. Por eso la canción realista con 8 núcleos y búfer 128 pide 21 % en bloques seguidos y 45–84 % en vivo, con decenas a cientos de cortes en 6 s (varía mucho de una prueba a otra).
+- **Probado y descartado por ahora:** un hilo de prioridad mínima que gira mientras suena. Girando todo el tiempo, la carga queda en 27 % y sin cortes; girando la mitad de cada milisegundo, solo reduce los cortes a la mitad. Cuesta un núcleo entero mientras suena, así que no quedó en el motor.
+- **Arreglado:** «Varios núcleos» de Preferencias no llegaba al motor en `quantum-gtk`. Ahora se aplica al arrancar y al cambiarlo.
+- **Pendiente:** decidir cómo tratar el modo de energía (avisar cuando está en «equilibrado», o pedir «rendimiento» mientras suena) y repetir los 10 minutos con el modo «rendimiento».
+
+### Avance: afinación con volumen, formantes y acordes (03-12-2026)
+- **Formantes por nota** (`NotaVoz::formante`, en semitonos): en el PSOLA, cada grano se lee del original más rápido o más lento, con interpolación. El timbre sube o baja y el tono no cambia. Prueba `corre_los_formantes_sin_cambiar_el_tono`: con +4, el centro del espectro va de 590 a 725 Hz, y el tono se mueve 0,4 centésimas.
+- **En la pestaña «Afinación»:**
+  - «Volumen dB» (−24 a +12) y «Formantes» (−12 a +12) para las notas elegidas, o todas. Arriba de cada nota se ve lo cambiado: «−6.0 dB · F +4.0» si entra; en las notas cortas, un punto claro (volumen) o violeta (formantes).
+  - «Volver a su lugar» del clic derecho también vuelve el volumen y los formantes.
+- **Corregir a la escala o a los acordes:**
+  - «Corregir a: Acordes de la canción» lleva cada nota a la nota más cercana del acorde que suena en el medio de la nota, según la pista de acordes. Sin acorde ahí, va a la escala (`afinacion::a_las_clases`, con prueba).
+  - «Tonalidad de la canción» pone la tónica y la escala (mayor o menor) que mejor explican la pista de acordes (`asistente::tonalidad`).
+- **Guardado:** las notas guardan los formantes como undécimo valor. Los archivos `.afinacion.json` de antes, con 10 valores, se siguen abriendo (con prueba).
+- **Probado en la app** con una copia de la Demo (el bajo) y acordes Am · F · C · G: corregir a los acordes movió las 16 notas, y aplicar −6 dB y +4 de formantes escribió el WAV nuevo y sus notas con 11 valores.
+- **Prueba:** `QUANTUM_PRUEBA_AFINAR=formantes` (aplica volumen y formantes) o `=acordes` (corrige a los acordes).
+- Capturas: `capturas-gtk/75-afinacion-volumen-formantes.png` y `76-afinacion-acordes.png`.
 
 ### Avance: fase A, edición (28-11-2026)
 - **Modos de edición** (`nucleo::barajar`): botón en la barra de herramientas, junto al imán, con **Libre · Rejilla · Shuffle · Spot** (Alt+1…4). El modo se guarda con la canción (`modo_edicion` en `proyecto.json`; 0 = rejilla, así las canciones viejas no cambian). Libre y Rejilla son el imán apagado o prendido, y N cambia entre los dos.

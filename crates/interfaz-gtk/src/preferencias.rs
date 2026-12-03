@@ -152,12 +152,16 @@ pub fn abrir(e: &Rc<App>, padre: &gtk::ApplicationWindow) {
     let multi = gtk::Switch::new();
     multi.set_halign(Align::Start);
     multi.set_active(a.multinucleo.unwrap_or(true));
-    multi.connect_state_set(|_, v| {
+    let motor = e.motor.as_ref().map(|m| m.motor.clone());
+    multi.connect_state_set(move |_, v| {
+        if let Some(m) = &motor {
+            m.multinucleo.store(v, Relaxed);
+        }
         cambiar(|a| a.multinucleo = Some(v));
         gtk::glib::Propagation::Proceed
     });
     dialogo::fila(&g, "Varios núcleos", &multi);
-    dialogo::nota(&g, "Reparte el audio entre los núcleos del procesador (se aplica al reiniciar).");
+    dialogo::nota(&g, "Reparte el audio entre los núcleos del procesador.");
 
     let g = dialogo::seccion(&cuerpo, "Audio y MIDI");
     dialogo::nota(&g, "El dispositivo de audio, la frecuencia, el búfer y los teclados MIDI están en Inicio → Audio y MIDI.");

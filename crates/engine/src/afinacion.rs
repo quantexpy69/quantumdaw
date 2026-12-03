@@ -9,6 +9,8 @@
 //!    los picos de la onda) y se vuelven a sumar, con ventana de Hann de dos períodos, separados por
 //!    el período nuevo. Así cambia el tono sin cambiar el largo ni los formantes (la voz no suena
 //!    "a ardilla"). Las partes sin voz (consonantes, respiraciones) quedan como estaban.
+//!    Los formantes de una nota se pueden correr aparte (`NotaVoz::formante`): cada grano se lee
+//!    del original más rápido o más lento, así el timbre sube o baja sin cambiar el tono.
 use rustfft::{FftPlanner, num_complex::Complex};
 
 /// Frecuencia del análisis.
@@ -218,11 +220,14 @@ pub struct NotaVoz {
     pub transicion: f32,
     /// Volumen de la nota (dB).
     pub ganancia: f32,
+    /// Formantes (semitonos): positivo, voz más chica o brillante; negativo, más grande u oscura.
+    /// El tono no cambia.
+    pub formante: f32,
 }
 
 impl NotaVoz {
     pub fn nueva(inicio: usize, fin: usize, centro: f32) -> Self {
-        Self { inicio, fin, centro, mover: 0.0, enderezar: 0.0, vibrato: 1.0, transicion: 0.0, ganancia: 0.0 }
+        Self { inicio, fin, centro, mover: 0.0, enderezar: 0.0, vibrato: 1.0, transicion: 0.0, ganancia: 0.0, formante: 0.0 }
     }
 
     /// Tono central después de moverla.
@@ -232,7 +237,7 @@ impl NotaVoz {
 
     /// Si se le cambió algo.
     pub fn corregida(&self) -> bool {
-        self.mover.abs() > 1e-4 || self.enderezar > 1e-4 || (self.vibrato - 1.0).abs() > 1e-4 || self.transicion > 1e-4 || self.ganancia.abs() > 0.01
+        self.mover.abs() > 1e-4 || self.enderezar > 1e-4 || (self.vibrato - 1.0).abs() > 1e-4 || self.transicion > 1e-4 || self.ganancia.abs() > 0.01 || self.formante.abs() > 0.01
     }
 }
 
@@ -405,7 +410,7 @@ pub fn aplicar_dibujo(audio: &[[f32; 2]], sr: f32, a: &Analisis, notas: &[NotaVo
         let k = ((pos - centro) / paso_muestras).round();
         (k >= 0.0).then_some(k as usize)
     };
-    let mut salida = aplicar_destino(audio, sr, a, &destino);
+    let mut salida = aplicar_destino_formantes(audio, sr, a, &destino, &formantes_por_tramo(a, notas));
     // Volumen: el de cada nota y el de las sibilancias, con bordes suaves (10 ms).
     let sib = if ajustes.sibilancias.abs() > 0.01 { sibilantes(audio, sr, a) } else { vec![] };
     if notas.iter().any(|x| x.ganancia.abs() > 0.01) || !sib.is_empty() {
@@ -433,9 +438,29 @@ pub fn aplicar_dibujo(audio: &[[f32; 2]], sr: f32, a: &Analisis, notas: &[NotaVo
     salida
 }
 
+/// Formantes (semitonos) en cada tramo del análisis, según las notas. Vacío si ninguna los cambia.
+pub fn formantes_por_tramo(a: &Analisis, notas: &[NotaVoz]) -> Vec<f32> {
+    if !notas.iter().any(|x| x.formante.abs() > 0.01) {
+        return vec![];
+    }
+    let mut v = vec![0.0f32; a.tono.len()];
+    for x in notas {
+        for f in v.iter_mut().take(x.fin.min(a.tono.len())).skip(x.inicio) {
+            *f = x.formante;
+        }
+    }
+    v
+}
+
 /// Lleva el tono de `audio` (analizado en `a`) a `destino` (semitonos MIDI por tramo; `None` deja
 /// el tramo como está), con TD-PSOLA y mezcla suave solo donde cambia.
 pub fn aplicar_destino(audio: &[[f32; 2]], sr: f32, a: &Analisis, destino: &[Option<f32>]) -> Vec<[f32; 2]> {
+    aplicar_destino_formantes(audio, sr, a, destino, &[])
+}
+
+/// Como [`aplicar_destino`], y además corre los formantes `formantes` semitonos en cada tramo
+/// (vacío: sin cambio).
+pub fn aplicar_destino_formantes(audio: &[[f32; 2]], sr: f32, a: &Analisis, destino: &[Option<f32>], formantes: &[f32]) -> Vec<[f32; 2]> {
     let n = audio.len();
     if n == 0 {
         return Vec::new();
@@ -446,14 +471,21 @@ pub fn aplicar_destino(audio: &[[f32; 2]], sr: f32, a: &Analisis, destino: &[Opt
         let k = ((pos - centro) / paso_muestras).round();
         (k >= 0.0).then_some(k as usize)
     };
-    let razon_en = |pos: f32| -> Option<(f32, f32)> {
+    let formante = |k: usize| formantes.get(k).copied().unwrap_or(0.0);
+    let razon_en = |pos: f32| -> Option<(f32, f32, f32)> {
         let k = cuadro(pos)?;
         let (t, d) = (*a.tono.get(k)?, *destino.get(k)?);
         let (t, d) = (t?, d?);
-        Some((midi_a_hz(t), 2f32.powf((d - t) / 12.0)))
+        Some((midi_a_hz(t), 2f32.powf((d - t) / 12.0), 2f32.powf(formante(k) / 12.0)))
     };
-    // Dónde cambia el tono (más de media centésima), ensanchado 10 ms a cada lado.
-    let cambia: Vec<bool> = a.tono.iter().zip(destino).map(|(t, d)| matches!((t, d), (Some(t), Some(d)) if (d - t).abs() > 0.005)).collect();
+    // Dónde cambia el tono (más de media centésima) o los formantes, ensanchado 10 ms a cada lado.
+    let cambia: Vec<bool> = a
+        .tono
+        .iter()
+        .zip(destino)
+        .enumerate()
+        .map(|(k, (t, d))| matches!((t, d), (Some(t), Some(d)) if (d - t).abs() > 0.005 || formante(k).abs() > 0.01))
+        .collect();
     let mut salida = audio.to_vec();
     if cambia.iter().any(|c| *c) {
         let sintesis = psola(audio, sr, &razon_en);
@@ -485,26 +517,28 @@ pub fn aplicar_destino(audio: &[[f32; 2]], sr: f32, a: &Analisis, destino: &[Opt
 /// TD-PSOLA: marca los períodos del audio (en los picos positivos de la onda, siempre con la misma
 /// polaridad) y los vuelve a sumar separados por el período nuevo. La ventana dura dos veces el
 /// período más largo (el original o el nuevo), así al bajar el tono no quedan huecos entre granos.
-fn psola(audio: &[[f32; 2]], sr: f32, razon_en: &dyn Fn(f32) -> Option<(f32, f32)>) -> Vec<[f32; 2]> {
+/// `razon_en` da, en cada posición con voz, la fundamental, la razón de tono y la de formantes: con
+/// esta última, el grano se lee del original más rápido (formantes más arriba) o más lento.
+fn psola(audio: &[[f32; 2]], sr: f32, razon_en: &dyn Fn(f32) -> Option<(f32, f32, f32)>) -> Vec<[f32; 2]> {
     let n = audio.len();
     let mut salida = vec![[0.0f32; 2]; n];
     let mut pesos = vec![0.0f32; n];
     let mono: Vec<f32> = audio.iter().map(|f| f[0] + f[1]).collect();
-    let mut marcas: Vec<(usize, f32, f32)> = Vec::new(); // (posición, período, razón)
+    let mut marcas: Vec<(usize, f32, f32, f32)> = Vec::new(); // (posición, período, razón, formantes)
     let mut pos = 0.0f32;
     while (pos as usize) < n {
         match razon_en(pos) {
-            Some((f0, r)) => {
+            Some((f0, r, fm)) => {
                 let periodo = sr / f0;
                 let (a0, b0) = ((pos - periodo * 0.3).max(0.0) as usize, ((pos + periodo * 0.3) as usize).min(n - 1));
                 let pico = (a0..=b0).max_by(|&i, &j| mono[i].total_cmp(&mono[j])).unwrap_or(pos as usize);
-                marcas.push((pico, periodo, r));
+                marcas.push((pico, periodo, r, fm));
                 pos = (pico as f32 + periodo).max(pos + 1.0);
             }
             None => {
                 // Sin voz: grano fijo de 5 ms sin cambio de tono.
                 let periodo = 0.005 * sr;
-                marcas.push((pos as usize, periodo, 1.0));
+                marcas.push((pos as usize, periodo, 1.0, 1.0));
                 pos += periodo;
             }
         }
@@ -519,17 +553,21 @@ fn psola(audio: &[[f32; 2]], sr: f32, razon_en: &dyn Fn(f32) -> Option<(f32, f32
             j += 1;
         }
         let k = if j + 1 < marcas.len() && (marcas[j + 1].0 as f32 - t_salida) < (t_salida - marcas[j].0 as f32) { j + 1 } else { j };
-        let (centro_a, periodo, razon) = marcas[k];
+        let (centro_a, periodo, razon, fm) = marcas[k];
         let nuevo = (periodo / razon).max(16.0);
         let mitad = periodo.max(nuevo).ceil() as isize;
         let ts = t_salida.round() as isize;
         for o in -mitad..=mitad {
-            let (src, dst) = (centro_a as isize + o, ts + o);
-            if src < 0 || dst < 0 || src as usize >= n || dst as usize >= n {
+            let dst = ts + o;
+            // Con formantes corridos se lee el grano a otra velocidad (interpolando).
+            let src = centro_a as f32 + o as f32 * fm;
+            if src < 0.0 || dst < 0 || src as usize + 1 >= n || dst as usize >= n {
                 continue;
             }
             let w = 0.5 + 0.5 * (std::f32::consts::PI * o as f32 / (mitad as f32 + 1.0)).cos();
-            let s = audio[src as usize];
+            let (i0, fr) = (src as usize, src.fract());
+            let (x0, x1) = (audio[i0], audio[i0 + 1]);
+            let s = [x0[0] + (x1[0] - x0[0]) * fr, x0[1] + (x1[1] - x0[1]) * fr];
             let d = &mut salida[dst as usize];
             d[0] += s[0] * w;
             d[1] += s[1] * w;
@@ -560,10 +598,16 @@ pub const ESCALAS: [(&str, &[u8]); 7] = [
 
 /// La nota de la escala (tónica `tonica` 0 = do, escala `escala` de [`ESCALAS`]) más cercana a `m`.
 pub fn a_la_escala(m: f32, tonica: usize, escala: usize) -> f32 {
-    let notas = ESCALAS[escala.min(ESCALAS.len() - 1)].1;
+    let clases: Vec<u8> = ESCALAS[escala.min(ESCALAS.len() - 1)].1.iter().map(|&k| ((k as usize + tonica) % 12) as u8).collect();
+    a_las_clases(m, &clases)
+}
+
+/// La nota más cercana a `m` cuya clase (0 = do … 11 = si) está en `clases`, por ejemplo las notas
+/// de un acorde. Sin clases, el semitono más cercano.
+pub fn a_las_clases(m: f32, clases: &[u8]) -> f32 {
     let base = m.floor() as i32;
     (base - 7..=base + 7)
-        .filter(|k| notas.contains(&((k - tonica as i32).rem_euclid(12) as u8)))
+        .filter(|k| clases.contains(&(k.rem_euclid(12) as u8)))
         .map(|k| k as f32)
         .min_by(|a, b| (a - m).abs().total_cmp(&(b - m).abs()))
         .unwrap_or(m.round())
@@ -761,6 +805,61 @@ mod pruebas {
         let max_desvio = tramo.iter().map(|t| (t - 57.0).abs()).fold(0.0f32, f32::max);
         eprintln!("enderezar: vibrato ±40 centésimas y +30 de desafinación → desvío máximo {:.1} centésimas", max_desvio * 100.0);
         assert!(max_desvio < 0.15, "queda un desvío de {:.0} centésimas", max_desvio * 100.0);
+    }
+
+    /// Centro de gravedad del espectro (Hz) entre 150 Hz y 4 kHz, en un tramo del audio.
+    fn centroide(audio: &[[f32; 2]], sr: f32, desde: f32) -> f32 {
+        let n = 8192;
+        let i0 = (desde * sr) as usize;
+        let mut buf: Vec<Complex<f32>> = (0..n)
+            .map(|k| {
+                let w = 0.5 - 0.5 * (std::f32::consts::TAU * k as f32 / n as f32).cos();
+                Complex::new(audio[i0 + k][0] * w, 0.0)
+            })
+            .collect();
+        FftPlanner::new().plan_fft_forward(n).process(&mut buf);
+        let hz = |b: usize| b as f32 * sr / n as f32;
+        let (mut suma, mut peso) = (0.0f32, 0.0f32);
+        for (b, c) in buf.iter().enumerate().take(n / 2).filter(|(b, _)| (150.0..4000.0).contains(&hz(*b))) {
+            suma += hz(b) * c.norm();
+            peso += c.norm();
+        }
+        suma / peso
+    }
+
+    #[test]
+    fn corre_los_formantes_sin_cambiar_el_tono() {
+        let sr = 48_000.0;
+        let audio = voz(|_| 220.0, 1.0, sr);
+        let a = analizar(&audio, sr);
+        let mut n = notas(&a);
+        assert_eq!(n.len(), 1);
+        let antes = centroide(&audio, sr, 0.3);
+        for (semitonos, sube) in [(4.0, true), (-4.0, false)] {
+            n[0].formante = semitonos;
+            let salida = aplicar(&audio, sr, &a, &n, &Ajustes::default());
+            let despues = centroide(&salida, sr, 0.3);
+            let m = mediana(&analizar(&salida, sr), 0.3, 0.7);
+            eprintln!("formantes {semitonos:+}: centro del espectro {antes:.0} → {despues:.0} Hz, tono {:+.1} centésimas", (m - hz_a_midi(220.0)) * 100.0);
+            assert!((m - hz_a_midi(220.0)).abs() < 0.1, "el tono se movió a {m:.2}");
+            if sube {
+                assert!(despues > antes * 1.1, "{antes} → {despues}");
+            } else {
+                assert!(despues < antes / 1.1, "{antes} → {despues}");
+            }
+        }
+    }
+
+    #[test]
+    fn lleva_a_la_nota_del_acorde_mas_cercana() {
+        // La menor (la, do, mi): un re# desafinado (63,4) va a mi (64); un si (71) va a do (72) o la (69)…
+        let la_menor = [9u8, 0, 4];
+        assert_eq!(a_las_clases(63.4, &la_menor), 64.0);
+        assert_eq!(a_las_clases(70.4, &la_menor), 69.0);
+        assert_eq!(a_las_clases(71.2, &la_menor), 72.0);
+        // Igual que antes con las escalas: do mayor lleva fa# (66,2) a sol.
+        assert_eq!(a_la_escala(66.6, 0, 1), 67.0);
+        assert_eq!(a_las_clases(61.3, &[]), 61.0);
     }
 
     #[test]

@@ -1538,6 +1538,7 @@ fn construir(app: &Application) {
         let aj = nucleo::proyecto::Ajustes::cargar();
         mo.motor.dim_solo.store(aj.dim_solo.unwrap_or(false), Relaxed);
         mo.motor.dim_db.set(aj.dim_db.unwrap_or(-20.0));
+        mo.motor.multinucleo.store(aj.multinucleo.unwrap_or(true), Relaxed);
     }
     estado.poner_tempo(120.0);
     estado.poner_metrica(4, 4);

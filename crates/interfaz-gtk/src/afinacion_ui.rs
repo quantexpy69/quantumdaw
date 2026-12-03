@@ -8,6 +8,11 @@
 //!   tiempo); desde su borde derecho, se alarga o se acorta. Clic derecho: cortar la nota ahí, unirla
 //!   con la siguiente o volverla a su lugar.
 //! - **Escuchar** toca la región con todo lo cambiado, sin aplicar.
+//! - **Volumen** (dB) y **Formantes** (semitonos: el timbre sube o baja sin cambiar el tono) para
+//!   las notas elegidas, o todas.
+//! - **Corregir a:** la escala elegida o los acordes de la canción (cada nota va a la nota más
+//!   cercana del acorde que suena en ese momento; sin acorde, a la escala). «Tonalidad de la
+//!   canción» pone la escala y la tónica que mejor explican la pista de acordes.
 //! - Al aplicar, las notas se guardan al lado del audio nuevo (`nucleo::afinacion_guardada`): al
 //!   volver a elegir la región (otro día también) se sigue editando desde el original.
 use crate::App;
@@ -60,6 +65,8 @@ pub struct Afinacion {
     escala: gtk::DropDown,
     tonica: gtk::DropDown,
     fuerza: gtk::SpinButton,
+    /// Corregir a la escala (0) o a los acordes de la canción (1).
+    objetivo: gtk::DropDown,
     analizando: Cell<Option<(usize, usize)>>,
     previa: Cell<Option<(usize, usize)>>,
     /// Preparando el audio de «Escuchar» (todavía no llegó al motor).
@@ -92,11 +99,18 @@ impl Afinacion {
         grupo("Escala", escala.upcast_ref());
         let tonica = gtk::DropDown::from_strings(&NOMBRES);
         grupo("Tónica", tonica.upcast_ref());
+        let de_la_cancion = gtk::Button::with_label("Tonalidad de la canción");
+        de_la_cancion.add_css_class("chico");
+        de_la_cancion.set_tooltip_text(Some("Pone la escala y la tónica que mejor explican la pista de acordes"));
+        controles.insert(&de_la_cancion, -1);
+        let objetivo = gtk::DropDown::from_strings(&["Escala", "Acordes de la canción"]);
+        objetivo.set_tooltip_text(Some("Acordes: cada nota va a la nota más cercana del acorde que suena en ese momento (sin acorde, a la escala)"));
+        grupo("Corregir a", objetivo.upcast_ref());
         let fuerza = gtk::SpinButton::with_range(0.0, 100.0, 10.0);
         fuerza.set_value(100.0);
         fuerza.set_width_chars(3);
         grupo("Fuerza %", fuerza.upcast_ref());
-        let corregir = gtk::Button::with_label("Corregir a la escala");
+        let corregir = gtk::Button::with_label("Corregir");
         corregir.add_css_class("chico");
         controles.insert(&corregir, -1);
         let enderezar = gtk::SpinButton::with_range(0.0, 100.0, 10.0);
@@ -108,6 +122,18 @@ impl Afinacion {
         vibrato.set_width_chars(3);
         vibrato.set_tooltip_text(Some("Vibrato: 100 % como se cantó, 0 % sin vibrato (notas elegidas o todas)"));
         grupo("Vibrato %", vibrato.upcast_ref());
+        let volumen = gtk::SpinButton::with_range(-24.0, 12.0, 1.0);
+        volumen.set_digits(1);
+        volumen.set_value(0.0);
+        volumen.set_width_chars(4);
+        volumen.set_tooltip_text(Some("Volumen de las notas elegidas (o todas), en dB"));
+        grupo("Volumen dB", volumen.upcast_ref());
+        let formantes = gtk::SpinButton::with_range(-12.0, 12.0, 0.5);
+        formantes.set_digits(1);
+        formantes.set_value(0.0);
+        formantes.set_width_chars(4);
+        formantes.set_tooltip_text(Some("Formantes de las notas elegidas (o todas), en semitonos: más arriba, voz más chica o brillante; más abajo, más grande u oscura. El tono no cambia"));
+        grupo("Formantes", formantes.upcast_ref());
         let restablecer = gtk::Button::with_label("Restablecer");
         restablecer.add_css_class("chico");
         controles.insert(&restablecer, -1);
@@ -124,15 +150,42 @@ impl Afinacion {
         area.set_vexpand(true);
         area.set_hexpand(true);
         raiz.append(&area);
-        let a = Rc::new(Self { raiz, area, titulo, datos: RefCell::new(None), elegidas: RefCell::new(vec![]), arrastre: Cell::new(None), eje: Cell::new(Eje::Nada), tiempos0: RefCell::new(vec![]), escuchar: escuchar.clone(), escala, tonica, fuerza, analizando: Cell::new(None), previa: Cell::new(None), preparando: Cell::new(false), e: e.clone() });
+        let a = Rc::new(Self { raiz, area, titulo, datos: RefCell::new(None), elegidas: RefCell::new(vec![]), arrastre: Cell::new(None), eje: Cell::new(Eje::Nada), tiempos0: RefCell::new(vec![]), escuchar: escuchar.clone(), escala, tonica, fuerza, objetivo: objetivo.clone(), analizando: Cell::new(None), previa: Cell::new(None), preparando: Cell::new(false), e: e.clone() });
         {
             let w = Rc::downgrade(&a);
             corregir.connect_clicked(move |_| {
+                if let Some(a) = w.upgrade() {
+                    a.corregir();
+                }
+            });
+        }
+        {
+            let w = Rc::downgrade(&a);
+            de_la_cancion.connect_clicked(move |_| {
                 let Some(a) = w.upgrade() else { return };
-                let (t, esc, f) = (a.tonica.selected() as usize, a.escala.selected() as usize, a.fuerza.value() as f32 / 100.0);
+                let nombres: Vec<String> = a.e.acordes.borrow().iter().map(|c| c.nombre.clone()).collect();
+                if nombres.is_empty() {
+                    a.titulo.set_text("AFINACIÓN · la canción no tiene acordes: agrégalos en el carril de acordes para saber su tonalidad");
+                    return;
+                }
+                let (t, menor) = nucleo::asistente::tonalidad(&nombres);
+                // En menor, la tónica es la relativa (seis grados arriba de la mayor).
+                let (tonica, esc) = if menor { ((t + 9) % 12, 2) } else { (t, 1) };
+                a.tonica.set_selected(tonica);
+                a.escala.set_selected(esc);
+                a.titulo.set_text(&format!("AFINACIÓN · tonalidad de la canción: {}", nucleo::asistente::nombre_tonalidad(t, menor)));
+            });
+        }
+        for (spin, volumen_o_formantes) in [(volumen.clone(), true), (formantes.clone(), false)] {
+            let w = Rc::downgrade(&a);
+            spin.connect_value_changed(move |s| {
+                let Some(a) = w.upgrade() else { return };
+                let elegidas = a.elegidas.borrow().clone();
                 if let Some(d) = a.datos.borrow_mut().as_mut() {
-                    for n in d.notas.iter_mut() {
-                        n.mover = (af::a_la_escala(n.centro, t, esc) - n.centro) * f;
+                    for (i, n) in d.notas.iter_mut().enumerate() {
+                        if elegidas.is_empty() || elegidas.contains(&i) {
+                            if volumen_o_formantes { n.ganancia = s.value() as f32 } else { n.formante = s.value() as f32 }
+                        }
                     }
                 }
                 a.area.queue_draw();
@@ -182,6 +235,51 @@ impl Afinacion {
         }
         Self::conectar(&a);
         a
+    }
+
+    /// Clases (0 = do … 11 = si) del acorde de la pista de acordes que suena en el medio de cada
+    /// nota (`None`: sin acorde ahí), según dónde está la región en la canción.
+    fn clases_de_acordes(&self) -> Vec<Option<Vec<u8>>> {
+        let d = self.datos.borrow();
+        let Some(d) = d.as_ref() else { return vec![] };
+        let Some(inicio) = self.e.pistas.borrow().get(d.region.0).and_then(|p| p.clips.get(d.region.1)).map(|c| c.start as f64 / self.sr() as f64) else { return vec![] };
+        let acordes = self.e.acordes.borrow();
+        (0..d.notas.len())
+            .map(|i| {
+                let (a, b) = Self::tramo_nota(d, i);
+                let t = inicio + (a + b) as f64 / 2.0;
+                let acorde = acordes.iter().find(|c| t >= c.inicio && t < c.fin)?;
+                let mut clases: Vec<u8> = nucleo::acordes::notas(&acorde.nombre)?.iter().map(|n| n % 12).collect();
+                clases.dedup();
+                Some(clases)
+            })
+            .collect()
+    }
+
+    /// Lleva todas las notas a la escala o a los acordes de la canción, con la fuerza elegida.
+    /// Devuelve cuántas notas fueron a un acorde.
+    fn corregir(&self) -> usize {
+        let (t, esc, f) = (self.tonica.selected() as usize, self.escala.selected() as usize, self.fuerza.value() as f32 / 100.0);
+        let con_acordes = self.objetivo.selected() == 1;
+        let acordes = self.clases_de_acordes();
+        if con_acordes && acordes.iter().all(|c| c.is_none()) {
+            self.titulo.set_text("AFINACIÓN · no hay acordes en la pista de acordes debajo de esta región: se corrigió a la escala");
+        }
+        let mut con_acorde = 0;
+        if let Some(d) = self.datos.borrow_mut().as_mut() {
+            for (i, n) in d.notas.iter_mut().enumerate() {
+                let destino = match acordes.get(i).and_then(|c| c.as_ref()).filter(|_| con_acordes) {
+                    Some(clases) => {
+                        con_acorde += 1;
+                        af::a_las_clases(n.centro, clases)
+                    }
+                    None => af::a_la_escala(n.centro, t, esc),
+                };
+                n.mover = (destino - n.centro) * f;
+            }
+        }
+        self.area.queue_draw();
+        con_acorde
     }
 
     fn sr(&self) -> f32 {
@@ -329,9 +427,11 @@ impl Afinacion {
                 }
                 hecho
             }))),
-            opcion("edit-undo-symbolic", "Volver a su lugar (tono y tiempo)", "", hacer(Box::new(move |d| {
+            opcion("edit-undo-symbolic", "Volver a su lugar (tono, tiempo, volumen y formantes)", "", hacer(Box::new(move |d| {
                 if let Some(n) = d.notas.get_mut(i) {
                     n.mover = 0.0;
+                    n.ganancia = 0.0;
+                    n.formante = 0.0;
                 }
                 if let Some(t) = d.tiempos.get_mut(i) {
                     *t = TiempoNota::default();
@@ -417,11 +517,37 @@ impl Afinacion {
     }
 
     /// Pruebas: sube todas las notas dos semitonos y aplica (cuando termina el análisis).
+    /// QUANTUM_PRUEBA_AFINAR: `1` sube dos semitonos todas las notas y aplica; `formantes` pone
+    /// −6 dB en las notas pares y +4 semitonos de formantes en las impares, y aplica; `acordes`
+    /// corrige a los acordes de la canción (sin aplicar, para la captura).
     pub fn prueba(self: &Rc<Self>) {
+        let modo = std::env::var("QUANTUM_PRUEBA_AFINAR").unwrap_or_default();
         let w = Rc::downgrade(self);
         glib::timeout_add_local(std::time::Duration::from_millis(200), move || {
             let Some(a) = w.upgrade() else { return glib::ControlFlow::Break };
-            let listo = a.datos.borrow_mut().as_mut().map(|d| d.notas.iter_mut().for_each(|n| n.mover = 2.0)).is_some();
+            if a.datos.borrow().is_none() {
+                return glib::ControlFlow::Continue;
+            }
+            if modo == "acordes" {
+                a.objetivo.set_selected(1);
+                let n = a.corregir();
+                eprintln!("prueba afinar: {n} notas corregidas al acorde que suena");
+                return glib::ControlFlow::Break;
+            }
+            let listo = a
+                .datos
+                .borrow_mut()
+                .as_mut()
+                .map(|d| {
+                    for (i, n) in d.notas.iter_mut().enumerate() {
+                        match modo.as_str() {
+                            "formantes" if i % 2 == 0 => n.ganancia = -6.0,
+                            "formantes" => n.formante = 4.0,
+                            _ => n.mover = 2.0,
+                        }
+                    }
+                })
+                .is_some();
             if listo {
                 a.aplicar();
                 glib::ControlFlow::Break
@@ -691,10 +817,37 @@ impl Afinacion {
             cr.set_source_rgba(1.0, 1.0, 1.0, if elegida { 0.95 } else { 0.2 });
             cr.set_line_width(if elegida { 2.0 } else { 1.0 });
             let _ = cr.stroke();
+            // Lo cambiado, arriba de la nota: tono siempre que esté elegida; volumen y formantes
+            // siempre que no estén en cero (así se ve qué notas los tienen).
+            let mut partes = vec![];
             if elegida && n.mover.abs() > 1e-3 {
-                cr.set_source_rgb(1.0, 1.0, 1.0);
-                cr.move_to(x0 + 2.0, y - fila * 0.4 - 3.0);
-                let _ = cr.show_text(&format!("{:+.2}", n.mover));
+                partes.push(format!("{:+.2}", n.mover));
+            }
+            if n.ganancia.abs() > 0.05 {
+                partes.push(format!("{:+.1} dB", n.ganancia));
+            }
+            if n.formante.abs() > 0.05 {
+                partes.push(format!("F {:+.1}", n.formante));
+            }
+            if !partes.is_empty() {
+                let texto = partes.join(" · ");
+                let cabe = cr.text_extents(&texto).is_ok_and(|t| t.width() <= ancho_n + 4.0);
+                if cabe || elegida {
+                    cr.set_source_rgb(1.0, 1.0, 1.0);
+                    cr.move_to(x0 + 2.0, y - fila * 0.4 - 3.0);
+                    let _ = cr.show_text(&texto);
+                } else {
+                    // Notas cortas: un punto por lo cambiado (claro: volumen; violeta: formantes).
+                    let mut px = x0 + 3.0;
+                    for (hay, (r, g, b)) in [(n.ganancia.abs() > 0.05, (0.9, 0.9, 0.9)), (n.formante.abs() > 0.05, (0.72, 0.55, 0.98))] {
+                        if hay {
+                            cr.set_source_rgb(r, g, b);
+                            cr.arc(px, y - fila * 0.4 - 4.0, 2.0, 0.0, std::f64::consts::TAU);
+                            let _ = cr.fill();
+                            px += 5.0;
+                        }
+                    }
+                }
             }
         }
         // Cursor de reproducción.
