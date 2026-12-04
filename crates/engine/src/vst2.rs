@@ -514,6 +514,8 @@ pub struct Instancia {
     pub info: Arc<Info>,
     plugin: Mutex<Plugin>,
     trabajo: Mutex<Trabajo>,
+    /// Notas que llegaron mientras la ventana del plugin lo tenía ocupado (van en el bloque siguiente).
+    pendientes: Mutex<crate::NotasPendientes>,
     /// Nombre de cada parámetro (para las perillas).
     pub parametros: Vec<String>,
     /// Valores al abrir (para el botón de restablecer).
@@ -572,7 +574,7 @@ impl Instancia {
             lista.events[k] = e as *mut VstMidiEvent;
         }
         let trabajo = Trabajo { entradas: vec![vec![0.0; crate::BLOCK]; entradas], salidas: vec![vec![0.0; crate::BLOCK]; salidas.max(1)], eventos, lista, enviados: iniciales.clone() };
-        Ok(Self { info: info.clone(), plugin: Mutex::new(p), trabajo: Mutex::new(trabajo), parametros, iniciales, entradas, salidas, latencia })
+        Ok(Self { info: info.clone(), plugin: Mutex::new(p), trabajo: Mutex::new(trabajo), pendientes: Default::default(), parametros, iniciales, entradas, salidas, latencia })
     }
 
     /// Texto del valor de un parámetro según el plugin (p. ej. «-6.0 dB»).
@@ -591,7 +593,14 @@ impl Instancia {
             return;
         }
         let (p, t) = if offline { (self.plugin.lock().ok(), self.trabajo.lock().ok()) } else { (self.plugin.try_lock().ok(), self.trabajo.try_lock().ok()) };
-        let (Some(p), Some(mut t)) = (p, t) else { return };
+        let (Some(p), Some(mut t)) = (p, t) else {
+            // Ocupado (la interfaz le está pidiendo algo): las notas esperan al bloque siguiente; si
+            // se perdieran, un «soltar nota» perdido deja la nota sonando para siempre.
+            if let Ok(mut q) = self.pendientes.try_lock() {
+                q.guardar(eventos);
+            }
+            return;
+        };
         let t = &mut *t;
         // Parámetros que cambiaron desde el bloque anterior.
         for (k, a) in params.iter().enumerate().take(t.enviados.len()) {
@@ -602,12 +611,19 @@ impl Instancia {
             }
         }
         // Notas y controles del bloque.
-        if !eventos.is_empty() {
-            let m = eventos.len().min(MAX_EVENTOS);
-            for (k, &(pos, e)) in eventos.iter().take(m).enumerate() {
-                let ev = &mut t.eventos[k];
+        let mut q = self.pendientes.try_lock().ok();
+        let previas = q.as_ref().map_or(0, |q| q.len);
+        if !eventos.is_empty() || previas > 0 {
+            let todos = q.as_ref().map(|q| q.items[..q.len].iter().map(|&e| (0, e))).into_iter().flatten().chain(eventos.iter().copied());
+            let mut m = 0;
+            for (pos, e) in todos.take(MAX_EVENTOS) {
+                let ev = &mut t.eventos[m];
                 ev.delta_frames = pos.min(n - 1) as i32;
                 ev.midi_data = [e[0], e[1], e[2], 0];
+                m += 1;
+            }
+            if let Some(q) = q.as_mut() {
+                q.len = 0;
             }
             t.lista.num_events = m as i32;
             p.llamar(EFF_PROCESS_EVENTS, 0, 0, &mut *t.lista as *mut VstEvents as *mut c_void, 0.0);

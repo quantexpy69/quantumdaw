@@ -95,6 +95,8 @@ pub fn cabecera() -> f64 {
 const BOTONES: f64 = NOMBRE - 184.0;
 /// Cajas de vista y modo de automatización en la cabecera: ancho total.
 const CAJAS_ANCHO: f64 = 112.0;
+/// Ancho de la franja del cursor de reproducción (la línea y su cabeza en la regla).
+const ANCHO_CURSOR: i32 = 14;
 /// Botón «Tomas» en la línea del tipo de la cabecera (x, ancho): hasta las cajas de vista.
 const BOTON_TOMAS: (f64, f64) = (14.0, NOMBRE - 36.0 - CAJAS_ANCHO - 18.0);
 
@@ -216,9 +218,15 @@ impl Arreglo {
         let raiz = gtk::Overlay::new();
         raiz.set_child(Some(&columna));
         raiz.add_css_class("arreglo");
+        // El cursor es una franja angosta que se corre (no una capa del ancho de la ventana que se
+        // vuelve a pintar entera en cada cuadro: maximizada en una pantalla ancha, eso trababa todo).
         let cursor = gtk::DrawingArea::new();
-        cursor.set_hexpand(true);
+        cursor.set_content_width(ANCHO_CURSOR);
+        cursor.set_hexpand(false);
+        cursor.set_halign(gtk::Align::Start);
         cursor.set_vexpand(true);
+        cursor.set_valign(gtk::Align::Fill);
+        cursor.set_visible(false);
         cursor.set_can_target(false);
         cursor.set_margin_bottom(14);
         raiz.add_overlay(&cursor);
@@ -240,11 +248,10 @@ impl Arreglo {
         // (fluido, al ritmo del monitor).
         let w = Rc::downgrade(a);
         a.cursor.set_draw_func(move |_, cr, _, alto| {
-            let Some(a) = w.upgrade() else { return };
-            let x = a.cursor_x.get();
-            if x < 0.0 {
+            if w.upgrade().is_none() {
                 return;
             }
+            let x = (ANCHO_CURSOR / 2) as f64;
             cr.set_source_rgba(0.0, 0.0, 0.0, 0.35);
             cr.rectangle(x + 1.0, 0.0, 1.0, alto as f64);
             let _ = cr.fill();
@@ -2399,9 +2406,14 @@ impl Arreglo {
         }
         // Solo se redibuja la capa del cursor, y solo si se movió.
         let nuevo = if (0.0..=vista).contains(&x) { cabecera() + x } else { -1.0 };
-        if (nuevo - self.cursor_x.get()).abs() >= 0.25 {
+        if (nuevo - self.cursor_x.get()).abs() >= 0.5 {
             self.cursor_x.set(nuevo);
-            self.cursor.queue_draw();
+            if nuevo < 0.0 {
+                self.cursor.set_visible(false);
+            } else {
+                self.cursor.set_margin_start((nuevo.round() as i32 - ANCHO_CURSOR / 2).max(0));
+                self.cursor.set_visible(true);
+            }
         }
     }
 

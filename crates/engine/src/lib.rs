@@ -375,11 +375,71 @@ pub struct NotasVivas {
     activas: [std::sync::atomic::AtomicU8; 128],
     sonaba: AtomicBool,
     siguiente: AtomicU64,
+    /// Teclas del teclado (en vivo) que esta pista tiene apretadas (canal + 1) y si escuchaba en el
+    /// bloque anterior: si deja de escuchar con una tecla apretada, se la suelta (si no, la nota
+    /// quedaba pegada para siempre).
+    en_vivo: [std::sync::atomic::AtomicU8; 128],
+    escuchaba: AtomicBool,
 }
 
 impl Default for NotasVivas {
     fn default() -> Self {
-        Self { tx: std::array::from_fn(|_| 0.into()), activas: std::array::from_fn(|_| 0.into()), sonaba: false.into(), siguiente: 0.into() }
+        Self { tx: std::array::from_fn(|_| 0.into()), activas: std::array::from_fn(|_| 0.into()), sonaba: false.into(), siguiente: 0.into(), en_vivo: std::array::from_fn(|_| 0.into()), escuchaba: false.into() }
+    }
+}
+
+impl NotasVivas {
+    /// Anota lo que se toca en vivo (si la pista escucha) y, si dejó de escuchar, suelta lo que
+    /// quedó apretado.
+    fn vivo(&self, ev: &mut Events, escucha: bool, vivos: &[MidiEvent]) {
+        let escuchaba = self.escuchaba.swap(escucha, Relaxed);
+        if escucha {
+            for e in vivos {
+                let k = (e[1] & 0x7F) as usize;
+                match (e[0] & 0xF0, e[2]) {
+                    (0x90, v) if v > 0 => self.en_vivo[k].store((e[0] & 0x0F) + 1, Relaxed),
+                    (0x80 | 0x90, _) => self.en_vivo[k].store(0, Relaxed),
+                    _ => {}
+                }
+            }
+        } else if escuchaba {
+            for (k, a) in self.en_vivo.iter().enumerate() {
+                let c = a.swap(0, Relaxed);
+                if c > 0 {
+                    ev.push(0, [0x80 | (c - 1), k as u8, 0]);
+                }
+            }
+        }
+    }
+}
+
+/// Eventos MIDI que un plugin no pudo recibir en su bloque (estaba ocupado con su ventana): van al
+/// principio del siguiente. Sin pedir memoria (se usa en el hilo de audio). Si se llena, los
+/// «soltar nota» tienen lugar igual: una nota que no suena es mejor que una pegada.
+pub(crate) struct NotasPendientes {
+    pub items: [MidiEvent; 256],
+    pub len: usize,
+}
+
+impl Default for NotasPendientes {
+    fn default() -> Self {
+        Self { items: [[0; 3]; 256], len: 0 }
+    }
+}
+
+impl NotasPendientes {
+    pub fn guardar(&mut self, eventos: &[(usize, MidiEvent)]) {
+        for &(_, e) in eventos {
+            let soltar = matches!(e[0] & 0xF0, 0x80) || (e[0] & 0xF0 == 0x90 && e[2] == 0) || (e[0] & 0xF0 == 0xB0 && e[1] >= 120);
+            if self.len < self.items.len() {
+                self.items[self.len] = e;
+                self.len += 1;
+            } else if soltar
+                && let Some(i) = self.items.iter().rposition(|x| x[0] & 0xF0 == 0x90 && x[2] > 0)
+            {
+                self.items[i] = e;
+            }
+        }
     }
 }
 
@@ -1473,6 +1533,7 @@ impl Engine {
                     let prop = PropMidi::de(p, self.sample_rate as f64, tempo::bpm_at(&self.tempo.load(), pos_clips as f64));
                     node.clips.iter().for_each(|c| c.events(pos_clips as u64, fin, &mut ev, prop));
                 }
+                let desde = ev.len;
                 if listening {
                     // Solo lo del teclado que eligió la pista (lo de QUANTUM llega siempre).
                     for (k, &e) in cx.live.midi.iter().enumerate() {
@@ -1481,6 +1542,16 @@ impl Engine {
                             ev.push(0, e);
                         }
                     }
+                }
+                if !cx.offline {
+                    let mut vivos = [[0u8; 3]; MAX_EVENTS];
+                    let n = (ev.len - desde).min(MAX_EVENTS);
+                    for (d, &(_, e)) in vivos.iter_mut().zip(&ev.items[desde..desde + n]) {
+                        *d = e;
+                    }
+                    p.notas.vivo(&mut ev, listening, &vivos[..n]);
+                }
+                if listening {
                     cx.secuencia.as_slice().iter().for_each(|&(at, e)| ev.push(at, e));
                 }
                 // Transponer y velocidad de la pista (a las notas de las regiones y a lo que se toca).
@@ -1996,6 +2067,46 @@ mod pruebas_paralelo {
         let mut ev = Events::new();
         n.seguir(&mut ev, true, 0, 128);
         n.seguir(&mut ev, false, 128, 128);
+        assert_eq!(ev.len, 0);
+    }
+}
+
+#[cfg(test)]
+mod pruebas_notas_pegadas {
+    use super::*;
+
+    #[test]
+    fn la_cola_llena_igual_guarda_el_soltar() {
+        let mut q = NotasPendientes::default();
+        let prender: Vec<(usize, MidiEvent)> = (0..256).map(|k| (0, [0x90, (k % 128) as u8, 100])).collect();
+        q.guardar(&prender);
+        assert_eq!(q.len, 256);
+        q.guardar(&[(0, [0x80, 60, 0])]);
+        assert!(q.items.contains(&[0x80, 60, 0]), "el «soltar nota» no puede perderse");
+    }
+
+    #[test]
+    fn dejar_de_escuchar_suelta_lo_apretado() {
+        let n = NotasVivas::default();
+        let mut ev = Events::new();
+        n.vivo(&mut ev, true, &[[0x91, 64, 90]]);
+        assert_eq!(ev.len, 0);
+        // Siguiente bloque: la pista ya no escucha (se eligió otra) con la tecla apretada.
+        let mut ev = Events::new();
+        n.vivo(&mut ev, false, &[]);
+        assert_eq!(ev.as_slice(), &[(0, [0x81, 64, 0])]);
+        // Y no se repite.
+        let mut ev = Events::new();
+        n.vivo(&mut ev, false, &[]);
+        assert_eq!(ev.len, 0);
+    }
+
+    #[test]
+    fn soltar_en_vivo_no_deja_nada() {
+        let n = NotasVivas::default();
+        let mut ev = Events::new();
+        n.vivo(&mut ev, true, &[[0x90, 60, 90], [0x80, 60, 0]]);
+        n.vivo(&mut ev, false, &[]);
         assert_eq!(ev.len, 0);
     }
 }

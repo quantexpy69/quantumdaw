@@ -417,6 +417,8 @@ pub struct Fx {
     /// Historial reciente para los visores en vivo.
     pub vivo: Vivo,
     state: Mutex<State>,
+    /// Instrumento LV2: notas que llegaron con `state` ocupado (van en el bloque siguiente).
+    pendientes: Mutex<crate::NotasPendientes>,
 }
 
 /// Puntos que guarda el historial (uno cada ~25 ms: unos 4 segundos).
@@ -503,7 +505,7 @@ impl Fx {
         let bandas = |v: f32| if matches!(kind, FxKind::Curves | FxKind::EqPro | FxKind::VozLimpia) { (0..BANDAS).map(|_| AtomicF32::new(v)).collect() } else { vec![] };
         let (espectro, reduccion, promedio) = (bandas(-120.0), bandas(0.0), bandas(-120.0));
         let medidores = if kind.pro().is_some() { (0..crate::pro::MEDIDORES).map(|_| AtomicF32::new(-120.0)).collect() } else { vec![] };
-        Self { kind, params, bypass: false.into(), readout: Default::default(), espectro, reduccion, promedio, sidechain: AtomicU64::new(0), clave: AtomicUsize::new(0), vu: Default::default(), medidores, lv2: None, vst3: None, vst2: None, defs_externos: None, vivo: Vivo::default(), state: Mutex::new(st) }
+        Self { kind, params, bypass: false.into(), readout: Default::default(), espectro, reduccion, promedio, sidechain: AtomicU64::new(0), clave: AtomicUsize::new(0), vu: Default::default(), medidores, lv2: None, vst3: None, vst2: None, defs_externos: None, vivo: Vivo::default(), state: Mutex::new(st), pendientes: Default::default() }
     }
 
     /// Plugin LV2 como efecto o instrumento (None si no se puede abrir).
@@ -602,10 +604,28 @@ impl Fx {
             return;
         }
         let st = if offline { self.state.lock().ok() } else { self.state.try_lock().ok() };
-        if let Some(mut st) = st
-            && let Some(p) = st.lv2.as_mut()
-        {
-            p.procesar(buf, &self.params, eventos);
+        let Some(mut st) = st else {
+            // Ocupado: las notas esperan al bloque siguiente (un «soltar nota» perdido la deja pegada).
+            if let Ok(mut q) = self.pendientes.try_lock() {
+                q.guardar(eventos);
+            }
+            return;
+        };
+        if let Some(p) = st.lv2.as_mut() {
+            match self.pendientes.try_lock() {
+                Ok(mut q) if q.len > 0 => {
+                    // Sin pedir memoria: las pendientes al principio y después las del bloque.
+                    let mut todos = [(0usize, [0u8; 3]); 512];
+                    let mut m = 0;
+                    for (d, e) in todos.iter_mut().zip(q.items[..q.len].iter().map(|&e| (0, e)).chain(eventos.iter().copied())) {
+                        *d = e;
+                        m += 1;
+                    }
+                    q.len = 0;
+                    p.procesar(buf, &self.params, &todos[..m]);
+                }
+                _ => p.procesar(buf, &self.params, eventos),
+            }
         }
     }
 
