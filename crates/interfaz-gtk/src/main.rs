@@ -2152,7 +2152,7 @@ fn construir(app: &Application) {
             let e = e.clone();
             let dialogo = gtk::FileDialog::builder().title("Abrir una canción de QUANTUM").modal(true).build();
             dialogo.set_initial_folder(Some(&gio::File::for_path(nucleo::proyecto::Ajustes::cargar().carpeta_proyectos())));
-            dialogo.select_folder(Some(&v), gio::Cancellable::NONE, move |r| {
+            dialogo.select_folder(Some(&ventana_a_la_vista(v.upcast_ref())), gio::Cancellable::NONE, move |r| {
                 if let Some(dir) = r.ok().and_then(|f| f.path()) {
                     e.abrir(dir);
                 }
@@ -3589,12 +3589,20 @@ fn construir(app: &Application) {
         });
     }
 
-    // El inicio: un recuadro redondeado aparte, encima del DAW (que queda detrás).
+    // El inicio: un recuadro redondeado aparte. Al arrancar se muestra solo (el escritorio lo
+    // centra en la pantalla) y el DAW aparece, también centrado, cuando se cierra. Si se vuelve a
+    // abrir con el DAW a la vista, va encima y centrado sobre él.
     {
-        ventana.present();
-        // No es modal: el DAW de atrás ya queda apagado mientras se ve (`ajustar_inicio`), y así la
-        // ventana principal se sigue pudiendo cerrar, mover y cambiar de tamaño.
-        let ini = gtk::Window::builder().application(app).title("QUANTUM").decorated(false).modal(false).transient_for(&ventana).default_width(1040).default_height(700).build();
+        let con_inicio = pila.visible_child_name().as_deref() == Some("inicio");
+        // En modo captura la ventana principal tiene que estar a la vista para sacar la foto.
+        let captura = std::env::var_os("QUANTUM_CAPTURA").is_some();
+        if !con_inicio || captura {
+            ventana.present();
+        }
+        let ini = gtk::Window::builder().application(app).title("QUANTUM").decorated(false).modal(false).default_width(1040).default_height(700).build();
+        if captura {
+            ini.set_transient_for(Some(&ventana));
+        }
         ini.add_css_class("inicio-ventana");
         let marco = Caja::new(Orientation::Vertical, 0);
         marco.add_css_class("inicio-marco");
@@ -3612,8 +3620,13 @@ fn construir(app: &Application) {
         asa.set_child(Some(&marco));
         ini.set_child(Some(&asa));
         // Cerrar el inicio deja ver el DAW.
-        let (p, i) = (pila.clone(), ini.clone());
+        let (p, i, v) = (pila.clone(), ini.clone(), ventana.clone());
         let ocultar = Rc::new(move || {
+            // Primero el DAW (si todavía no se ve) y después se va el inicio: la aplicación nunca
+            // queda sin ventanas.
+            if !v.is_visible() {
+                v.present();
+            }
             i.set_visible(false);
             if p.visible_child_name().as_deref() == Some("inicio") {
                 p.set_visible_child_name("arreglo");
@@ -3641,11 +3654,25 @@ fn construir(app: &Application) {
         let aj = ajustar_inicio.clone();
         ini.connect_visible_notify(move |w| aj(w.is_visible()));
         ajustar_inicio(false);
-        let i = ini.clone();
+        let (i, v) = (ini.clone(), ventana.clone());
         pila.connect_visible_child_name_notify(move |p| {
-            if p.visible_child_name().as_deref() == Some("inicio") { i.present() } else { i.set_visible(false) }
+            if p.visible_child_name().as_deref() == Some("inicio") {
+                // Con el DAW a la vista, el inicio va pegado a él como diálogo: así el escritorio
+                // lo centra encima (una ventana suelta la pondría en la esquina).
+                if v.is_visible() && !i.is_visible() {
+                    i.set_transient_for(Some(&v));
+                    i.set_modal(true);
+                }
+                i.present()
+            } else {
+                // Abrir o crear una canción desde el inicio: primero aparece el DAW.
+                if !v.is_visible() {
+                    v.present();
+                }
+                i.set_visible(false)
+            }
         });
-        if pila.visible_child_name().as_deref() == Some("inicio") {
+        if con_inicio {
             ini.present();
         }
     }
@@ -3656,6 +3683,15 @@ fn construir(app: &Application) {
     } else {
         capturar_si_se_pide(app, ventana.upcast_ref());
     }
+}
+
+/// La ventana sobre la que abrir un diálogo: la principal o, mientras solo se ve el inicio (la
+/// principal todavía oculta), la que esté a la vista.
+pub fn ventana_a_la_vista(v: &gtk::Window) -> gtk::Window {
+    if v.is_visible() {
+        return v.clone();
+    }
+    gtk::Window::list_toplevels().into_iter().filter_map(|w| w.downcast::<gtk::Window>().ok()).find(|w| w.is_visible()).unwrap_or_else(|| v.clone())
 }
 
 /// Modo captura: con `QUANTUM_CAPTURA=archivo.png` dibuja la ventana a un PNG y termina (para revisar

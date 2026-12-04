@@ -16,6 +16,7 @@ fn cambiar(f: impl FnOnce(&mut Ajustes)) {
 
 fn elegir_carpeta(padre: Option<gtk::Window>, titulo: &str, listo: impl Fn(PathBuf) + 'static) {
     let d = gtk::FileDialog::builder().title(titulo).build();
+    let padre = padre.map(|v| crate::ventana_a_la_vista(&v));
     d.select_folder(padre.as_ref(), gtk::gio::Cancellable::NONE, move |r| {
         if let Some(p) = r.ok().and_then(|f| f.path()) {
             listo(p);
