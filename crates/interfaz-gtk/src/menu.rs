@@ -73,7 +73,16 @@ pub fn mostrar(sobre: &impl IsA<gtk::Widget>, x: f64, y: f64, items: Vec<Item>) 
             }
         }
     }
-    pop.set_child(Some(&caja));
+    // Un menú más alto que la ventana no se puede ubicar y se cierra solo apenas se abre (pasaba
+    // con el de la pista): se desplaza dentro del alto que hay.
+    let alto_ventana = sobre.as_ref().root().map_or(600, |r| r.upcast_ref::<gtk::Widget>().height());
+    let desp = gtk::ScrolledWindow::new();
+    desp.set_hscrollbar_policy(gtk::PolicyType::Never);
+    desp.set_propagate_natural_height(true);
+    desp.set_propagate_natural_width(true);
+    desp.set_max_content_height((alto_ventana - 60).max(200));
+    desp.set_child(Some(&caja));
+    pop.set_child(Some(&desp));
     pop.connect_closed(|p| p.unparent());
     pop.popup();
 }

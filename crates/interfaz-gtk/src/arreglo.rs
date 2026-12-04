@@ -95,6 +95,8 @@ pub fn cabecera() -> f64 {
 const BOTONES: f64 = NOMBRE - 184.0;
 /// Cajas de vista y modo de automatización en la cabecera: ancho total.
 const CAJAS_ANCHO: f64 = 112.0;
+/// Botón «Tomas» en la línea del tipo de la cabecera (x, ancho): hasta las cajas de vista.
+const BOTON_TOMAS: (f64, f64) = (14.0, NOMBRE - 36.0 - CAJAS_ANCHO - 18.0);
 
 /// Lado del botón que borra una toma (en su cabecera).
 const BORRAR_TOMA: f64 = 16.0;
@@ -1043,6 +1045,24 @@ impl Arreglo {
         self.area.queue_draw();
     }
 
+    /// Si la pista lleva el botón «Tomas» en la línea del tipo.
+    fn con_boton_tomas(p: &nucleo::pista::Pista) -> bool {
+        !p.tomas.is_empty() && p.tipo != nucleo::pista::TipoPista::Video
+    }
+
+    /// Muestra u oculta los carriles de tomas de la pista `k`.
+    fn alternar_tomas(&self, k: usize) {
+        let Some(visibles) = self.e.pistas.borrow().get(k).map(|p| p.tomas_visibles) else { return };
+        self.e.paso(false);
+        if let Some(p) = self.e.pistas.borrow_mut().get_mut(k) {
+            p.tomas_visibles = !visibles;
+        }
+        self.e.elegida.set(Some(k));
+        self.e.cambios.set(true);
+        self.actualizar_rango();
+        self.area.queue_draw();
+    }
+
     /// Cambia el alto de los carriles de tomas de la pista `k` (a `alto`, dentro de los límites).
     fn alto_tomas(&self, k: usize, alto: f32) {
         if let Some(p) = self.e.pistas.borrow_mut().get_mut(k) {
@@ -1735,6 +1755,16 @@ impl Arreglo {
                     self.area.queue_draw();
                     return;
                 }
+            }
+            // «Tomas» (en la línea del tipo): mostrar u ocultar los carriles de tomas.
+            if boton.is_none()
+                && let Some(f2) = Cab::de(y0, h).fila2
+                && (f2..=f2 + 14.0).contains(&y)
+                && (BOTON_TOMAS.0..BOTON_TOMAS.0 + BOTON_TOMAS.1).contains(&x)
+                && self.e.pistas.borrow().get(k).is_some_and(Self::con_boton_tomas)
+            {
+                self.alternar_tomas(k);
+                return;
             }
             // Las cajas de vista y de automatización.
             let fila2 = Cab::de(y0, h).fila2;
@@ -4113,8 +4143,32 @@ impl Arreglo {
                 nucleo::pista::TipoPista::Audio => "Audio",
             };
             if let Some(f2) = cab.fila2 {
-                cr.set_source_rgba(0.60, 0.60, 0.60, 1.0);
-                texto(cr, 17.0, f2 + 10.5, tipo, 9.5, false);
+                if Self::con_boton_tomas(p) {
+                    // Con tomas, en lugar del tipo: «Tomas» con su flechita (▸ contraídas, ▾ a la
+                    // vista); un clic las muestra u oculta.
+                    let (bx, bw) = BOTON_TOMAS;
+                    redondeado(cr, bx, f2, bw, 14.0, 2.0);
+                    if p.tomas_visibles { cr.set_source_rgba(0.55, 0.75, 1.0, 0.22) } else { cr.set_source_rgba(0.0, 0.0, 0.0, 0.35) }
+                    let _ = cr.fill();
+                    cr.set_source_rgba(0.85, 0.85, 0.85, 0.95);
+                    let (ax, ay) = (bx + 7.0, f2 + 7.0);
+                    if p.tomas_visibles {
+                        cr.move_to(ax - 3.0, ay - 1.5);
+                        cr.line_to(ax + 3.0, ay - 1.5);
+                        cr.line_to(ax, ay + 2.0);
+                    } else {
+                        cr.move_to(ax - 1.5, ay - 3.0);
+                        cr.line_to(ax + 2.0, ay);
+                        cr.line_to(ax - 1.5, ay + 3.0);
+                    }
+                    cr.close_path();
+                    let _ = cr.fill();
+                    if p.tomas_visibles { cr.set_source_rgb(0.55, 0.75, 1.0) } else { cr.set_source_rgba(0.88, 0.88, 0.88, 0.95) }
+                    texto(cr, bx + 13.0, f2 + 10.5, "Tomas", 8.5, true);
+                } else {
+                    cr.set_source_rgba(0.60, 0.60, 0.60, 1.0);
+                    texto(cr, 17.0, f2 + 10.5, tipo, 9.5, false);
+                }
                 // El nombre del grupo, en una cápsula de su color (solo en video: en las demás van
                 // las cajas de vista y automatización; el grupo igual se ve en el corchete).
                 if let Some(gr) = grupo.filter(|_| p.tipo == nucleo::pista::TipoPista::Video) {
