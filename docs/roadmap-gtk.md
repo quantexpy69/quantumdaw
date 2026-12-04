@@ -1080,6 +1080,9 @@ Fuente: vandeta-audio.com (home y manual, este último leído en parte). Referen
 - **Antes y después:** «Igualar» calcula en otro hilo y muestra cada carril como «Antes», «Después» o «Los dos» (la original en contorno y la igualada encima). Cada carril se escucha antes o después (solo o con la guía de fondo), con cursor.
 - Ajustes de tiempo, tono, volumen y margen. «Aplicar a las pistas» reemplaza las regiones por WAV igualados en la canción (un solo Ctrl+Z); «Descartar» lo olvida.
 - Menú nuevo **Audio** en la barra: afinar la voz, QUANTUM Sync y separar con IA.
+- **Reproductor propio:** suena la mezcla de todas las pistas (la guía incluida) desde el cabezal (un clic en las ondas), en el rango o en todo; reproducir/pausar (Espacio), al principio, parar, reloj y «Repetir». «Versión: Antes / Después» cambia sin cortar donde va. Cada carril tiene **M** (sale de la mezcla) y **S** (suena solo esa; con S en varias, suenan esas); «Que suenen todas» las quita. La suma no satura. M y S son solo para escuchar ahí: no tocan la canción.
+- **Aplicar solo a las elegidas:** «Igualar» viene sin marcar (salvo las pistas marcadas en el arreglo) y «Aplicar» cambia solo las que siguen marcadas; un resultado mudo nunca reemplaza una región. «Deshacer lo aplicado» (o Ctrl+Z en la ventana) vuelve las pistas atrás y relee las ondas.
+- **Cursor fluido:** entre bloque y bloque de audio la posición se estima con el reloj (`suave.rs`), en el arreglo y en Sync.
 - Captura: `capturas-gtk/48-sync.png`.
 
 ### Avance: apartado QUANTUM en la biblioteca

@@ -259,11 +259,15 @@ impl Arreglo {
             let _ = cr.fill();
         });
         let w = Rc::downgrade(a);
+        // El cursor se mueve con cada cuadro de la pantalla, no a saltos de bloque de audio.
+        let suave = crate::suave::Suave::default();
         a.area.add_tick_callback(move |_, _| {
             let Some(a) = w.upgrade() else { return glib::ControlFlow::Break };
             if let Some(m) = &a.e.motor {
-                let segundos = m.motor.pos.load(Relaxed) as f64 / m.motor.sample_rate as f64;
-                a.tick(segundos, m.motor.playing.load(Relaxed), a.e.seguir.get());
+                let sr = m.motor.sample_rate as f64;
+                let sonando = m.motor.playing.load(Relaxed);
+                let segundos = suave.pos(m.motor.pos.load(Relaxed), sr, sonando) / sr;
+                a.tick(segundos, sonando, a.e.seguir.get());
             }
             glib::ControlFlow::Continue
         });

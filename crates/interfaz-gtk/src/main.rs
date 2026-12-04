@@ -32,6 +32,7 @@ mod separar_ui;
 mod sync_ui;
 mod afinacion_ui;
 mod color_ui;
+mod suave;
 
 use gtk::prelude::*;
 use gtk::{Align, Application, ApplicationWindow, Box as Caja, Button, CssProvider, Image, Label, Orientation, ToggleButton, gdk, gio, glib};
@@ -193,6 +194,11 @@ progressbar progress { background: #1877F2; }
 .sync-abajo { padding: 10px 14px; background: #232323; border-top: 1px solid rgba(255,255,255,0.07); }
 .sync-valor { font-weight: 700; color: #E8E8E8; font-feature-settings: "tnum"; }
 .sync-estado { padding: 4px 14px 8px 14px; background: #232323; }
+.sync-transporte { padding: 6px 12px; background: #1d1d1d; border-top: 1px solid rgba(255,255,255,0.07); }
+button.sync-tr { min-width: 30px; min-height: 28px; padding: 0; }
+button.sync-play { background: #1877F2; color: #FFFFFF; }
+.sync-reloj { font-weight: 700; font-size: 14px; color: #E8E8E8; font-feature-settings: "tnum"; margin: 0 6px; min-width: 64px; }
+button.sync-repetir:checked { background: #1877F2; color: #FFFFFF; }
 button.azul { background: #1877F2; color: #FFFFFF; font-weight: 700; }
 .pestanas-chicas button { padding: 2px 7px; font-size: 10.5px; min-width: 0; }
 .pestanas button:checked, .pestanas-chicas button:checked { background: #1877F2; color: #FFFFFF; }

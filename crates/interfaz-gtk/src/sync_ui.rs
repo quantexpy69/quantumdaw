@@ -76,6 +76,9 @@ struct Carril {
     antes: Vec<(f32, f32)>,
     despues: Option<Vec<(f32, f32)>>,
     incluido: gtk::CheckButton,
+    /// Reproductor: M la saca de la mezcla; S deja sonar solo las que tienen S.
+    mute: gtk::ToggleButton,
+    solo: gtk::ToggleButton,
 }
 
 pub struct Sync {
@@ -98,6 +101,16 @@ pub struct Sync {
     resultado: RefCell<Vec<Region>>,
     /// Lo que se escucha: desde qué frame del tiempo (para el cursor).
     escucha: Cell<Option<u64>>,
+    /// Reproductor de todas las pistas: si lo que suena es la mezcla, dónde quedó en pausa (o
+    /// donde se hizo clic) y qué versión suena.
+    mezcla: Cell<bool>,
+    cabezal: Cell<Option<u64>>,
+    mezcla_despues: Cell<bool>,
+    repetir: gtk::ToggleButton,
+    play_b: gtk::Button,
+    reloj: Label,
+    suave: crate::suave::Suave,
+    deshacer_b: gtk::Button,
     con_guia: gtk::CheckButton,
     igualar_b: gtk::Button,
     aplicar_b: gtk::Button,
@@ -194,11 +207,8 @@ pub fn abrir(e: &Rc<App>) {
         barra.append(&b);
         zb.push(b);
     }
-    let parar = gtk::Button::from_icon_name("media-playback-stop-symbolic");
-    parar.set_tooltip_text(Some("Dejar de escuchar"));
-    barra.append(&parar);
     let con_guia = gtk::CheckButton::with_label("Escuchar con la guía");
-    con_guia.set_tooltip_text(Some("Al escuchar un carril, la guía suena de fondo"));
+    con_guia.set_tooltip_text(Some("Con «▶ Antes» o «▶ Después» de un carril, la guía suena de fondo"));
     barra.append(&con_guia);
     raiz.append(&barra);
     // Carriles: cabeceras a la izquierda y ondas a la derecha.
@@ -216,6 +226,45 @@ pub fn abrir(e: &Rc<App>) {
     desliza.set_vexpand(true);
     desliza.set_child(Some(&medio));
     raiz.append(&desliza);
+    // Reproductor: todas las pistas juntas (o las que se elijan con M y S), antes o después.
+    let transporte = Caja::new(Orientation::Horizontal, 8);
+    transporte.add_css_class("sync-transporte");
+    let boton = |icono: &str, ayuda: &str| {
+        let b = gtk::Button::from_icon_name(icono);
+        b.set_tooltip_text(Some(ayuda));
+        b.add_css_class("sync-tr");
+        transporte.append(&b);
+        b
+    };
+    let inicio_b = boton("media-skip-backward-symbolic", "Al principio (del rango o de las pistas)");
+    let play_b = boton("media-playback-start-symbolic", "Reproducir todas las pistas que suenan (Espacio)");
+    play_b.add_css_class("sync-play");
+    let parar = boton("media-playback-stop-symbolic", "Parar");
+    let reloj = Label::new(Some("0:00.0"));
+    reloj.add_css_class("sync-reloj");
+    transporte.append(&reloj);
+    let l = Label::new(Some("Versión"));
+    l.add_css_class("info");
+    l.set_margin_start(10);
+    transporte.append(&l);
+    let (version_c, version_b) = eleccion(&["Antes", "Después"], &["Todas suenan como estaban", "Las igualadas suenan con su versión nueva (se cambia sin cortar)"]);
+    version_b[0].set_active(true);
+    transporte.append(&version_c);
+    let repetir = gtk::ToggleButton::with_label("Repetir");
+    repetir.set_tooltip_text(Some("Vuelve a empezar al terminar el rango (o las pistas)"));
+    repetir.add_css_class("sync-repetir");
+    transporte.append(&repetir);
+    let espacio = Caja::new(Orientation::Horizontal, 0);
+    espacio.set_hexpand(true);
+    transporte.append(&espacio);
+    let ayuda = Label::new(Some("M saca una pista de la mezcla · S deja sonar solo esa"));
+    ayuda.add_css_class("info");
+    transporte.append(&ayuda);
+    let todas_b = gtk::Button::with_label("Que suenen todas");
+    todas_b.add_css_class("chico");
+    todas_b.set_tooltip_text(Some("Quita todas las M y las S"));
+    transporte.append(&todas_b);
+    raiz.append(&transporte);
     // Ajustes y botones.
     let abajo = Caja::new(Orientation::Horizontal, 18);
     abajo.add_css_class("sync-abajo");
@@ -233,12 +282,16 @@ pub fn abrir(e: &Rc<App>) {
     aplicar_b.add_css_class("suggested-action");
     descartar_b.set_sensitive(false);
     aplicar_b.set_sensitive(false);
+    let deshacer_b = gtk::Button::with_label("Deshacer lo aplicado");
+    deshacer_b.set_tooltip_text(Some("Vuelve las pistas a como estaban antes de «Aplicar» (Ctrl+Z)"));
+    deshacer_b.set_sensitive(false);
+    botones.append(&deshacer_b);
     botones.append(&descartar_b);
     botones.append(&igualar_b);
     botones.append(&aplicar_b);
     abajo.append(&botones);
     raiz.append(&abajo);
-    let estado = Label::new(Some("Arrastra sobre las ondas para elegir un rango (o deja toda la pista), marca qué pistas se igualan y pulsa «Igualar»."));
+    let estado = Label::new(Some("Marca «Igualar» en las pistas que quieres igualar a la guía (solo esas cambian), elige un rango arrastrando (o toda la pista) y pulsa «Igualar»."));
     estado.add_css_class("info");
     estado.add_css_class("sync-estado");
     estado.set_xalign(0.0);
@@ -261,6 +314,14 @@ pub fn abrir(e: &Rc<App>) {
         ver: Cell::new(2),
         resultado: RefCell::new(vec![]),
         escucha: Cell::new(None),
+        mezcla: Cell::new(false),
+        cabezal: Cell::new(None),
+        mezcla_despues: Cell::new(false),
+        repetir,
+        play_b,
+        reloj,
+        suave: crate::suave::Suave::default(),
+        deshacer_b,
         con_guia,
         igualar_b,
         aplicar_b,
@@ -311,8 +372,79 @@ pub fn abrir(e: &Rc<App>) {
         parar.connect_clicked(move |_| {
             if let Some(s) = w.upgrade() {
                 s.parar();
+                s.cabezal.set(None);
+                s.area.queue_draw();
             }
         });
+        let w = Rc::downgrade(&s);
+        s.play_b.connect_clicked(move |_| {
+            if let Some(s) = w.upgrade() {
+                s.tocar();
+            }
+        });
+        let w = Rc::downgrade(&s);
+        inicio_b.connect_clicked(move |_| {
+            if let Some(s) = w.upgrade() {
+                let (a, _) = s.tramo_mezcla();
+                s.ir_a(a);
+            }
+        });
+        for (n, b) in version_b.iter().enumerate() {
+            let w = Rc::downgrade(&s);
+            b.connect_toggled(move |b| {
+                if b.is_active()
+                    && let Some(s) = w.upgrade()
+                {
+                    s.mezcla_despues.set(n == 1);
+                    if n == 1 && s.resultado.borrow().is_empty() {
+                        s.estado.set_text("Todavía no hay versión igualada: pulsa «Igualar» (mientras, «Después» suena igual que «Antes»).");
+                    }
+                    s.rehacer_mezcla();
+                }
+            });
+        }
+        let w = Rc::downgrade(&s);
+        s.repetir.connect_toggled(move |b| {
+            if let Some(s) = w.upgrade()
+                && s.mezcla.get()
+                && let Some(m) = &s.e.motor
+            {
+                m.motor.preview_loop.store(b.is_active(), Relaxed);
+            }
+        });
+        let w = Rc::downgrade(&s);
+        s.deshacer_b.connect_clicked(move |_| {
+            if let Some(s) = w.upgrade() {
+                s.deshacer();
+            }
+        });
+        let w = Rc::downgrade(&s);
+        todas_b.connect_clicked(move |_| {
+            if let Some(s) = w.upgrade() {
+                for c in s.carriles.borrow().iter() {
+                    c.mute.set_active(false);
+                    c.solo.set_active(false);
+                }
+            }
+        });
+        // Espacio: reproducir o pausar (salvo escribiendo en un campo).
+        let teclas = gtk::EventControllerKey::new();
+        let w = Rc::downgrade(&s);
+        teclas.connect_key_pressed(move |_, k, _, mods| {
+            let Some(s) = w.upgrade() else { return glib::Propagation::Proceed };
+            if k == gdk::Key::space {
+                s.tocar();
+                return glib::Propagation::Stop;
+            }
+            // Ctrl+Z aquí también deshace lo aplicado (la ventana de Sync no tiene los atajos del DAW).
+            if mods.contains(gdk::ModifierType::CONTROL_MASK) && matches!(k, gdk::Key::z | gdk::Key::Z) {
+                s.deshacer();
+                return glib::Propagation::Stop;
+            }
+            glib::Propagation::Proceed
+        });
+        teclas.set_propagation_phase(gtk::PropagationPhase::Capture);
+        v.add_controller(teclas);
     }
     {
         let w = Rc::downgrade(&s);
@@ -421,6 +553,25 @@ impl Sync {
             n.set_ellipsize(gtk::pango::EllipsizeMode::End);
             arriba.append(&punto);
             arriba.append(&n);
+            let mute = gtk::ToggleButton::with_label("M");
+            mute.add_css_class("ms");
+            mute.add_css_class("mute");
+            mute.set_tooltip_text(Some("No escucharla en el reproductor de Sync (no cambia la canción)"));
+            let solo = gtk::ToggleButton::with_label("S");
+            solo.add_css_class("ms");
+            solo.add_css_class("solo");
+            solo.set_tooltip_text(Some("Escuchar solo esta en el reproductor de Sync (con S en varias, suenan esas; no cambia la canción)"));
+            for b in [&mute, &solo] {
+                b.set_valign(Align::Center);
+                let w = Rc::downgrade(self);
+                b.connect_toggled(move |_| {
+                    if let Some(s) = w.upgrade() {
+                        s.rehacer_mezcla();
+                        s.area.queue_draw();
+                    }
+                });
+                arriba.append(b);
+            }
             cab.append(&arriba);
             let incluido = gtk::CheckButton::with_label("Igualar");
             if i == g {
@@ -429,8 +580,9 @@ impl Sync {
                 insignia.set_halign(Align::Start);
                 cab.append(&insignia);
             } else {
-                incluido.set_active(true);
-                incluido.set_tooltip_text(Some("Esta pista se iguala a la guía"));
+                // Solo las que se eligen: de entrada, las marcadas en el arreglo (Ctrl+clic).
+                incluido.set_active(self.e.pistas.borrow()[i].marcada && i != g);
+                incluido.set_tooltip_text(Some("Igualar esta pista a la guía: solo las marcadas cambian al aplicar"));
                 let w = Rc::downgrade(self);
                 incluido.connect_toggled(move |_| {
                     if let Some(s) = w.upgrade() {
@@ -455,7 +607,7 @@ impl Sync {
             }
             cab.append(&oir);
             self.cabeceras.append(&cab);
-            carriles.push(Carril { pista: i, color, antes: picos(&clips, self.total.0, self.total.1), despues: None, incluido });
+            carriles.push(Carril { pista: i, color, antes: picos(&clips, self.total.0, self.total.1), despues: None, incluido, mute, solo });
         }
         let n = carriles.len() as i32;
         *self.carriles.borrow_mut() = carriles;
@@ -503,6 +655,8 @@ impl Sync {
             m.motor.preview.store(None);
         }
         self.escucha.set(None);
+        self.mezcla.set(false);
+        self.play_b.set_icon_name("media-playback-start-symbolic");
         self.area.queue_draw();
     }
 
@@ -529,23 +683,136 @@ impl Sync {
         m.motor.preview_loop.store(false, Relaxed);
         m.motor.preview_pos.store(0, Relaxed);
         m.motor.preview.store(Some(Arc::new(audio)));
+        self.mezcla.set(false);
+        self.play_b.set_icon_name("media-playback-start-symbolic");
+        self.seguir(a);
+    }
+
+    /// Empieza a mover el cursor (lo que suena empezó en el frame `a`) hasta que se termina.
+    fn seguir(self: &Rc<Self>, a: u64) {
         let ya = self.escucha.replace(Some(a)).is_some();
         if ya {
             return;
         }
-        // El cursor avanza mientras suena.
         let w = Rc::downgrade(self);
         self.area.add_tick_callback(move |_, _| {
             let Some(s) = w.upgrade() else { return glib::ControlFlow::Break };
-            let sigue = s.escucha.get().is_some() && s.e.motor.as_ref().is_some_and(|m| m.motor.preview.load().as_ref().is_some_and(|p| (m.motor.preview_pos.load(Relaxed) as usize) < p.len()));
+            let sigue = s.escucha.get().is_some() && s.e.motor.as_ref().is_some_and(|m| m.motor.preview_loop.load(Relaxed) || m.motor.preview.load().as_ref().is_some_and(|p| (m.motor.preview_pos.load(Relaxed) as usize) < p.len()));
+            if let Some(t) = s.sonando_en() {
+                s.poner_reloj(t);
+            }
             s.area.queue_draw();
             if sigue {
                 glib::ControlFlow::Continue
             } else {
+                // Terminó: el reproductor vuelve al principio de lo que sonó.
+                if s.mezcla.get() {
+                    s.cabezal.set(None);
+                    s.play_b.set_icon_name("media-playback-start-symbolic");
+                    s.mezcla.set(false);
+                }
                 s.escucha.set(None);
                 glib::ControlFlow::Break
             }
         });
+    }
+
+    fn poner_reloj(&self, t: u64) {
+        let s = t as f64 / self.sr() as f64;
+        self.reloj.set_text(&format!("{}:{:04.1}", (s / 60.0) as u32, s % 60.0));
+    }
+
+    /// Lo que abarca el reproductor: el rango (o el loop, si se iguala el loop) o todas las pistas.
+    fn tramo_mezcla(&self) -> (u64, u64) {
+        let (a, z) = self.rango.get().unwrap_or(self.total);
+        (a, z.min(a + self.sr() as u64 * 600).max(a + 1))
+    }
+
+    /// Si el carril `c` suena en la mezcla (S manda sobre M).
+    fn suena(carriles: &[Carril], c: &Carril) -> bool {
+        if carriles.iter().any(|x| x.solo.is_active()) { c.solo.is_active() } else { !c.mute.is_active() }
+    }
+
+    /// La mezcla de las pistas que suenan, en la versión elegida, entre `a` y `z`.
+    fn mezcla_de(&self, a: u64, z: u64) -> Vec<[f32; 2]> {
+        let mut out = vec![[0f32; 2]; (z - a) as usize];
+        let despues = self.mezcla_despues.get();
+        let carriles = self.carriles.borrow();
+        for c in carriles.iter().filter(|c| Self::suena(&carriles, c)) {
+            let igualada = despues && c.incluido.is_active() && self.resultado.borrow().iter().any(|r| r.0 == c.pista);
+            let clips = if igualada { self.clips_despues(c.pista) } else { self.e.pistas.borrow()[c.pista].clips.clone() };
+            for (o, x) in out.iter_mut().zip(audio_de(&clips, a, z - a)) {
+                o[0] += x[0];
+                o[1] += x[1];
+            }
+        }
+        // Que la suma de varias voces no sature.
+        let pico = out.iter().fold(0f32, |m, s| m.max(s[0].abs()).max(s[1].abs()));
+        if pico > 1.0 {
+            let g = 0.98 / pico;
+            out.iter_mut().for_each(|s| *s = [s[0] * g, s[1] * g]);
+        }
+        out
+    }
+
+    /// Reproducir o pausar la mezcla.
+    fn tocar(self: &Rc<Self>) {
+        let Some(m) = &self.e.motor else { return };
+        if self.mezcla.get() {
+            // Pausa: se recuerda dónde quedó.
+            let ahora = self.escucha.get().map(|d| d + m.motor.preview_pos.load(Relaxed));
+            self.parar();
+            self.cabezal.set(ahora);
+            return;
+        }
+        let (a, z) = self.tramo_mezcla();
+        let desde = self.cabezal.get().filter(|&t| t >= a && t < z).unwrap_or(a);
+        self.sonar_mezcla(a, z, desde);
+    }
+
+    /// Arma la mezcla de `a` a `z` y la hace sonar desde `desde`.
+    fn sonar_mezcla(self: &Rc<Self>, a: u64, z: u64, desde: u64) {
+        let Some(m) = &self.e.motor else { return };
+        let audio = self.mezcla_de(a, z);
+        m.motor.playing.store(false, Relaxed);
+        m.motor.preview_loop.store(self.repetir.is_active(), Relaxed);
+        m.motor.preview.store(Some(Arc::new(audio)));
+        m.motor.preview_pos.store(desde - a, Relaxed);
+        self.mezcla.set(true);
+        self.play_b.set_icon_name("media-playback-pause-symbolic");
+        self.seguir(a);
+    }
+
+    /// Algo cambió (M, S, versión): si la mezcla suena, se rearma sin cortar donde va.
+    fn rehacer_mezcla(self: &Rc<Self>) {
+        let Some(m) = &self.e.motor else { return };
+        if !self.mezcla.get() {
+            return;
+        }
+        let Some(desde) = self.escucha.get() else { return };
+        let (a, z) = self.tramo_mezcla();
+        let ahora = (desde + m.motor.preview_pos.load(Relaxed)).clamp(a, z - 1);
+        let audio = self.mezcla_de(a, z);
+        m.motor.preview.store(Some(Arc::new(audio)));
+        m.motor.preview_pos.store(ahora - a, Relaxed);
+        self.escucha.set(Some(a));
+    }
+
+    /// Lleva el cabezal del reproductor a `t` (si suena, salta ahí).
+    fn ir_a(self: &Rc<Self>, t: u64) {
+        self.cabezal.set(Some(t));
+        self.poner_reloj(t);
+        if self.mezcla.get()
+            && let (Some(m), Some(desde)) = (&self.e.motor, self.escucha.get())
+        {
+            let (a, z) = self.tramo_mezcla();
+            if desde == a && t >= a && t < z {
+                m.motor.preview_pos.store(t - a, Relaxed);
+            } else {
+                self.sonar_mezcla(a, z, t.clamp(a, z - 1));
+            }
+        }
+        self.area.queue_draw();
     }
 
     fn igualar(self: &Rc<Self>) {
@@ -626,8 +893,14 @@ impl Sync {
 
     /// Reemplaza las regiones igualadas de una vez (un solo paso para deshacer).
     fn aplicar(&self) {
-        let regiones = std::mem::take(&mut *self.resultado.borrow_mut());
+        let todas = std::mem::take(&mut *self.resultado.borrow_mut());
+        // Solo las pistas con «Igualar» marcado ahora (pudo desmarcarse después de igualar), y nunca
+        // un resultado mudo sobre una región que sonaba.
+        let marcadas: Vec<usize> = self.carriles.borrow().iter().filter(|c| c.incluido.is_active()).map(|c| c.pista).collect();
+        let mudo = |a: &[[f32; 2]]| a.iter().all(|s| s[0].abs() < 1e-5 && s[1].abs() < 1e-5);
+        let regiones: Vec<Region> = todas.into_iter().filter(|r| marcadas.contains(&r.0) && !mudo(&r.3)).collect();
         if regiones.is_empty() {
+            self.estado.set_text("No hay nada igualado en las pistas marcadas con «Igualar».");
             return;
         }
         let e = &self.e;
@@ -654,10 +927,38 @@ impl Sync {
         }
         self.aplicar_b.set_sensitive(false);
         self.descartar_b.set_sensitive(false);
-        let t = format!("{n} región(es) igualada(s) en las pistas (Ctrl+Z lo deshace)");
+        self.deshacer_b.set_sensitive(true);
+        let t = format!("{n} región(es) igualada(s) en las pistas («Deshacer lo aplicado» o Ctrl+Z lo deshace)");
         self.estado.set_text(&t);
         *e.aviso.borrow_mut() = Some(t);
         self.area.queue_draw();
+    }
+
+    /// Deshace lo último aplicado (el mismo paso que Ctrl+Z en el DAW) y vuelve a leer las ondas.
+    fn deshacer(&self) {
+        self.parar();
+        // Por la ventana principal: esta no es de la aplicación y no ve sus acciones.
+        let v = self.e.ventana.borrow().clone();
+        if let Some(v) = v {
+            let _ = v.activate_action("app.deshacer", None);
+        }
+        let (t0, t1) = self.total;
+        for c in self.carriles.borrow_mut().iter_mut() {
+            c.antes = picos(&self.e.pistas.borrow().get(c.pista).map(|p| p.clips.clone()).unwrap_or_default(), t0, t1);
+            c.despues = None;
+        }
+        self.resultado.borrow_mut().clear();
+        self.aplicar_b.set_sensitive(false);
+        self.descartar_b.set_sensitive(false);
+        self.deshacer_b.set_sensitive(false);
+        self.estado.set_text("Se deshizo lo aplicado: las pistas volvieron a como estaban.");
+        self.area.queue_draw();
+    }
+
+    /// Dónde va lo que suena (frames del tiempo), con el cursor fluido entre bloques de audio.
+    fn sonando_en(&self) -> Option<u64> {
+        let (desde, m) = (self.escucha.get()?, self.e.motor.as_ref()?);
+        Some(desde + self.suave.pos(m.motor.preview_pos.load(Relaxed), self.sr() as f64, true) as u64)
     }
 
     fn conectar(s: &Rc<Self>) {
@@ -689,7 +990,10 @@ impl Sync {
         gesto.connect_drag_end(move |_, dx, _| {
             let Some(s) = w.upgrade() else { return };
             if dx.abs() <= 3.0 {
+                // Un clic: quita el rango y lleva ahí el cabezal del reproductor.
+                let t = s.arrastre.get().unwrap_or(0);
                 s.rango.set(None);
+                s.ir_a(t);
             }
             s.arrastre.set(None);
             s.area.queue_draw();
@@ -861,9 +1165,18 @@ impl Sync {
             cr.move_to(x0 + 6.0, alto - 8.0);
             let _ = cr.show_text(&format!("rango {:.2} s", (rb - ra) as f64 / sr));
         }
+        // Cabezal del reproductor en pausa (o donde se hizo clic).
+        if self.escucha.get().is_none()
+            && let Some(t) = self.cabezal.get()
+        {
+            let x = self.x_de(t, ancho);
+            cr.set_source_rgba(0.97, 0.97, 0.97, 0.55);
+            cr.rectangle(x, 0.0, 1.5, alto);
+            let _ = cr.fill();
+        }
         // Cursor de lo que se escucha.
-        if let (Some(desde), Some(m)) = (self.escucha.get(), &self.e.motor) {
-            let x = self.x_de(desde + m.motor.preview_pos.load(Relaxed), ancho);
+        if let Some(t) = self.sonando_en() {
+            let x = self.x_de(t, ancho);
             cr.set_source_rgb(0.97, 0.97, 0.97);
             cr.rectangle(x, 0.0, 1.5, alto);
             let _ = cr.fill();
