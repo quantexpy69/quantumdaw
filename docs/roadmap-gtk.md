@@ -1575,3 +1575,95 @@ Matizar queda en pausa; ahora todo es interfaz, con el funcionamiento de los DAW
 - **Biblioteca:** los títulos de grupo van en azul claro con una línea debajo, las filas tienen más
   aire y se resaltan al pasar el mouse, y las pestañas son píldoras como los botones de la barra.
 - Captura: `capturas-gtk/86-inspector-y-biblioteca.png`.
+
+### Avance: acento naranja, botones cuadrados, herramientas movibles y biblioteca aparte (11-12-2026)
+
+Con una captura de referencia del usuario como guía de colores y tamaños:
+
+- **Acento naranja** (`#F0862D`) en lugar del azul, y grises un poco más oscuros (`#202020`,
+  `#2A2A2A`, `#313131`), en los estilos y en lo dibujado a mano (arreglo, mixer, teclado, patrón,
+  master; el piano roll queda para cuando se toque ese archivo).
+- **Botones de las barras cuadrados** (radio de 3 px, 28 px de alto, todos alineados): transporte,
+  herramientas, vistas, paneles y pestañas. Los de las pistas siguen redondos.
+- **Letra pareja:** los números de la barra y los títulos con peso medio (antes negrita 800).
+- **Barra de herramientas movible:** se toma del agarre (seis puntos) y se suelta arriba (junto a las
+  vistas), sobre el arreglo o a la izquierda (en columna, con desplazamiento). Se guarda en
+  `interfaz.json` (`lugar_herramientas`).
+- **Biblioteca en su propia ventana:** el botón de su título la saca (por ejemplo, a otro monitor) y
+  el arreglo ocupa ese lugar; al cerrar esa ventana o con el mismo botón vuelve a su lugar.
+  `QUANTUM_BIBLIOTECA_APARTE=1` la saca al abrir (pruebas).
+- **Inspector compacto:** filas de 24 px, rótulos grises chicos, valores en campos oscuros con el
+  número en naranja, secciones en franjas oscuras con una marca naranja, botones redondos sin caja.
+- Capturas: `capturas-gtk/87-naranja-y-cuadrados.png`, `88-biblioteca-aparte.png` y
+  `89-herramientas-izquierda.png`.
+
+### Avance: lo que no funcionaba, inspector chico y nombres verticales (11-12-2026)
+
+Probado por el usuario; arreglos y pedidos de esa prueba:
+
+- **Metrónomo:** al abrir una canción que lo tenía encendido, el motor sonaba pero el botón quedaba
+  apagado, y tocarlo lo apagaba (todo al revés). Ahora el botón sigue al motor (como el loop).
+  Comprobado grabando la salida: el clic suena.
+- **Rejilla:** el paso cambiaba pero no se veía. Ahora el arreglo dibuja sobre las pistas una línea
+  suave por cada paso (1/4, 1/8…), los tiempos más marcados y cada compás más todavía.
+- **Barra de herramientas:** además de arrastrarla, un clic en su agarre abre un menú con los tres
+  lugares (arriba, sobre el arreglo, a la izquierda). La barra de arriba ya no agranda la ventana más
+  allá de la pantalla: si no entra, se recorta.
+- **Cuenta de tiempos** junto al metrónomo: un punto por tiempo del compás que se enciende mientras
+  suena (el primero, en naranja).
+- **Inspector más chico** (236 px, rótulos y barras más angostos) y su botón a la izquierda de la
+  barra de arriba (además de la tecla I y del menú Ver).
+- **Carpeta en la barra de herramientas:** poner las elegidas en una carpeta (o carpeta con bus),
+  agrupar y desagrupar. Y un botón para **contraer o expandir las tomas de todas las pistas**
+  (Mayús+T).
+- **Dispositivos con el nombre en vertical:** cada tarjeta tiene a la izquierda una franja del color
+  de su categoría con el nombre escrito de abajo hacia arriba y los botones en columna (encender,
+  presets, mover, ventana, quitar). También la del instrumento.
+- **Tiradores siempre a la vista:** los de fundido (círculos arriba) y el de estirar en el tiempo
+  (esquina de abajo a la derecha), suaves, y plenos en la región elegida o bajo el mouse.
+- Capturas: `capturas-gtk/90-inspector-chico-y-rejilla.png` y `91-dispositivos-nombre-vertical.png`.
+- **Falta (pedido):** color propio para cada marcador; nombre de cada grupo arriba con su color;
+  resaltar con contraste los cambios (tempo, MIDI, ganancia) en el arreglo; y **escenas** (lanzador
+  de clips), que es una etapa propia.
+
+### Avance: color de los marcadores y nombre de los grupos (11-12-2026)
+
+- **Marcadores con color propio:** clic derecho sobre un marcador abre su menú (antes lo borraba
+  directamente): cambiar el nombre, elegir uno de los 12 colores de las pistas o borrarlo. La
+  banderita y su línea sobre las pistas toman ese color; la letra es oscura o blanca según el color.
+  El color va con la marca al moverla. Se guarda en la canción (`marker_colors` del proyecto, por la
+  posición de cada marca; las que no figuran siguen naranjas).
+- **Grupos con su nombre arriba:** donde empieza cada grupo hay una línea de su color sobre las
+  pistas y una etiqueta con el nombre (letra oscura o blanca según el color), además del corchete de
+  la cabecera.
+- Probado con clics (menú del marcador y cambio de color) y con una canción de prueba con un grupo.
+  Captura: `capturas-gtk/92-marcadores-y-grupos.png`.
+
+### Avance: cabeceras compactas, tomas a mano y sin línea falsa de fundido (11-12-2026)
+
+- **Línea falsa al comienzo de cada región:** no era un fundido. El círculo del tirador se unía con
+  una línea al final del último texto dibujado («+0.0 dB»), porque cairo seguía el trazo anterior.
+  Ahora cada tirador empieza un trazo nuevo, y los círculos de fundido solo se ven si la región tiene
+  fundido (o en la elegida o bajo el mouse).
+- **Cabecera en este orden:** nombre, botones, volumen y, si hay lugar (88 px o más), la fila de
+  tomas, vista y automatización. Con 66 px ya se ven los botones y el volumen, sin estirar la pista.
+- **Tomas a mano en pistas bajas:** una flechita naranja al final de la placa del nombre (▸ contraídas,
+  ▾ a la vista) las muestra u oculta. Probado con clics.
+- Captura: `capturas-gtk/93-cabeceras-compactas.png`.
+
+### Avance: clic sin mover la reproducción, grupos a mano y alto de pistas (11-12-2026)
+
+- **Clic en la pista:** parado, pone el cursor ahí (y desde ahí se reproduce); sonando, ya no lo
+  mueve (para saltar mientras suena, la regla).
+- **Grupos:** la etiqueta de cada grupo lleva una carpetita; un clic en ella abre su menú
+  (Desagrupar, Cambiar el nombre). Las pistas elegidas con Ctrl/Mayús+clic se ven con tinte más
+  fuerte y un borde naranja.
+- **Alto por defecto 128 px** (nombre, botones, volumen, fila de tomas y los dos primeros efectos);
+  los altos con nombre: Mediano 128, Grande 180.
+- **Barrita vertical abajo a la derecha del arreglo:** cambia el alto de todas las pistas a la vez.
+- **Inspector con perillas:** volumen y panorama pasan a ser dos perillas redondas lado a lado, con
+  su valor debajo (arrastrar arriba o abajo, Mayús: fino; rueda; doble clic: 0 dB o centro).
+  Captura: `capturas-gtk/94-inspector-perillas.png`.
+- **Tempo con clic:** un clic (izquierdo, doble o derecho) en el tempo abre un recuadro para
+  escribirlo, con −10, −1, +1, +10 y «Tap» (tocar al ritmo: el tempo sale del promedio de los
+  toques). Arrastrar arriba o abajo también lo cambia; la rueda sigue igual. Probado con clics.

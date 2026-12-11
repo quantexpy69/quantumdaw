@@ -21,8 +21,8 @@ fn fila(t: &str, control: &impl IsA<gtk::Widget>) -> Caja {
     let f = Caja::new(Orientation::Horizontal, 6);
     let l = Label::new(Some(t));
     l.add_css_class("info");
-    l.set_width_chars(11);
-    l.set_max_width_chars(11);
+    l.set_width_chars(8);
+    l.set_max_width_chars(8);
     l.set_xalign(0.0);
     f.append(&l);
     control.set_hexpand(true);
@@ -852,26 +852,106 @@ fn tira_mini(e: &Rc<App>, k: usize, params: &std::sync::Arc<engine::Params>, col
             None => gtk::glib::ControlFlow::Break,
         });
     }
-    // Volumen y panorama: barras horizontales con su valor al lado (doble clic: 0 dB / centro).
+    // Volumen y panorama: dos perillas redondas lado a lado, con su valor debajo (arrastrar arriba o
+    // abajo, Mayús: fino; rueda; doble clic: 0 dB / centro).
     let _ = color;
     let vol = {
         let (p, e) = (params.clone(), e.clone());
-        deslizador(0.0, 1.0, engine::fader_pos(params.gain.get()) as f64, engine::fader_pos(1.0) as f64, |v| format!("{} dB", db_txt(engine::fader_gain(v as f32))), move |v| {
+        perilla("VOLUMEN", false, 0.0, 1.0, engine::fader_pos(params.gain.get()) as f64, engine::fader_pos(1.0) as f64, |v| format!("{} dB", db_txt(engine::fader_gain(v as f32))), move |v| {
             p.gain.set(engine::fader_gain(v as f32));
             e.cambios.set(true);
         })
     };
     let pan = {
         let (p, e) = (params.clone(), e.clone());
-        deslizador(-1.0, 1.0, params.pan.get() as f64, 0.0, |v| if v.abs() < 0.02 { "C".to_string() } else if v < 0.0 { format!("L {:.0}", -v * 100.0) } else { format!("R {:.0}", v * 100.0) }, move |v| {
+        perilla("PANORAMA", true, -1.0, 1.0, params.pan.get() as f64, 0.0, |v| if v.abs() < 0.02 { "C".to_string() } else if v < 0.0 { format!("L {:.0}", -v * 100.0) } else { format!("R {:.0}", v * 100.0) }, move |v| {
             p.pan.set(v as f32);
             e.cambios.set(true);
         })
     };
-    caja.append(&fila("Volumen", &vol));
-    caja.append(&fila("Panorama", &pan));
+    let perillas = Caja::new(Orientation::Horizontal, 18);
+    perillas.set_halign(Align::Center);
+    perillas.append(&vol);
+    perillas.append(&pan);
+    caja.append(&perillas);
     caja.append(&vu);
     caja
+}
+
+/// Perilla redonda con su título arriba y el valor debajo: arrastrar arriba o abajo cambia el valor
+/// (Mayús: fino), la rueda también, y el doble clic vuelve a `defecto`.
+#[allow(clippy::too_many_arguments)]
+fn perilla(titulo: &str, bipolar: bool, min: f64, max: f64, valor: f64, defecto: f64, texto: impl Fn(f64) -> String + 'static, cambio: impl Fn(f64) + 'static) -> Caja {
+    use std::cell::Cell;
+    use std::rc::Rc;
+    let c = Caja::new(Orientation::Vertical, 2);
+    let t = Label::new(Some(titulo));
+    t.add_css_class("insp-perilla-titulo");
+    c.append(&t);
+    let v = Rc::new(Cell::new(valor.clamp(min, max)));
+    let area = gtk::DrawingArea::new();
+    area.set_content_width(48);
+    area.set_content_height(48);
+    area.set_halign(Align::Center);
+    area.set_cursor_from_name(Some("ns-resize"));
+    {
+        let v = v.clone();
+        area.set_draw_func(move |_, cr, w, h| {
+            let f = (v.get() - min) / (max - min);
+            crate::perilla::dibujar_perilla(cr, w as f64 / 2.0, h as f64 / 2.0, 17.0, f, bipolar, crate::perilla::GRAFITO, &[]);
+        });
+    }
+    let l = Label::new(Some(&texto(v.get())));
+    l.add_css_class("insp-lectura");
+    l.set_width_chars(7);
+    c.append(&area);
+    c.append(&l);
+    let texto = Rc::new(texto);
+    let cambio = Rc::new(cambio);
+    let poner = {
+        let (v, area, l, texto, cambio) = (v.clone(), area.clone(), l.clone(), texto.clone(), cambio.clone());
+        Rc::new(move |x: f64| {
+            let x = x.clamp(min, max);
+            v.set(x);
+            l.set_text(&texto(x));
+            area.queue_draw();
+            cambio(x);
+        })
+    };
+    let arrastre = gtk::GestureDrag::new();
+    let inicio = Rc::new(Cell::new(valor));
+    {
+        let (v, i) = (v.clone(), inicio.clone());
+        arrastre.connect_drag_begin(move |_, _, _| i.set(v.get()));
+    }
+    {
+        let (p, i) = (poner.clone(), inicio.clone());
+        arrastre.connect_drag_update(move |g, _, dy| {
+            let fino = g.current_event_state().contains(gtk::gdk::ModifierType::SHIFT_MASK);
+            p(i.get() - dy / if fino { 600.0 } else { 150.0 } * (max - min));
+        });
+    }
+    area.add_controller(arrastre);
+    let rueda = gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::VERTICAL);
+    {
+        let (p, v) = (poner.clone(), v.clone());
+        rueda.connect_scroll(move |_, _, dy| {
+            p(v.get() - dy * (max - min) / 50.0);
+            gtk::glib::Propagation::Stop
+        });
+    }
+    area.add_controller(rueda);
+    let doble = gtk::GestureClick::new();
+    {
+        let p = poner.clone();
+        doble.connect_pressed(move |_, n, _, _| {
+            if n == 2 {
+                p(defecto);
+            }
+        });
+    }
+    area.add_controller(doble);
+    c
 }
 
 /// Una barra horizontal con su valor a la derecha (doble clic: vuelve a `defecto`).
@@ -885,7 +965,7 @@ fn deslizador(min: f64, max: f64, valor: f64, defecto: f64, texto: impl Fn(f64) 
     let v = Label::new(Some(&texto(valor)));
     v.add_css_class("insp-lectura");
     v.set_width_chars(6);
-    s.set_size_request(90, -1);
+    s.set_size_request(56, -1);
     {
         let v = v.clone();
         s.connect_value_changed(move |s| {

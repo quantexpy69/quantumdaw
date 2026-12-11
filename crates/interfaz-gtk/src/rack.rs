@@ -178,19 +178,23 @@ impl Rack {
 
     fn tarjeta(&self, c: Cadena, f: &Arc<engine::Fx>, i: usize, n: usize) -> Caja {
         let (r, g, b) = color_categoria(f);
-        let tarjeta = Caja::new(Orientation::Vertical, 0);
+        // La tarjeta: a la izquierda una franja del color de la categoría con el nombre en vertical
+        // y los botones (encender, presets, mover, ventana, quitar); a la derecha, el cuerpo.
+        let tarjeta = Caja::new(Orientation::Horizontal, 0);
         tarjeta.add_css_class("fx-tarjeta");
         // Ancho fijo (no se estira a todo el panel); el alto es el del panel.
         let ancho = if f.kind == engine::FxKind::EqPro { 380 } else { 250 };
-        tarjeta.set_size_request(ancho, -1);
+        tarjeta.set_size_request(ancho + FRANJA, -1);
         tarjeta.set_hexpand(false);
         tarjeta.set_vexpand(true);
         if f.bypass.load(Relaxed) {
             tarjeta.set_opacity(0.55);
         }
-        // Cabecera del color de la categoría.
-        let cab = Caja::new(Orientation::Horizontal, 4);
+        // Franja del color de la categoría.
+        let cab = Caja::new(Orientation::Vertical, 2);
         cab.add_css_class("fx-cabecera");
+        cab.add_css_class("vertical");
+        cab.set_size_request(FRANJA, -1);
         let prov = gtk::CssProvider::new();
         prov.load_from_string(&format!(
             "box {{ background: linear-gradient(180deg, rgba({:.0},{:.0},{:.0},0.55), rgba({:.0},{:.0},{:.0},0.35)); border-bottom: 2px solid rgba({:.0},{:.0},{:.0},0.9); }}",
@@ -212,19 +216,10 @@ impl Rack {
             });
         }
         cab.append(&on);
-        let nombre = Label::new(Some(f.nombre()));
-        nombre.add_css_class("fx-nombre");
-        nombre.set_hexpand(true);
-        nombre.set_xalign(0.0);
-        nombre.set_ellipsize(gtk::pango::EllipsizeMode::End);
-        nombre.set_tooltip_text(Some(f.nombre()));
-        cab.append(&nombre);
         let formato = nucleo::plugins::formato(f);
-        if !formato.is_empty() {
-            let l = Label::new(Some(formato));
-            l.add_css_class("fx-formato");
-            cab.append(&l);
-        }
+        let nombre = nombre_vertical(f.nombre());
+        nombre.set_tooltip_text(Some(&if formato.is_empty() { f.nombre().to_string() } else { format!("{} · {formato}", f.nombre()) }));
+        cab.append(&nombre);
         let boton = |icono: &str, ayuda: &str| {
             let b = gtk::Button::from_icon_name(icono);
             b.add_css_class("fx-boton");
@@ -359,6 +354,7 @@ impl Rack {
         desplazar.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
         desplazar.set_vexpand(true);
         desplazar.set_min_content_height(80);
+        desplazar.set_hexpand(true);
         desplazar.set_child(Some(&cuerpo));
         tarjeta.append(&desplazar);
         tarjeta
@@ -384,29 +380,26 @@ impl Rack {
                 _ => ("Sintetizador QUANTUM".into(), "interno".into(), None),
             }
         };
-        let tarjeta = Caja::new(Orientation::Vertical, 0);
+        let tarjeta = Caja::new(Orientation::Horizontal, 0);
         tarjeta.add_css_class("fx-tarjeta");
         tarjeta.add_css_class("instrumento-tarjeta");
-        tarjeta.set_size_request(230, -1);
+        tarjeta.set_size_request(210 + FRANJA, -1);
         tarjeta.set_hexpand(false);
         tarjeta.set_vexpand(true);
-        let cab = Caja::new(Orientation::Horizontal, 6);
+        let cab = Caja::new(Orientation::Vertical, 4);
         cab.add_css_class("fx-cabecera");
+        cab.add_css_class("vertical");
         cab.add_css_class("instrumento-cabecera");
+        cab.set_size_request(FRANJA, -1);
         let icono = gtk::Image::from_icon_name("audio-card-symbolic");
+        icono.set_margin_top(4);
         cab.append(&icono);
-        let l = Label::new(Some(&nombre));
-        l.add_css_class("fx-nombre");
-        l.set_hexpand(true);
-        l.set_xalign(0.0);
-        l.set_ellipsize(gtk::pango::EllipsizeMode::End);
-        l.set_tooltip_text(Some(&nombre));
+        let l = nombre_vertical(&nombre);
+        l.set_tooltip_text(Some(&format!("{nombre} · {formato}")));
         cab.append(&l);
-        let f_l = Label::new(Some(&formato));
-        f_l.add_css_class("fx-formato");
-        cab.append(&f_l);
         tarjeta.append(&cab);
         let cuerpo = Caja::new(Orientation::Vertical, 8);
+        cuerpo.set_hexpand(true);
         cuerpo.set_margin_start(12);
         cuerpo.set_margin_end(12);
         cuerpo.set_margin_top(12);
@@ -726,6 +719,40 @@ pub fn inserts_en(e: &Rc<App>, sobre: &gtk::DrawingArea, x: f64, y: f64, c: Cade
         glib::idle_add_local_once(move || p.unparent());
     });
     pop.popup();
+}
+
+/// Ancho de la franja de la izquierda de cada tarjeta (con el nombre en vertical).
+const FRANJA: i32 = 26;
+
+/// El nombre de un dispositivo escrito de abajo hacia arriba, a lo alto de su franja (si no entra,
+/// termina en «…»).
+fn nombre_vertical(t: &str) -> gtk::DrawingArea {
+    let a = gtk::DrawingArea::new();
+    a.set_vexpand(true);
+    a.set_content_width(FRANJA - 4);
+    let t = t.to_string();
+    a.set_draw_func(move |_, cr, w, h| {
+        cr.select_font_face("Rubik", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
+        cr.set_font_size(11.0);
+        let alto = h as f64 - 8.0;
+        let ancho_de = |x: &str| cr.text_extents(x).map_or(0.0, |e| e.x_advance());
+        let mut texto = t.clone();
+        if ancho_de(&texto) > alto {
+            let mut base: Vec<char> = t.chars().collect();
+            while base.len() > 1 && ancho_de(&format!("{}…", base.iter().collect::<String>())) > alto {
+                base.pop();
+            }
+            texto = format!("{}…", base.iter().collect::<String>().trim_end());
+        }
+        let _ = cr.save();
+        cr.translate(w as f64 / 2.0 + 4.0, h as f64 - 4.0);
+        cr.rotate(-std::f64::consts::FRAC_PI_2);
+        cr.set_source_rgba(1.0, 1.0, 1.0, 0.95);
+        cr.move_to(0.0, 0.0);
+        let _ = cr.show_text(&texto);
+        let _ = cr.restore();
+    });
+    a
 }
 
 fn texto(cr: &cairo::Context, x: f64, y: f64, t: &str, tam: f64, negrita: bool) {

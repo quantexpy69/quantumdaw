@@ -574,7 +574,7 @@ impl Patron {
             let (r, g, b) = COLORES[c % COLORES.len()];
             // Nombre del carril.
             if c == self.carril.get() {
-                cr.set_source_rgba(0.094, 0.467, 0.949, 0.22);
+                cr.set_source_rgba(0.941, 0.525, 0.176, 0.22);
                 cr.rectangle(0.0, y, NOMBRES, ALTO_CARRIL);
                 let _ = cr.fill();
             }

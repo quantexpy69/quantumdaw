@@ -85,6 +85,8 @@ pub struct Project {
     pub meta: SongMeta,
     /// Marcas de la línea de tiempo: (segundos, nombre).
     pub markers: Vec<(f64, String)>,
+    /// Color de cada marca (segundos de la marca, color 0xRRGGBB); las que no figuran, el de siempre.
+    pub marker_colors: Vec<(f64, u32)>,
     /// Pista de acordes y pista de arreglo (Intro, Estrofa, Coro…): (inicio, fin en segundos, nombre).
     pub chords: Vec<(f64, f64, String)>,
     pub sections: Vec<(f64, f64, String)>,
@@ -168,6 +170,7 @@ impl Default for Project {
             tempo_map: vec![],
             meta: SongMeta::default(),
             markers: vec![],
+            marker_colors: vec![],
             chords: vec![],
             sections: vec![],
             master_fx: vec![],

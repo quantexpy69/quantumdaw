@@ -675,9 +675,9 @@ impl Pista {
     }
 }
 
-pub const ALTO_PISTA: f32 = 92.0;
+pub const ALTO_PISTA: f32 = 128.0;
 /// Altos con nombre (como los de una consola): del más chico al más grande.
-pub const ALTOS: [(&str, f32); 7] = [("Micro", 40.0), ("Mini", 52.0), ("Chico", 70.0), ("Mediano", 92.0), ("Grande", 140.0), ("Jumbo", 220.0), ("Extremo", 320.0)];
+pub const ALTOS: [(&str, f32); 7] = [("Micro", 40.0), ("Mini", 52.0), ("Chico", 70.0), ("Mediano", 128.0), ("Grande", 180.0), ("Jumbo", 220.0), ("Extremo", 320.0)];
 
 /// El alto con nombre siguiente (`paso` = 1) o anterior (−1) al alto `actual`.
 pub fn alto_vecino(actual: f32, paso: i32) -> f32 {

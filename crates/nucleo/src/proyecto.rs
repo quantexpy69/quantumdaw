@@ -86,6 +86,8 @@ pub struct Ajustes {
     pub previa_auto: Option<bool>,
     /// Columnas a la vista en las cabeceras de las pistas (inserts, envíos, entrada y salida).
     pub columnas_pista: u8,
+    /// Dónde va la barra de herramientas de edición: "arriba", "arreglo" (vacío) o "izquierda".
+    pub lugar_herramientas: String,
 }
 
 impl Ajustes {

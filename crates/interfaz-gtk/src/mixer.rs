@@ -882,7 +882,7 @@ fn casilla(cr: &cairo::Context, x0: f64, w: f64, y: f64, t: &str, luz: Option<bo
     let mut tx = x + 5.0;
     if let Some(on) = luz {
         cr.arc(x + 6.0, y + RANURA / 2.0, 2.2, 0.0, 2.0 * PI);
-        if on { cr.set_source_rgb(0.094, 0.467, 0.949) } else { cr.set_source_rgb(0.30, 0.30, 0.30) }
+        if on { cr.set_source_rgb(0.941, 0.525, 0.176) } else { cr.set_source_rgb(0.30, 0.30, 0.30) }
         let _ = cr.fill();
         tx = x + 11.0;
     }

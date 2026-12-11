@@ -129,6 +129,9 @@ pub fn iniciar(ventana: &gtk::Window) {
         let v = ventana.clone();
         gtk::glib::timeout_add_seconds_local_once(3, move || {
             eprintln!("QUANTUM_MEDIR reproduce");
+            if std::env::var_os("QUANTUM_MEDIR_METRONOMO").is_some() {
+                let _ = v.activate_action("app.metronomo", None);
+            }
             let _ = v.activate_action("app.reproducir", None);
             let v = v.clone();
             gtk::glib::timeout_add_seconds_local_once(6, move || {

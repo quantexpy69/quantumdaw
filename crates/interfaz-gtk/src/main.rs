@@ -52,11 +52,11 @@ const ID: &str = "app.quantum.daw.gtk";
 /// 28 px con radio de 7 px, íconos de 16 px.
 const TEMA: &str = r#"
 window.inicio-ventana { background: transparent; }
-.inicio-marco { background: #262626; border-radius: 6px; border: 1px solid rgba(24,119,242,0.5); margin: 10px; box-shadow: 0 8px 30px rgba(0,0,0,0.55); }
+.inicio-marco { background: #202020; border-radius: 6px; border: 1px solid rgba(240,134,45,0.5); margin: 10px; box-shadow: 0 8px 30px rgba(0,0,0,0.55); }
 /* Todas las ventanas (la principal, el inicio, preferencias, exportar, avisos…) con el mismo
    fondo, letra y barra de título: una sola familia. */
 window, window.quantum {
-    background: #262626;
+    background: #202020;
     color: #E4E4E4;
     font-family: "Rubik", "Noto Sans", sans-serif;
     font-size: 12px;
@@ -70,30 +70,30 @@ spinbutton > button { min-height: 24px; min-width: 22px; padding: 0; }
 entry { min-height: 26px; }
 window.inicio-ventana { background: transparent; }
 popover, popover label { font-family: "Rubik", "Noto Sans", sans-serif; }
-headerbar { background: #262626; min-height: 32px; padding: 0 6px; border-bottom: 1px solid #000; box-shadow: none; }
+headerbar { background: #202020; min-height: 32px; padding: 0 6px; border-bottom: 1px solid #000; box-shadow: none; }
 headerbar .title { font-size: 12px; font-weight: 700; color: #E4E4E4; }
 windowcontrols { border-spacing: 6px; }
-windowcontrols button, button.circular { min-width: 24px; min-height: 24px; padding: 0; margin: 0; border-radius: 3px; background: #2F2F2F; border: 1px solid rgba(255,255,255,0.06); box-shadow: none; color: #BDBDBD; }
+windowcontrols button, button.circular { min-width: 24px; min-height: 24px; padding: 0; margin: 0; border-radius: 3px; background: #2A2A2A; border: 1px solid rgba(255,255,255,0.06); box-shadow: none; color: #BDBDBD; }
 windowcontrols button:hover, button.circular:hover { background: #404040; color: #FFFFFF; }
 windowcontrols button.close:hover, button.cerrar-ventana:hover { background: #B0413A; color: #FFFFFF; }
 windowcontrols button image, button.circular image { -gtk-icon-size: 12px; }
 /* Los botones de solo icono, cuadrados y del mismo tamaño que los demás. */
 button.image-button { min-width: 26px; padding: 0; }
 /* Menús y listas desplegables: un solo estilo, resaltado suave al pasar el mouse. */
-popover > contents { background: #2F2F2F; border: 1px solid rgba(255,255,255,0.10); border-radius: 3px; box-shadow: 0 8px 28px rgba(0,0,0,0.5); padding: 4px; }
+popover > contents { background: #2A2A2A; border: 1px solid rgba(255,255,255,0.10); border-radius: 3px; box-shadow: 0 8px 28px rgba(0,0,0,0.5); padding: 4px; }
 popover listview, popover list, popover scrolledwindow, popover viewport { background: transparent; }
 popover listview > row, popover list > row { padding: 5px 10px; border-radius: 3px; min-height: 22px; color: #E0E0E0; outline: none; box-shadow: none; }
 popover listview > row label, popover list > row label, popover modelbutton label { font-size: 12px; }
 popover listview > row image { -gtk-icon-size: 12px; }
 popover listview > row:hover, popover list > row:hover { background: rgba(255,255,255,0.07); }
-popover listview > row:selected, popover list > row:selected { background: #1877F2; color: #FFFFFF; }
+popover listview > row:selected, popover list > row:selected { background: #F0862D; color: #FFFFFF; }
 popover listview > row:focus, popover list > row:focus { outline: none; }
 popover modelbutton { padding: 6px 10px; border-radius: 3px; min-height: 24px; }
 popover modelbutton:hover { background: rgba(255,255,255,0.07); }
 popovermenubar { background: transparent; padding: 0 6px; border-bottom: 1px solid rgba(255,255,255,0.05); }
 popovermenubar > item { padding: 4px 10px; border-radius: 3px; color: #CFCFCF; }
 popovermenubar > item:selected { background: rgba(255,255,255,0.08); color: white; }
-.barra { padding: 2px 8px; min-height: 56px; background: #2F2F2F; border-bottom: 1px solid rgba(24,119,242,0.45); box-shadow: 0 2px 6px rgba(0,0,0,0.35); }
+.barra { padding: 2px 8px; min-height: 56px; background: #2A2A2A; border-bottom: 1px solid rgba(240,134,45,0.45); box-shadow: 0 2px 6px rgba(0,0,0,0.35); }
 .logo { font-size: 15px; font-weight: 800; letter-spacing: 1.5px; }
 .version { font-size: 9px; color: #6A6A6A; }
 /* Grupos de una franja continua: sin cajas propias, separados por una línea fina. */
@@ -118,9 +118,9 @@ popovermenubar > item:selected { background: rgba(255,255,255,0.08); color: whit
     font-weight: 600;
 }
 .capsula > button:hover, .capsula > menubutton > button:hover { background: rgba(255,255,255,0.08); }
-.capsula > button:checked { background: #1877F2; color: #FFFFFF; }
+.capsula > button:checked { background: #F0862D; color: #FFFFFF; }
 .capsula > button.ambar:checked { background: #d9a43a; }
-.capsula > button.play { background: #1877F2; min-width: 34px; border-radius: 3px; }
+.capsula > button.play { background: #F0862D; min-width: 34px; border-radius: 3px; }
 .capsula > button.grabar:checked { background: #d9473e; }
 .separador { min-width: 1px; margin: 9px 3px; background: rgba(255,255,255,0.10); }
 .rejilla { font-size: 10px; font-weight: 700; }
@@ -137,7 +137,7 @@ popovermenubar > item:selected { background: rgba(255,255,255,0.08); color: whit
 .leyenda { font-size: 9.5px; font-weight: 700; letter-spacing: 1px; color: #7A7A7A; }
 /* Paneles pegados entre sí, separados por líneas finas (sin márgenes ni bordes redondeados). */
 .panel {
-    background: #262626;
+    background: #202020;
     border: none;
     border-right: 1px solid rgba(255,255,255,0.08);
     border-radius: 0;
@@ -151,22 +151,22 @@ button.reciente:hover { background: rgba(255,255,255,0.07); }
 .nombre { font-size: 11.5px; font-weight: 700; }
 .info { color: #9A9A9A; font-size: 11px; }
 .fila-pista { background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.07); border-radius: 3px; padding: 6px 12px; min-width: 440px; }
-.fila-pista.elegida { background: rgba(24,119,242,0.22); border-color: rgba(24,119,242,0.7); }
+.fila-pista.elegida { background: rgba(240,134,45,0.22); border-color: rgba(240,134,45,0.7); }
 button.ms { min-width: 24px; min-height: 22px; padding: 0; border-radius: 3px; font-size: 10px; font-weight: 800; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.10); box-shadow: none; color: #CFCFCF; }
 button.ms.mute:checked { background: #d9a43a; color: #1a1205; }
-button.ms.solo:checked { background: #1877F2; color: #FFFFFF; }
+button.ms.solo:checked { background: #F0862D; color: #FFFFFF; }
 .cursor-reproduccion { background: white; }
 .arreglo { border-radius: 0; }
-.transporte-barra { padding: 2px 8px; min-height: 60px; border-top: 1px solid rgba(24,119,242,0.45); background: #2F2F2F; box-shadow: 0 -2px 6px rgba(0,0,0,0.35); }
+.transporte-barra { padding: 2px 8px; min-height: 60px; border-top: 1px solid rgba(240,134,45,0.45); background: #2A2A2A; box-shadow: 0 -2px 6px rgba(0,0,0,0.35); }
 /* Franja de herramientas de edición sobre el arreglo. */
 .barra-herr { padding: 2px 8px; min-height: 36px; background: #2A2A2A; border-bottom: 1px solid rgba(255,255,255,0.06); }
 /* El grupo central (tiempo, transporte, loop) va en un recuadro de otro tono, como en la referencia. */
-.transporte-centro { background: #383838; border: 1px solid rgba(24,119,242,0.28); border-radius: 3px; margin: 5px 0; box-shadow: inset 0 1px rgba(255,255,255,0.06); }
+.transporte-centro { background: #313131; border: 1px solid rgba(240,134,45,0.28); border-radius: 3px; margin: 5px 0; box-shadow: inset 0 1px rgba(255,255,255,0.06); }
 .capsula > button.play.sonando { background: #2fae6a; }
 .capsula > button.play.sonando:hover { background: #38c27a; }
 .biblio-reproductor { margin: 6px 8px 8px; padding: 6px; border-radius: 3px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.07); }
 button.biblio-transporte { min-width: 26px; min-height: 26px; padding: 0; border-radius: 99px; background: rgba(255,255,255,0.06); border: none; box-shadow: none; }
-button.biblio-transporte:hover { background: rgba(24,119,242,0.4); }
+button.biblio-transporte:hover { background: rgba(240,134,45,0.4); }
 .transporte-centro > .visor:last-child, .transporte-centro > .capsula:last-child { border-right: none; }
 /* Panel de efectos de la pista. */
 .tarjeta-fx { background: rgba(255,255,255,0.035); border: 1px solid rgba(255,255,255,0.07); border-radius: 3px; padding: 6px 8px; }
@@ -180,32 +180,32 @@ button.chico { min-height: 0; padding: 1px 8px; font-size: 10px; border-radius: 
 .inicio .grande { font-size: 20px; font-weight: 800; letter-spacing: 2px; }
 .inicio .detalle { font-size: 10px; }
 .pestanas button { padding: 2px 12px; min-height: 24px; border-radius: 3px; background: transparent; border: none; box-shadow: none; color: #BDBDBD; font-weight: 700; font-size: 11px; }
-.pestanas button:checked { background: #1877F2; color: #FFFFFF; }
-checkbutton check:checked, checkbutton radio:checked { background: #1877F2; border-color: #1877F2; color: white; }
-scale highlight { background: #1877F2; border-color: #1877F2; box-shadow: none; }
+.pestanas button:checked { background: #F0862D; color: #FFFFFF; }
+checkbutton check:checked, checkbutton radio:checked { background: #F0862D; border-color: #F0862D; color: white; }
+scale highlight { background: #F0862D; border-color: #F0862D; box-shadow: none; }
 scale slider { background: #E6E6E6; }
-progressbar progress { background: #1877F2; }
+progressbar progress { background: #F0862D; }
 .eleccion { background: rgba(255,255,255,0.05); border-radius: 3px; padding: 2px; }
 .eleccion > button { background: transparent; border: none; box-shadow: none; border-radius: 3px; color: #BDBDBD; font-weight: 700; }
-.eleccion > button:checked { background: #1877F2; color: #FFFFFF; }
+.eleccion > button:checked { background: #F0862D; color: #FFFFFF; }
 .sync-barra { padding: 8px 12px; background: #232323; border-bottom: 1px solid rgba(255,255,255,0.07); }
-.sync-cabeceras { background: #262626; border-right: 1px solid rgba(255,255,255,0.08); }
+.sync-cabeceras { background: #202020; border-right: 1px solid rgba(255,255,255,0.08); }
 .sync-regla { background: #232323; }
 .sync-cabecera { padding: 6px 10px; border-bottom: 1px solid rgba(255,255,255,0.08); }
 .sync-cabecera checkbutton label { font-size: 11.5px; }
 .sync-nombre { font-weight: 700; font-size: 12px; color: #E8E8E8; }
-.sync-insignia { background: #1877F2; color: #FFFFFF; font-size: 9.5px; font-weight: 800; padding: 1px 7px; border-radius: 3px; }
+.sync-insignia { background: #F0862D; color: #FFFFFF; font-size: 9.5px; font-weight: 800; padding: 1px 7px; border-radius: 3px; }
 .sync-abajo { padding: 10px 14px; background: #232323; border-top: 1px solid rgba(255,255,255,0.07); }
 .sync-valor { font-weight: 700; color: #E8E8E8; font-feature-settings: "tnum"; }
 .sync-estado { padding: 4px 14px 8px 14px; background: #232323; }
 .sync-transporte { padding: 6px 12px; background: #1d1d1d; border-top: 1px solid rgba(255,255,255,0.07); }
 button.sync-tr { min-width: 30px; min-height: 28px; padding: 0; }
-button.sync-play { background: #1877F2; color: #FFFFFF; }
+button.sync-play { background: #F0862D; color: #FFFFFF; }
 .sync-reloj { font-weight: 700; font-size: 14px; color: #E8E8E8; font-feature-settings: "tnum"; margin: 0 6px; min-width: 64px; }
-button.sync-repetir:checked { background: #1877F2; color: #FFFFFF; }
-button.azul { background: #1877F2; color: #FFFFFF; font-weight: 700; }
+button.sync-repetir:checked { background: #F0862D; color: #FFFFFF; }
+button.azul { background: #F0862D; color: #FFFFFF; font-weight: 700; }
 .pestanas-chicas button { padding: 2px 7px; font-size: 10.5px; min-width: 0; }
-.pestanas button:checked, .pestanas-chicas button:checked { background: #1877F2; color: #FFFFFF; }
+.pestanas button:checked, .pestanas-chicas button:checked { background: #F0862D; color: #FFFFFF; }
 .rack-titulo { font-size: 11px; font-weight: 800; letter-spacing: 1px; color: #8A8A8A; margin-top: 4px; }
 /* Matizar: barra de herramientas clara, botones solo con ícono, grandes y separados. */
 .matizar-herramientas { background: #D9DCE1; border-radius: 4px; padding: 5px 6px; margin-top: 2px; }
@@ -213,7 +213,7 @@ button.azul { background: #1877F2; color: #FFFFFF; font-weight: 700; }
 button.matizar-herr { min-width: 38px; min-height: 34px; padding: 0; border-radius: 4px; background: #F4F5F7; color: #2B2F36; border: 1px solid #B9BEC6; box-shadow: none; }
 button.matizar-herr:hover { background: #FFFFFF; }
 button.matizar-herr:checked { background: #E8823A; color: #FFFFFF; border-color: #9A5520; }
-.fx-tarjeta { background: #2F2F2F; border: 1px solid rgba(255,255,255,0.09); border-radius: 3px; box-shadow: 0 2px 8px rgba(0,0,0,0.35); }
+.fx-tarjeta { background: #2A2A2A; border: 1px solid rgba(255,255,255,0.09); border-radius: 3px; box-shadow: 0 2px 8px rgba(0,0,0,0.35); }
 .fx-cabecera { border-radius: 3px 9px 0 0; padding: 3px 4px; min-height: 28px; }
 .fx-nombre { font-weight: 800; font-size: 12.5px; color: white; text-shadow: 0 1px 1px rgba(0,0,0,0.4); }
 /* El instrumento, primero en la fila de dispositivos: cabecera naranja cálida. */
@@ -225,19 +225,19 @@ button.fx-boton:hover { background: rgba(0,0,0,0.2); }
 menubutton.fx-boton > button { min-width: 20px; min-height: 20px; padding: 1px; background: transparent; border: none; box-shadow: none; color: rgba(255,255,255,0.9); }
 menubutton.fx-boton > button:hover { background: rgba(0,0,0,0.2); }
 button.fx-encendido { min-width: 20px; min-height: 20px; padding: 1px; border-radius: 99px; background: rgba(0,0,0,0.3); border: none; color: rgba(255,255,255,0.5); }
-button.fx-encendido:checked { background: #E7F0FD; color: #0E5FCC; }
+button.fx-encendido:checked { background: #FBE3CF; color: #B8621C; }
 .fx-cuerpo { padding: 8px; }
 button.fx-interruptor { font-size: 9.5px; min-height: 22px; padding: 0 6px; border-radius: 3px; }
-button.fx-interruptor:checked { background: #1877F2; color: #FFFFFF; }
+button.fx-interruptor:checked { background: #F0862D; color: #FFFFFF; }
 menubutton.fx-agregar > button { border: 2px dashed rgba(255,255,255,0.18); border-radius: 3px; background: rgba(255,255,255,0.02); color: #BDBDBD; font-weight: 700; }
-menubutton.fx-agregar > button:hover { background: rgba(24,119,242,0.15); color: white; }
+menubutton.fx-agregar > button:hover { background: rgba(240,134,45,0.15); color: white; }
 .ap-titulo { font-size: 13px; font-weight: 800; }
 button.ap-tipo { padding: 8px 10px; border-radius: 3px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.06); box-shadow: none; }
 button.ap-tipo:hover { background: rgba(255,255,255,0.07); }
-button.ap-tipo:checked { background: rgba(24,119,242,0.22); border-color: rgba(24,119,242,0.8); }
+button.ap-tipo:checked { background: rgba(240,134,45,0.22); border-color: rgba(240,134,45,0.8); }
 .ap-nombre { font-weight: 800; font-size: 12px; }
 button.ap-agregar { min-height: 32px; font-weight: 800; border-radius: 3px; }
-button.ap-entrada { font-weight: 800; color: #1877F2; }
+button.ap-entrada { font-weight: 800; color: #F0862D; }
 .insp-seccion { margin-top: 14px; padding-top: 10px; border-top: 1px solid rgba(255,255,255,0.08); font-size: 11.5px; letter-spacing: 1.2px; color: #9A9A9A; }
 .inspector .info { font-size: 12.5px; color: #BBBBBB; }
 .inspector dropdown, .inspector spinbutton, .inspector entry { font-size: 12.5px; min-height: 30px; }
@@ -246,83 +246,83 @@ button.ap-entrada { font-weight: 800; color: #1877F2; }
 /* Botones del inspector: teclas de equipo, todas del mismo alto, oscuras; la activa, más clara. */
 .inspector button, .inspector menubutton > button { min-height: 28px; min-width: 28px; padding: 0 10px; border-radius: 3px; border: 1px solid #000; background: linear-gradient(#303034, #1d1d20); box-shadow: inset 0 1px rgba(255,255,255,0.08); color: rgba(255,255,255,0.78); font-size: 11.5px; font-weight: 700; }
 .inspector button:hover, .inspector menubutton > button:hover { background: linear-gradient(#3a3a3f, #242428); }
-.inspector button:checked { background: linear-gradient(#5a5c62, #3f4045); color: #fff; box-shadow: inset 0 2px rgba(24,119,242,0.9); }
+.inspector button:checked { background: linear-gradient(#5a5c62, #3f4045); color: #fff; box-shadow: inset 0 2px rgba(240,134,45,0.9); }
 .inspector button.insp-power { min-width: 28px; padding: 0; border-radius: 3px; }
 .insp-cabecera { padding: 2px 0 6px; }
 .insp-valor { font-size: 12px; font-weight: 700; color: #E8E8E8; }
 .insp-control-titulo { font-size: 10.5px; font-weight: 700; letter-spacing: 1px; color: rgba(255,255,255,0.65); }
 .insp-tarjeta scale trough { min-height: 6px; border-radius: 3px; }
-.inspector scale slider { min-width: 16px; min-height: 16px; margin: -6px; border-radius: 99px; background: #E7F0FD; border: none; box-shadow: 0 1px 3px rgba(0,0,0,0.5); }
+.inspector scale slider { min-width: 16px; min-height: 16px; margin: -6px; border-radius: 99px; background: #FBE3CF; border: none; box-shadow: 0 1px 3px rgba(0,0,0,0.5); }
 .insp-tarjeta scale highlight { border-radius: 3px; }
-.insp-fx-tarjeta { border-radius: 3px; padding: 2px 4px; background: rgba(24,119,242,0.10); border: 1px solid rgba(24,119,242,0.22); }
+.insp-fx-tarjeta { border-radius: 3px; padding: 2px 4px; background: rgba(240,134,45,0.10); border: 1px solid rgba(240,134,45,0.22); }
 .insp-fx-tarjeta.apagado { background: rgba(255,255,255,0.03); border-color: rgba(255,255,255,0.08); }
 .insp-cuenta { font-size: 11px; color: #8A8A8A; }
 entry.insp-nombre { font-weight: 800; font-size: 17px; min-height: 32px; background: transparent; border: 1px solid transparent; box-shadow: none; }
-entry.insp-nombre:focus-within { background: rgba(255,255,255,0.05); border-color: rgba(24,119,242,0.7); }
+entry.insp-nombre:focus-within { background: rgba(255,255,255,0.05); border-color: rgba(240,134,45,0.7); }
 .insp-tipo { font-size: 11px; font-weight: 700; color: rgba(255,255,255,0.75); background: rgba(0,0,0,0.25); border-radius: 99px; padding: 2px 8px; }
 .insp-slot { min-height: 30px; border-radius: 3px; }
 .insp-slot:hover { background: rgba(255,255,255,0.04); }
 .insp-num { font-size: 11px; font-weight: 700; color: #808080; }
 button.insp-power { min-width: 18px; min-height: 18px; padding: 0; border-radius: 99px; background: transparent; border: none; box-shadow: none; color: rgba(255,255,255,0.3); }
-button.insp-power:checked { color: #1877F2; }
-button.insp-fx { min-height: 28px; padding: 0 8px; background: transparent; border: none; box-shadow: none; font-size: 13px; color: #E7F0FD; font-weight: 700; }
-button.insp-fx:hover { background: rgba(24,119,242,0.15); }
-button.insp-vacio, menubutton.insp-vacio > button { color: #1877F2; font-weight: 700; border: 1px dashed rgba(24,119,242,0.45); border-radius: 3px; background: transparent; min-height: 30px; }
+button.insp-power:checked { color: #F0862D; }
+button.insp-fx { min-height: 28px; padding: 0 8px; background: transparent; border: none; box-shadow: none; font-size: 13px; color: #FBE3CF; font-weight: 700; }
+button.insp-fx:hover { background: rgba(240,134,45,0.15); }
+button.insp-vacio, menubutton.insp-vacio > button { color: #F0862D; font-weight: 700; border: 1px dashed rgba(240,134,45,0.45); border-radius: 3px; background: transparent; min-height: 30px; }
 .panel dropdown > button, .panel spinbutton, .panel entry { min-height: 24px; }
 popover.menu-quantum > contents { padding: 6px; min-width: 250px; }
 .menu-titulo { font-size: 10px; font-weight: 800; letter-spacing: 1px; color: #8A8A8A; padding: 4px 10px 6px; }
 button.menu-opcion { min-height: 30px; padding: 0 10px; border-radius: 3px; background: transparent; border: none; box-shadow: none; font-size: 12.5px; color: #E4E4E4; }
-button.menu-opcion:hover { background: rgba(24,119,242,0.28); color: white; }
-.menu-icono { color: #1877F2; }
+button.menu-opcion:hover { background: rgba(240,134,45,0.28); color: white; }
+.menu-icono { color: #F0862D; }
 button.menu-peligro { color: #ff7a70; }
 button.menu-peligro .menu-icono { color: #ff7a70; }
 button.menu-peligro:hover { background: rgba(220,70,60,0.25); }
 .menu-atajo { font-size: 10.5px; color: #7A7A7A; }
 separator.menu-separador { margin: 4px 6px; background: rgba(255,255,255,0.08); min-height: 1px; }
 button.imagen-pista { padding: 6px; border-radius: 3px; background: transparent; border: 1px solid transparent; box-shadow: none; min-width: 64px; }
-button.imagen-pista:hover { background: rgba(255,255,255,0.06); border-color: rgba(24,119,242,0.6); }
+button.imagen-pista:hover { background: rgba(255,255,255,0.06); border-color: rgba(240,134,45,0.6); }
 .biblio-accesos button { min-width: 20px; min-height: 20px; padding: 2px 3px; }
 .biblioteca-lista { background: transparent; font-size: 11px; }
 .biblioteca-lista > row { min-height: 0; padding: 1px 0; border-radius: 3px; margin: 0 4px; color: #D8D8D8; }
 .biblioteca-lista > row:hover { background: rgba(255,255,255,0.05); }
-.biblioteca-lista > row:selected { background: #1877F2; color: #FFFFFF; }
+.biblioteca-lista > row:selected { background: #F0862D; color: #FFFFFF; }
 .columna { padding: 10px 14px; }
 .columna-derecha { border-left: 1px solid rgba(255,255,255,0.13); background: rgba(255,255,255,0.02); }
 .inicio entry, .inicio spinbutton, .inicio dropdown > button { min-height: 26px; font-size: 11px; padding-top: 0; padding-bottom: 0; }
 .inicio .info { font-size: 10.5px; }
-button.primario { background: #1877F2; color: #FFFFFF; border: none; box-shadow: none; border-radius: 3px; padding: 3px 14px; min-height: 26px; font-weight: 700; font-size: 11px; }
-button.primario:hover { background: #E7F0FD; }
+button.primario { background: #F0862D; color: #FFFFFF; border: none; box-shadow: none; border-radius: 3px; padding: 3px 14px; min-height: 26px; font-weight: 700; font-size: 11px; }
+button.primario:hover { background: #FBE3CF; }
 .grupo-proyecto { padding: 6px 0; border-bottom: 1px solid rgba(255,255,255,0.11); }
 button.fila-cancion { background: transparent; border: none; box-shadow: none; border-radius: 3px; padding: 2px 8px; min-height: 0; color: #D8D8D8; font-size: 11px; }
 button.fila-cancion:hover { background: rgba(255,255,255,0.06); }
-entry, spinbutton, dropdown > button { background: #383838; border: 1px solid rgba(255,255,255,0.10); border-radius: 3px; color: #E4E4E4; box-shadow: none; }
+entry, spinbutton, dropdown > button { background: #313131; border: 1px solid rgba(255,255,255,0.10); border-radius: 3px; color: #E4E4E4; box-shadow: none; }
 .estado { padding: 4px 12px; color: #8A8A8A; font-size: 10px; border-top: 1px solid rgba(255,255,255,0.07); }
 
 /* ── Sistema de diseño (ver docs/diseno-quantum.md) ──
-   Grises #000000 #262626 #2F2F2F #383838 #404040 #4A4A4A #555555; acento azul #1877F2 (claro #E7F0FD, oscuro #0E5FCC)
+   Grises #000000 #202020 #2A2A2A #313131 #404040 #4A4A4A #555555; acento azul #F0862D (claro #FBE3CF, oscuro #B8621C)
   ; letra Rubik 14 / 12 / 10 / 9; esquinas 3 px; líneas finas; todos los botones del mismo
    alto (26 px, 20 px los chicos). */
 window.quantum button, window.quantum menubutton > button, window.quantum dropdown > button { min-height: 26px; border-radius: 3px; font-size: 11px; }
 window.quantum button.chico, window.quantum button.ms { min-height: 20px; font-size: 10px; }
-button { background: #383838; border: 1px solid #4A4A4A; color: #CFCFCF; box-shadow: none; }
+button { background: #313131; border: 1px solid #4A4A4A; color: #CFCFCF; box-shadow: none; }
 button:hover { background: #404040; }
-button:checked { background: #1877F2; color: #FFFFFF; border-color: #1877F2; }
+button:checked { background: #F0862D; color: #FFFFFF; border-color: #F0862D; }
 .capsula > button, .capsula > menubutton > button { min-width: 26px; min-height: 26px; margin: 5px 1px; border: none; background: transparent; }
-.capsula > button:checked { background: #1877F2; color: #FFFFFF; }
+.capsula > button:checked { background: #F0862D; color: #FFFFFF; }
 .barra, .transporte-barra { border-color: #000000; box-shadow: none; }
 .transporte-centro { border: 1px solid #4A4A4A; border-radius: 3px; box-shadow: none; }
-.panel { background: #262626; border-right: 1px solid #000000; }
+.panel { background: #202020; border-right: 1px solid #000000; }
 .panel .titulo, .menu-titulo, .rack-titulo, .leyenda, .insp-seccion { color: #8A8A8A; }
 .panel .titulo { font-size: 10px; }
 .nombre, .sync-nombre, .fx-nombre { font-size: 12px; }
 .ap-titulo { font-size: 14px; }
 .info, .menu-atajo, .estado { font-size: 10px; }
-entry, spinbutton, dropdown > button { background: #2F2F2F; border: 1px solid #4A4A4A; border-radius: 3px; }
-popover > contents { background: #2F2F2F; border: 1px solid #4A4A4A; border-radius: 3px; }
+entry, spinbutton, dropdown > button { background: #2A2A2A; border: 1px solid #4A4A4A; border-radius: 3px; }
+popover > contents { background: #2A2A2A; border: 1px solid #4A4A4A; border-radius: 3px; }
 scale trough { background: #000000; border-radius: 3px; min-height: 4px; }
-scale highlight { background: #1877F2; border-radius: 3px; }
-.valor { color: #E7F0FD; }
-.valor.sonando { color: #1877F2; }
+scale highlight { background: #F0862D; border-radius: 3px; }
+.valor { color: #FBE3CF; }
+.valor.sonando { color: #F0862D; }
 /* Inspector: todos los controles del mismo alto (28 px) y las etiquetas en una columna pareja. */
 .inspector button, .inspector menubutton > button, .inspector dropdown > button, .inspector entry, .inspector spinbutton { min-height: 28px; font-size: 11.5px; }
 .inspector button.chico { min-height: 28px; font-size: 11.5px; padding: 0 10px; }
@@ -334,69 +334,119 @@ scale highlight { background: #1877F2; border-radius: 3px; }
 button.icono, .capsula > button.icono { min-width: 28px; min-height: 28px; padding: 0; margin: 4px 1px; }
 button.icono image { -gtk-icon-size: 16px; }
 /* Controles de la ventana (cerrar, minimizar, maximizar): los tres iguales. */
-windowcontrols button { min-width: 26px; min-height: 22px; padding: 0; margin: 0 1px; border-radius: 3px; background: #383838; border: 1px solid #1A1A1A; box-shadow: inset 0 1px rgba(255,255,255,0.06); color: #CFCFCF; }
+windowcontrols button { min-width: 26px; min-height: 22px; padding: 0; margin: 0 1px; border-radius: 3px; background: #313131; border: 1px solid #1A1A1A; box-shadow: inset 0 1px rgba(255,255,255,0.06); color: #CFCFCF; }
 windowcontrols button:hover { background: #4A4A4A; color: #FFFFFF; }
 windowcontrols button.close:hover { background: #C0392B; border-color: #8E2A20; }
 windowcontrols button image { -gtk-icon-size: 12px; }
 /* Ventanas emergentes: secciones con su franja, etiquetas a la derecha y el pie con los botones. */
-window.dialogo { background: #2F2F2F; }
-.dialogo-seccion { background: #262626; border-top: 1px solid #1A1A1A; border-bottom: 1px solid #1A1A1A; padding: 5px 14px; font-size: 11px; font-weight: 700; color: #D8D8D8; }
+window.dialogo { background: #2A2A2A; }
+.dialogo-seccion { background: #202020; border-top: 1px solid #1A1A1A; border-bottom: 1px solid #1A1A1A; padding: 5px 14px; font-size: 11px; font-weight: 700; color: #D8D8D8; }
 .dialogo-grilla { margin: 10px 16px 12px; }
 .dialogo-etiqueta { color: #A8A8A8; font-size: 11px; }
 .dialogo-pie { padding: 10px 14px; border-top: 1px solid #1A1A1A; background: #2A2A2A; }
 .dialogo list { background: #1F1F1F; border-radius: 3px; }
 .dialogo list row { border-radius: 2px; }
 .dialogo list row:hover { background: #333333; }
-.dialogo list row:selected { background: #1877F2; color: #FFFFFF; }
+.dialogo list row:selected { background: #F0862D; color: #FFFFFF; }
 button.dialogo-boton { min-width: 88px; min-height: 26px; }
-button.primario, button.suggested-action { background: #1877F2; border-color: #0E5FCC; color: #FFFFFF; font-weight: 700; }
+button.primario, button.suggested-action { background: #F0862D; border-color: #B8621C; color: #FFFFFF; font-weight: 700; }
 button.primario:hover, button.suggested-action:hover { background: #3A8BF5; }
 /* El tema del sistema dibuja un círculo en el ícono de cerrar/minimizar/maximizar: se quita, el
    cuadrado lo da el botón. */
 windowcontrols button > image { background: none; border-radius: 0; padding: 0; box-shadow: none; min-width: 0; min-height: 0; }
 /* Interruptores, casillas, barras de avance: el mismo azul. */
 switch { background: #4A4A4A; border: 1px solid #1A1A1A; }
-switch:checked { background: #1877F2; border-color: #0E5FCC; }
+switch:checked { background: #F0862D; border-color: #B8621C; }
 switch slider { background: #E4E4E4; border: none; box-shadow: none; }
-check:checked, radio:checked { background: #1877F2; border-color: #0E5FCC; color: #FFFFFF; }
-progressbar progress { background: #1877F2; border-radius: 3px; }
+check:checked, radio:checked { background: #F0862D; border-color: #B8621C; color: #FFFFFF; }
+progressbar progress { background: #F0862D; border-radius: 3px; }
 progressbar trough { background: #000000; border-radius: 3px; }
 /* Inspector minimalista: tarjeta plana con el color de la pista a la izquierda, botones R I M S
    grandes y parejos, barras de volumen y panorama con su lectura. */
-.insp-tarjeta { background: #2F2F2F; border: 1px solid #1A1A1A; border-radius: 3px; box-shadow: none; padding: 10px 12px 12px; }
-.insp-seccion { margin-top: 12px; padding: 5px 8px; border: none; background: #262626; border-top: 1px solid #1A1A1A; border-bottom: 1px solid #1A1A1A; font-size: 10.5px; letter-spacing: 1px; color: #BDBDBD; }
-button.rims { min-height: 28px; min-width: 28px; padding: 0; font-size: 12px; font-weight: 800; background: #383838; border: 1px solid #1A1A1A; color: #CFCFCF; box-shadow: none; }
+.insp-tarjeta { background: #2A2A2A; border: 1px solid #1A1A1A; border-radius: 3px; box-shadow: none; padding: 10px 12px 12px; }
+.insp-seccion { margin-top: 12px; padding: 5px 8px; border: none; background: #202020; border-top: 1px solid #1A1A1A; border-bottom: 1px solid #1A1A1A; font-size: 10.5px; letter-spacing: 1px; color: #BDBDBD; }
+button.rims { min-height: 28px; min-width: 28px; padding: 0; font-size: 12px; font-weight: 800; background: #313131; border: 1px solid #1A1A1A; color: #CFCFCF; box-shadow: none; }
 button.rims:hover { background: #404040; }
 button.rims-r:checked { background: #D9433A; border-color: #A3302A; color: #FFFFFF; }
 button.rims-i:checked { background: #3FA35C; border-color: #2E7A44; color: #FFFFFF; }
 button.rims-m:checked { background: #E0A43A; border-color: #A87A27; color: #1A1205; }
-button.rims-s:checked { background: #1877F2; border-color: #0E5FCC; color: #FFFFFF; }
+button.rims-s:checked { background: #F0862D; border-color: #B8621C; color: #FFFFFF; }
 window.quantum button.rims-redondo, window.quantum button.rims-redondo:checked, window.quantum button.rims-redondo:hover { min-width: 0; min-height: 0; padding: 0; border: none; background: none; box-shadow: none; border-radius: 50%; }
 scale.insp-barra trough { min-height: 4px; background: #111111; border-radius: 2px; }
-scale.insp-barra highlight { background: #1877F2; border-radius: 2px; }
+scale.insp-barra highlight { background: #F0862D; border-radius: 2px; }
 scale.insp-barra slider { min-width: 14px; min-height: 14px; margin: -6px; border-radius: 3px; background: #E4E4E4; border: 1px solid #1A1A1A; box-shadow: none; }
 .insp-lectura { font-size: 11px; font-weight: 700; color: #E4E4E4; background: #111111; border-radius: 3px; padding: 3px 6px; }
 .inspector button.muestra-color { min-width: 14px; min-height: 14px; }
-/* Botones redondos: los de ícono, círculos del mismo tamaño con un fondo suave (se ven aunque estén
-   apagados); los de texto, en forma de píldora. El play es más grande. */
-window.quantum .capsula > button, window.quantum .capsula > menubutton > button { border-radius: 50%; }
-window.quantum .capsula > button.icono, window.quantum .capsula > button.icono:checked { min-width: 30px; min-height: 30px; padding: 0; margin: 4px 2px; background: rgba(255,255,255,0.06); }
+/* Botones de las barras: cuadrados con las esquinas apenas redondeadas, todos de 28 px de alto y
+   con un fondo suave (se ven aunque estén apagados). El play, un poco más ancho. */
+window.quantum .capsula > button, window.quantum .capsula > menubutton > button { border-radius: 3px; }
+window.quantum .capsula > button.icono, window.quantum .capsula > button.icono:checked { min-width: 28px; min-height: 28px; padding: 0; margin: 4px 1px; background: rgba(255,255,255,0.05); }
 window.quantum .capsula > button.icono:hover { background: rgba(255,255,255,0.14); }
-window.quantum .capsula > button.icono:checked { background: #1877F2; color: #FFFFFF; }
+window.quantum .capsula > button.icono:checked { background: #F0862D; color: #FFFFFF; }
 window.quantum .capsula > button.icono.ambar:checked { background: #d9a43a; }
-window.quantum .capsula > button.play { min-width: 38px; min-height: 38px; margin: 2px 4px; background: #1877F2; border-radius: 50%; }
-window.quantum .capsula > button.play:hover { background: #3A8DF5; }
+window.quantum .capsula > button.play { min-width: 34px; min-height: 28px; margin: 4px 2px; background: #F0862D; border-radius: 3px; }
+window.quantum .capsula > button.play:hover { background: #F59A4A; }
 window.quantum .capsula > button.grabar { box-shadow: inset 0 0 0 1.5px rgba(229,72,64,0.75); }
 window.quantum .capsula > button.grabar:checked { background: #E54840; box-shadow: none; }
 /* Secciones del inspector: una franja con una marca azul a la izquierda y el título claro. */
-.insp-seccion { border-left: 3px solid #1877F2; color: #D0D0D0; font-weight: 800; }
-/* Biblioteca: títulos de grupo en azul claro con una línea debajo, filas con más aire y resaltado
-   al pasar el mouse; pestañas en forma de píldora, como los botones de la barra. */
-.biblioteca-lista .leyenda { color: #8FB8F5; font-weight: 800; padding-bottom: 3px; border-bottom: 1px solid rgba(143,184,245,0.18); margin-top: 10px; margin-right: 8px; }
+.insp-seccion { border-left: 3px solid #F0862D; color: #D0D0D0; font-weight: 800; }
+/* Biblioteca: títulos de grupo en naranja claro con una línea debajo, filas con más aire y resaltado
+   al pasar el mouse; pestañas cuadradas, como los botones de la barra. */
+.biblioteca-lista .leyenda { color: #E9A56B; font-weight: 700; padding-bottom: 3px; border-bottom: 1px solid rgba(240,134,45,0.22); margin-top: 10px; margin-right: 8px; }
 .biblioteca-lista > row { min-height: 22px; border-radius: 4px; margin: 0 4px; }
 .biblioteca-lista > row:hover { background: rgba(255,255,255,0.06); }
-window.quantum .pestanas button, window.quantum .pestanas-chicas button { border-radius: 99px; }
+window.quantum .pestanas button, window.quantum .pestanas-chicas button { border-radius: 3px; }
 .panel .titulo { color: #CFCFCF; }
+/* Letra pareja: los números de la barra y los títulos sin negrita exagerada (peso medio), las
+   leyendas chicas y grises. */
+.valor { font-size: 14px; font-weight: 500; color: #E6E6E6; }
+.valor.sonando { color: #F0862D; }
+.dato-valor { font-size: 12.5px; font-weight: 500; }
+.leyenda { font-size: 9px; font-weight: 600; letter-spacing: 0.8px; color: #808080; }
+.logo { font-weight: 700; }
+.panel .titulo, .rack-titulo, .menu-titulo { font-weight: 700; }
+.fx-nombre, .ap-nombre { font-weight: 600; }
+entry.insp-nombre { font-weight: 600; }
+/* Todo lo de las barras centrado en alto, a la misma línea. */
+.barra > *, .barra-herr > *, .capsula > * { margin-top: 0; margin-bottom: 0; }
+.capsula { min-height: 36px; }
+/* Barra de herramientas en columna (a la izquierda del arreglo) y su agarre para moverla. */
+.barra-herr.vertical { min-height: 0; min-width: 40px; padding: 6px 4px; border-bottom: none; border-right: 1px solid rgba(255,255,255,0.06); }
+.barra-herr.vertical .capsula { border-right: none; border-bottom: 1px solid rgba(255,255,255,0.08); padding: 4px 0; }
+.barra-herr.vertical .separador { min-height: 1px; min-width: 0; margin: 4px 6px; }
+.agarre { margin: 0 4px; }
+/* Inspector compacto (como el resto): filas de 24 px, rótulos grises chicos a la izquierda, valores
+   en campos oscuros con el número en naranja, secciones en franjas oscuras, menos aire. */
+.inspector { font-size: 11px; }
+.inspector label { font-size: 11px; color: #B4B4B4; }
+.inspector .info { font-size: 10.5px; color: #8E8E8E; }
+window.quantum .inspector button, window.quantum .inspector menubutton > button, window.quantum .inspector dropdown > button, window.quantum .inspector entry, window.quantum .inspector spinbutton { min-height: 24px; font-size: 11px; background: #1A1A1A; border: 1px solid #111111; box-shadow: none; border-radius: 3px; }
+window.quantum .inspector button:hover, window.quantum .inspector dropdown > button:hover { background: #262626; }
+window.quantum .inspector button:checked { background: #F0862D; color: #141414; box-shadow: none; }
+window.quantum .inspector spinbutton > button { min-height: 22px; min-width: 22px; border: none; background: transparent; }
+.insp-tarjeta { background: #262626; border: 1px solid #161616; border-radius: 3px; padding: 8px 10px 10px; margin-top: 4px; }
+.inspector label.insp-lectura { font-size: 11px; font-weight: 500; color: #F2A060; background: #141414; border-radius: 3px; padding: 2px 4px; min-width: 40px; }
+.inspector label.insp-valor { font-size: 11px; font-weight: 500; color: #F2A060; }
+.insp-tipo { font-size: 10px; font-weight: 600; border-radius: 3px; background: #141414; color: #B4B4B4; }
+window.quantum .inspector entry.insp-nombre { font-size: 14px; font-weight: 600; min-height: 26px; background: transparent; border-color: transparent; }
+window.quantum .inspector entry.insp-nombre:focus-within { background: #141414; border-color: rgba(240,134,45,0.7); }
+window.quantum .inspector button.rims-redondo, window.quantum .inspector button.rims-redondo:checked, window.quantum .inspector button.rims-redondo:hover { background: none; border: none; min-height: 0; min-width: 0; padding: 0; }
+.inspector label.insp-seccion { color: #A8A8A8; }
+.insp-seccion { margin-top: 8px; padding: 4px 8px; background: #1A1A1A; border-top: 1px solid #111111; border-bottom: 1px solid #111111; border-left: 2px solid #F0862D; font-size: 9.5px; font-weight: 700; letter-spacing: 1px; color: #A8A8A8; }
+window.quantum .inspector button.muestra-color { min-width: 12px; min-height: 12px; padding: 0; border-radius: 2px; }
+.inspector switch { min-height: 16px; }
+.inspector scale slider { min-width: 12px; min-height: 12px; margin: -5px; background: #E6E6E6; }
+.inspector scale trough { min-height: 4px; background: #111111; }
+/* Tarjetas de dispositivos: la cabecera es una franja vertical a la izquierda. */
+.fx-cabecera.vertical { border-radius: 3px 0 0 3px; padding: 4px 2px; min-height: 0; border-bottom: none; }
+.fx-cabecera.vertical button, .fx-cabecera.vertical menubutton > button { min-width: 20px; min-height: 20px; padding: 0; margin: 0; }
+.instrumento-cabecera.vertical { background: linear-gradient(90deg, rgba(232,130,58,0.85), rgba(190,100,40,0.65)); border-bottom: none; border-right: 2px solid #E8823A; }
+/* Barrita del alto de todas las pistas (abajo a la derecha del arreglo). */
+scale.alto-todas { background: rgba(20,20,20,0.75); border-radius: 3px; padding: 6px 2px; }
+scale.alto-todas trough { min-width: 4px; background: #111111; }
+scale.alto-todas highlight { background: #F0862D; }
+scale.alto-todas slider { min-width: 12px; min-height: 12px; margin: -5px; background: #E6E6E6; border-radius: 3px; }
+.inspector label.insp-perilla-titulo { font-size: 9px; font-weight: 700; letter-spacing: 0.8px; color: #8E8E8E; }
 "#;
 
 /// Íconos de QUANTUM (los SVG de la interfaz de Slint), pintados del color de la barra y dibujados al
@@ -434,6 +484,9 @@ fn icono(nombre: &str) -> Image {
         "rejilla" => br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#000" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="2.5" width="11" height="11" rx="1"/><path d="M6.2 2.5v11M9.8 2.5v11M2.5 6.2h11M2.5 9.8h11"/></svg>"##,
         "modo" => br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#000" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 5h11M2.5 11h11"/><circle cx="5.5" cy="5" r="1.6" fill="#000"/><circle cx="10.5" cy="11" r="1.6" fill="#000"/></svg>"##,
         "opciones" => br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#000" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="3.5" cy="8" r="1.2" fill="#000"/><circle cx="8" cy="8" r="1.2" fill="#000"/><circle cx="12.5" cy="8" r="1.2" fill="#000"/></svg>"##,
+        "ventana-aparte" => br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#000" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4.5" width="9" height="9" rx="1"/><path d="M8 2.5h5.5V8M13.5 2.5L7.5 8.5"/></svg>"##,
+        "carpeta" => include_bytes!("../../interfaz/ui/iconos/carpeta.svg"),
+        "tomas" => br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#000" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2.5" width="12" height="3.5" rx="0.8"/><path d="M3.5 9h9M3.5 12.5h9"/><path d="M6.5 8l1.5 1.5L9.5 8" stroke-width="1.3"/></svg>"##,
         "mixer" => include_bytes!("../../interfaz/ui/iconos/mixer.svg"),
         _ => b"",
     };
@@ -444,6 +497,63 @@ fn icono(nombre: &str) -> Image {
     };
     img.set_pixel_size(16);
     img
+}
+
+/// Los tres lugares de la barra de herramientas de edición y cómo pasarla de uno a otro.
+#[derive(Clone)]
+struct LugaresHerramientas {
+    herramientas: Caja,
+    capsula: Caja,
+    arriba: Caja,
+    arreglo: Caja,
+    izquierda: Caja,
+    izq_marco: gtk::Widget,
+}
+
+impl LugaresHerramientas {
+    /// La deja en `lugar` ("arriba", "izquierda" o, si no, sobre el arreglo), de lado o en columna.
+    fn mover(&self, lugar: &str) {
+        if let Some(padre) = self.herramientas.parent().and_downcast::<Caja>() {
+            padre.remove(&self.herramientas);
+        }
+        let (destino, orientacion) = match lugar {
+            "arriba" => (&self.arriba, Orientation::Horizontal),
+            "izquierda" => (&self.izquierda, Orientation::Vertical),
+            _ => (&self.arreglo, Orientation::Horizontal),
+        };
+        self.herramientas.set_orientation(orientacion);
+        self.capsula.set_orientation(orientacion);
+        // En columna, cada botón centrado con su ancho (no estirado de lado a lado).
+        let mut hijo = self.capsula.first_child();
+        while let Some(h) = hijo {
+            h.set_halign(if orientacion == Orientation::Vertical { Align::Center } else { Align::Fill });
+            hijo = h.next_sibling();
+        }
+        destino.append(&self.herramientas);
+        // La franja de arriba del arreglo y la columna solo se ven si tienen la barra.
+        self.arreglo.set_visible(self.herramientas.parent().as_ref() == Some(self.arreglo.upcast_ref()));
+        self.izq_marco.set_visible(self.herramientas.parent().as_ref() == Some(self.izquierda.upcast_ref()));
+    }
+
+    /// Qué lugar corresponde a soltarla en (x, y) de la ventana `raiz`.
+    fn lugar_en(&self, raiz: &gtk::Root, x: f64, y: f64) -> &'static str {
+        // Arriba: a la altura de la barra del transporte.
+        if let Some(padre) = self.arriba.parent()
+            && let Some(b) = padre.compute_bounds(raiz)
+            && y <= (b.y() + b.height()) as f64 + 6.0
+        {
+            return "arriba";
+        }
+        // A la izquierda: en la franja de 90 px del borde izquierdo del centro.
+        let centro = self.izq_marco.parent().and_then(|p| p.compute_bounds(raiz));
+        if let Some(c) = centro
+            && x <= c.x() as f64 + 90.0
+            && y > c.y() as f64 - 40.0
+        {
+            return "izquierda";
+        }
+        "arreglo"
+    }
 }
 
 /// Contenido de un botón con ícono y texto (los botones de texto también llevan su dibujo).
@@ -611,6 +721,8 @@ struct App {
     grupos: RefCell<Vec<nucleo::pista::Grupo>>,
     /// Marcadores de la línea de tiempo: (segundos, nombre), en orden.
     marcadores: RefCell<Vec<(f64, String)>>,
+    /// Color de cada marcador, por su posición en segundos (los que no figuran: naranja).
+    marcas_color: RefCell<Vec<(f64, u32)>>,
     /// Carpetas de pistas (cada pista dice en cuál está).
     carpetas: RefCell<Vec<nucleo::pista::Carpeta>>,
     /// Faders VCA (cada pista dice cuál la controla).
@@ -949,6 +1061,14 @@ impl App {
         nucleo::cancion::guardar_acordes(&dir, &self.acordes.borrow()).map_err(|e| format!("No se pudo guardar la pista de acordes: {e:#}"))?;
         nucleo::cancion::guardar_grupos(&dir, &self.grupos.borrow()).map_err(|e| format!("No se pudieron guardar los grupos: {e:#}"))?;
         nucleo::cancion::guardar_marcadores(&dir, &self.marcadores.borrow()).map_err(|e| format!("No se pudieron guardar los marcadores: {e:#}"))?;
+        // Los colores de los marcadores (solo los de marcas que siguen existiendo).
+        {
+            let marcas = self.marcadores.borrow();
+            let colores: Vec<(f64, u32)> = self.marcas_color.borrow().iter().filter(|(t, _)| marcas.iter().any(|m| (m.0 - t).abs() < 1e-6)).copied().collect();
+            let mut p = project::Project::load(&dir).map_err(|e| format!("No se pudieron guardar los colores de los marcadores: {e:#}"))?;
+            p.marker_colors = colores;
+            p.save(&dir).map_err(|e| format!("No se pudieron guardar los colores de los marcadores: {e:#}"))?;
+        }
         nucleo::cancion::guardar_carpetas(&dir, &self.carpetas.borrow()).map_err(|e| format!("No se pudieron guardar las carpetas: {e:#}"))?;
         nucleo::cancion::guardar_vcas(&dir, &self.vcas.borrow()).map_err(|e| format!("No se pudieron guardar los VCA: {e:#}"))?;
         nucleo::cancion::guardar_controles(&dir, &self.controles.borrow().lista).map_err(|e| format!("No se pudieron guardar los controles MIDI: {e:#}"))?;
@@ -1624,7 +1744,7 @@ fn construir(app: &Application) {
         Ok((motor, flujos)) => (Some(Motor { motor, _flujos: Box::new(flujos) }), String::new()),
         Err(e) => (None, format!(" · sin audio: {e:#}")),
     };
-    let estado = Rc::new(App { en_inicio: Cell::new(true), motor, bpm: Cell::new(120.0), metrica: Cell::new((4, 4)), cargando: RefCell::new(None), dir: RefCell::new(None), cambios: Cell::new(false), metronomo: Cell::new(false), looping: Cell::new(false), atras: RefCell::new(vec![]), adelante: RefCell::new(vec![]), ultimo_paso: Cell::new(None), pistas: RefCell::new(vec![]), elegida: Cell::new(None), importando: RefCell::new(None), seguir: Cell::new(true), herramienta: Cell::new(0), iman: Cell::new(true), rejilla: Cell::new(4), modo_edicion: Cell::new(Default::default()), inteligente: Cell::new(true), punch: Cell::new(false), escritura: RefCell::new(Default::default()), trim_previo: RefCell::new(Default::default()), region: Cell::new(None), portapapeles: RefCell::new(None), midi: RefCell::new(None), midi_nombres: RefCell::new(vec![]), cuenta: Cell::new(false), cuenta_compases: Cell::new(1), al_cambiar: RefCell::new(None), niveles: RefCell::new(vec![]), nivel_master: Cell::new(0.0), grabacion: RefCell::new(Default::default()), ventanas: RefCell::new(Default::default()), cadena_copiada: RefCell::new(vec![]), autoguardado: Cell::new(std::time::Instant::now()), aviso: RefCell::new(None), acordes: RefCell::new(vec![]), grupos: RefCell::new(vec![]), marcadores: RefCell::new(vec![]), carpetas: RefCell::new(vec![]), vcas: RefCell::new(vec![]), controles: RefCell::new(Default::default()), ventana: RefCell::new(None), fx_copiado: RefCell::new(None), videos: RefCell::new(Default::default()), visor: RefCell::new(None) });
+    let estado = Rc::new(App { en_inicio: Cell::new(true), motor, bpm: Cell::new(120.0), metrica: Cell::new((4, 4)), cargando: RefCell::new(None), dir: RefCell::new(None), cambios: Cell::new(false), metronomo: Cell::new(false), looping: Cell::new(false), atras: RefCell::new(vec![]), adelante: RefCell::new(vec![]), ultimo_paso: Cell::new(None), pistas: RefCell::new(vec![]), elegida: Cell::new(None), importando: RefCell::new(None), seguir: Cell::new(true), herramienta: Cell::new(0), iman: Cell::new(true), rejilla: Cell::new(4), modo_edicion: Cell::new(Default::default()), inteligente: Cell::new(true), punch: Cell::new(false), escritura: RefCell::new(Default::default()), trim_previo: RefCell::new(Default::default()), region: Cell::new(None), portapapeles: RefCell::new(None), midi: RefCell::new(None), midi_nombres: RefCell::new(vec![]), cuenta: Cell::new(false), cuenta_compases: Cell::new(1), al_cambiar: RefCell::new(None), niveles: RefCell::new(vec![]), nivel_master: Cell::new(0.0), grabacion: RefCell::new(Default::default()), ventanas: RefCell::new(Default::default()), cadena_copiada: RefCell::new(vec![]), autoguardado: Cell::new(std::time::Instant::now()), aviso: RefCell::new(None), acordes: RefCell::new(vec![]), grupos: RefCell::new(vec![]), marcadores: RefCell::new(vec![]), marcas_color: RefCell::new(vec![]), carpetas: RefCell::new(vec![]), vcas: RefCell::new(vec![]), controles: RefCell::new(Default::default()), ventana: RefCell::new(None), fx_copiado: RefCell::new(None), videos: RefCell::new(Default::default()), visor: RefCell::new(None) });
     // Plugins VST3, VST2 y LV2: se buscan en otro hilo; el catálogo de efectos los suma al terminar.
     nucleo::plugins::buscar(nucleo::plugins::carpetas(&nucleo::proyecto::Ajustes::cargar()));
     vigilar_plugins();
@@ -1711,12 +1831,31 @@ fn construir(app: &Application) {
     herramientas.append(&separador());
     herramientas.append(&boton("lupa-menos", "app.alejar", "Alejar (Ctrl+−)"));
     herramientas.append(&boton("lupa-mas", "app.acercar", "Acercar (Ctrl++)"));
+    herramientas.append(&separador());
+    // Carpetas y grupos: las pistas elegidas (Ctrl/Mayús+clic en las cabeceras) a una carpeta o a
+    // un grupo, y deshacerlos.
+    let carpeta_b = gtk::MenuButton::new();
+    carpeta_b.add_css_class("icono");
+    carpeta_b.set_child(Some(&icono("carpeta")));
+    carpeta_b.set_tooltip_text(Some("Agrupar o desagrupar las pistas elegidas (en una carpeta o en un grupo)"));
+    let menu_carpeta = gio::Menu::new();
+    menu_carpeta.append(Some("Poner las elegidas en una carpeta    Ctrl+Mayús+F"), Some("app.crear-carpeta"));
+    menu_carpeta.append(Some("Carpeta con bus (suma su sonido)"), Some("app.crear-carpeta-bus"));
+    menu_carpeta.append(Some("Agrupar las elegidas    Ctrl+G"), Some("app.agrupar"));
+    menu_carpeta.append(Some("Desagrupar    Ctrl+Mayús+G"), Some("app.desagrupar"));
+    carpeta_b.set_menu_model(Some(&menu_carpeta));
+    herramientas.append(&carpeta_b);
+    herramientas.append(&boton("tomas", "app.tomas-todas", "Contraer o expandir las tomas de todas las pistas (Mayús+T)"));
     let centro_b = Caja::new(Orientation::Horizontal, 0);
     centro_b.append(&herramientas);
 
     let der_b = Caja::new(Orientation::Horizontal, 0);
     let paneles = capsula();
-    paneles.append(&interruptor("inspector", "app.inspector", "Inspector (I)"));
+    // El inspector se abre y cierra desde la izquierda de la barra (o con la tecla I).
+    let insp_b = interruptor("inspector", "app.inspector", "Inspector de la pista elegida (I)");
+    let insp_caps = capsula();
+    insp_caps.append(&insp_b);
+    barra.insert_child_after(&insp_caps, Some(&logo));
     paneles.append(&interruptor("panel", "app.panel", "Panel inferior (D)"));
     paneles.append(&interruptor("biblioteca", "app.biblioteca", "Biblioteca (B)"));
     der_b.append(&paneles);
@@ -1769,8 +1908,8 @@ fn construir(app: &Application) {
     // Contenido del inspector (la pista elegida), con desplazamiento.
     let insp_caja = Caja::new(Orientation::Vertical, 6);
     insp_caja.add_css_class("inspector");
-    insp_caja.set_margin_start(10);
-    insp_caja.set_margin_end(10);
+    insp_caja.set_margin_start(6);
+    insp_caja.set_margin_end(6);
     insp_caja.set_margin_bottom(10);
     let insp_desplazar = gtk::ScrolledWindow::new();
     // Nunca de costado: el panel toma el ancho que pide su contenido (así nada queda cortado).
@@ -1913,10 +2052,89 @@ fn construir(app: &Application) {
     // lo que editan, no en la barra de arriba.
     let barra_herr = Caja::new(Orientation::Horizontal, 0);
     barra_herr.add_css_class("barra-herr");
-    barra_herr.append(&centro_b);
+    // O en una columna a la izquierda del arreglo (se arrastra de su agarre; ver `mover_herramientas`).
+    let barra_izq = Caja::new(Orientation::Vertical, 0);
+    barra_izq.add_css_class("barra-herr");
+    barra_izq.add_css_class("vertical");
+    // Con desplazamiento: la columna no impone su alto a la ventana.
+    let izq_marco = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).vscrollbar_policy(gtk::PolicyType::External).propagate_natural_width(true).child(&barra_izq).build();
+    let fila_centro = Caja::new(Orientation::Horizontal, 0);
+    fila_centro.append(&izq_marco);
+    fila_centro.append(&pila);
+    pila.set_hexpand(true);
     let arriba_centro = Caja::new(Orientation::Vertical, 0);
     arriba_centro.append(&barra_herr);
-    arriba_centro.append(&pila);
+    arriba_centro.append(&fila_centro);
+    let lugares = LugaresHerramientas { herramientas: centro_b.clone(), capsula: herramientas.clone(), arriba: barra.clone(), arreglo: barra_herr.clone(), izquierda: barra_izq.clone(), izq_marco: izq_marco.clone().upcast() };
+    lugares.mover(&nucleo::proyecto::Ajustes::cargar().lugar_herramientas);
+    {
+        // Agarre al principio de la barra: arrastrarlo y soltarlo arriba (en la barra del
+        // transporte), sobre el arreglo o a la izquierda.
+        let agarre = gtk::DrawingArea::new();
+        agarre.set_content_width(10);
+        agarre.set_content_height(24);
+        agarre.set_valign(Align::Center);
+        agarre.set_halign(Align::Center);
+        agarre.add_css_class("agarre");
+        agarre.set_cursor_from_name(Some("grab"));
+        agarre.set_tooltip_text(Some("Mover la barra de herramientas: arrástrala arriba, sobre el arreglo o a la izquierda (o haz clic para elegir)"));
+        agarre.set_draw_func(|_, cr, w, h| {
+            cr.set_source_rgba(1.0, 1.0, 1.0, 0.35);
+            for fila in 0..4 {
+                for col in 0..2 {
+                    let (x, y) = (w as f64 / 2.0 - 2.5 + col as f64 * 5.0, h as f64 / 2.0 - 7.5 + fila as f64 * 5.0);
+                    cr.arc(x, y, 1.1, 0.0, std::f64::consts::TAU);
+                    let _ = cr.fill();
+                }
+            }
+        });
+        let guardar = |lugar: &str| {
+            let mut aj = nucleo::proyecto::Ajustes::cargar();
+            aj.lugar_herramientas = lugar.to_string();
+            aj.guardar();
+        };
+        let gesto = gtk::GestureDrag::new();
+        let (l, a) = (lugares.clone(), agarre.clone());
+        gesto.connect_drag_end(move |g, dx, dy| {
+            let Some((x0, y0)) = g.start_point() else { return };
+            // Un clic sin arrastrar: el menú con los tres lugares.
+            if dx.abs() < 4.0 && dy.abs() < 4.0 {
+                let pop = gtk::Popover::new();
+                pop.set_parent(&a);
+                pop.set_has_arrow(true);
+                let caja = Caja::new(Orientation::Vertical, 2);
+                let t = Label::new(Some("BARRA DE HERRAMIENTAS"));
+                t.add_css_class("menu-titulo");
+                t.set_xalign(0.0);
+                caja.append(&t);
+                for (lugar, texto) in [("arriba", "Arriba, junto a las vistas"), ("arreglo", "Sobre el arreglo"), ("izquierda", "A la izquierda, en columna")] {
+                    let b = Button::with_label(texto);
+                    b.add_css_class("menu-opcion");
+                    if let Some(l) = b.child().and_downcast::<Label>() {
+                        l.set_xalign(0.0);
+                    }
+                    let (l, p) = (l.clone(), pop.clone());
+                    b.connect_clicked(move |_| {
+                        p.popdown();
+                        l.mover(lugar);
+                        guardar(lugar);
+                    });
+                    caja.append(&b);
+                }
+                pop.set_child(Some(&caja));
+                pop.connect_closed(|p| p.unparent());
+                pop.popup();
+                return;
+            }
+            let Some(raiz) = a.root() else { return };
+            let Some(p) = a.compute_point(&raiz, &gtk::graphene::Point::new((x0 + dx) as f32, (y0 + dy) as f32)) else { return };
+            let lugar = l.lugar_en(&raiz, p.x() as f64, p.y() as f64);
+            l.mover(lugar);
+            guardar(lugar);
+        });
+        agarre.add_controller(gesto);
+        centro_b.prepend(&agarre);
+    }
     columna.set_start_child(Some(&arriba_centro));
     columna.set_end_child(Some(&inferior));
     columna.set_resize_end_child(false);
@@ -1950,6 +2168,55 @@ fn construir(app: &Application) {
             }
         });
     }
+    // La biblioteca se puede sacar a su propia ventana (por ejemplo, a otro monitor) con el botón de
+    // su título, y vuelve a su lugar al cerrar esa ventana o con el mismo botón.
+    {
+        let titulo = biblioteca.first_child();
+        let cab = Caja::new(Orientation::Horizontal, 4);
+        if let Some(t) = titulo {
+            biblioteca.remove(&t);
+            t.set_hexpand(true);
+            cab.append(&t);
+        }
+        let sacar = Button::new();
+        sacar.add_css_class("icono");
+        sacar.add_css_class("flat");
+        sacar.set_child(Some(&icono("ventana-aparte")));
+        sacar.set_valign(Align::Center);
+        sacar.set_margin_end(8);
+        sacar.set_tooltip_text(Some("Abrir la biblioteca en su propia ventana (por ejemplo, en otro monitor)"));
+        cab.append(&sacar);
+        biblioteca.prepend(&cab);
+        // QUANTUM_BIBLIOTECA_APARTE=1: la saca a su ventana al abrir (pruebas y capturas).
+        if std::env::var_os("QUANTUM_BIBLIOTECA_APARTE").is_some() {
+            let s = sacar.clone();
+            glib::timeout_add_local_once(std::time::Duration::from_millis(1500), move || s.emit_clicked());
+        }
+        let suelta: Rc<RefCell<Option<gtk::Window>>> = Rc::new(RefCell::new(None));
+        let (bib, cb, app) = (biblioteca.clone(), con_biblioteca.clone(), app.clone());
+        sacar.connect_clicked(move |b| {
+            if let Some(v) = suelta.borrow().clone() {
+                v.close();
+                return;
+            }
+            cb.set_end_child(None::<&gtk::Widget>);
+            let v = gtk::Window::builder().application(&app).title("Biblioteca · QUANTUM").default_width(380).default_height(900).build();
+            v.add_css_class("quantum");
+            bib.set_visible(true);
+            v.set_child(Some(&bib));
+            b.set_tooltip_text(Some("Volver a poner la biblioteca en la ventana principal"));
+            let (bib, cb, s2, b2) = (bib.clone(), cb.clone(), suelta.clone(), b.clone());
+            v.connect_close_request(move |v| {
+                v.set_child(None::<&gtk::Widget>);
+                cb.set_end_child(Some(&bib));
+                s2.borrow_mut().take();
+                b2.set_tooltip_text(Some("Abrir la biblioteca en su propia ventana (por ejemplo, en otro monitor)"));
+                glib::Propagation::Proceed
+            });
+            v.present();
+            *suelta.borrow_mut() = Some(v);
+        });
+    }
     let medio = gtk::Paned::new(Orientation::Horizontal);
     medio.set_vexpand(true);
     medio.set_wide_handle(false);
@@ -1959,7 +2226,7 @@ fn construir(app: &Application) {
     medio.set_shrink_start_child(false);
     medio.set_shrink_end_child(false);
     // El inspector, ancho como para leerlo cómodo.
-    medio.set_position(300);
+    medio.set_position(236);
 
     // ── Transporte, en la barra de arriba (como en los DAW modernos): al centro el tiempo, el
     // compás, el transporte y el loop, con el metrónomo, el tempo y la métrica; a la derecha el
@@ -2062,6 +2329,37 @@ fn construir(app: &Application) {
     // Metrónomo: encender, cuenta previa y todas sus opciones.
     let metro = capsula();
     metro.append(&interruptor("metronomo", "app.metronomo", "Metrónomo (K)"));
+    // Cuenta de tiempos: un punto por tiempo del compás; mientras suena se enciende el tiempo en
+    // curso (el primero, en naranja; los demás, en blanco), como la luz de un metrónomo.
+    let tiempos_luz = gtk::DrawingArea::new();
+    let cuenta_luz: Rc<Cell<(u32, i32)>> = Rc::new(Cell::new((4, -1)));
+    {
+        let c = cuenta_luz.clone();
+        tiempos_luz.set_content_height(28);
+        tiempos_luz.set_valign(Align::Center);
+        tiempos_luz.set_margin_start(4);
+        tiempos_luz.set_margin_end(4);
+        tiempos_luz.set_tooltip_text(Some("Cuenta de tiempos del compás"));
+        tiempos_luz.set_content_width(38);
+        tiempos_luz.set_draw_func(move |_, cr, w, h| {
+            let (n, actual) = c.get();
+            let n = n.clamp(1, 16);
+            let paso = 9.0;
+            for i in 0..n {
+                let (x, y) = (5.0 + i as f64 * paso, h as f64 / 2.0);
+                let encendido = actual == i as i32;
+                if encendido {
+                    if i == 0 { cr.set_source_rgb(0.941, 0.525, 0.176) } else { cr.set_source_rgb(0.92, 0.92, 0.92) }
+                } else {
+                    cr.set_source_rgba(1.0, 1.0, 1.0, if i == 0 { 0.28 } else { 0.14 });
+                }
+                cr.arc(x, y, if encendido { 3.4 } else { 2.6 }, 0.0, std::f64::consts::TAU);
+                let _ = cr.fill();
+            }
+            let _ = w;
+        });
+    }
+    metro.append(&tiempos_luz);
     let cuenta_b = ToggleButton::new();
     cuenta_b.add_css_class("icono");
     cuenta_b.set_child(Some(&icono("cuenta")));
@@ -2135,7 +2433,10 @@ fn construir(app: &Application) {
 
     let raiz = Caja::new(Orientation::Vertical, 0);
     raiz.append(&gtk::PopoverMenuBar::from_model(Some(&menus())));
-    raiz.append(&barra_cb);
+    // La barra de arriba no impone su ancho a la ventana (con las herramientas arriba, en una
+    // ventana chica se recorta en vez de agrandar la ventana más allá de la pantalla).
+    let barra_desp = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::External).vscrollbar_policy(gtk::PolicyType::Never).propagate_natural_height(true).child(&barra_cb).build();
+    raiz.append(&barra_desp);
     raiz.append(&medio);
     let abajo_izq_resp = abajo_izq.clone();
     let vu_resp = vu_caja.clone();
@@ -3139,6 +3440,13 @@ fn construir(app: &Application) {
         aplicar(&pila);
         pila.connect_visible_child_name_notify(move |pl| aplicar(pl));
     }
+    {
+        let (a, avisar) = (arr.clone(), avisar.clone());
+        accion("tomas-todas", Box::new(move || {
+            let abiertas = a.alternar_todas_las_tomas();
+            avisar(if abiertas { "Tomas expandidas en todas las pistas" } else { "Tomas contraídas en todas las pistas" });
+        }));
+    }
     for (nombre, factor) in [("acercar", 1.4f64), ("alejar", 1.0 / 1.4)] {
         let (a, avisar) = (arr.clone(), avisar.clone());
         accion(nombre, Box::new(move || {
@@ -3215,7 +3523,7 @@ fn construir(app: &Application) {
         app.set_accels_for_action(a, teclas);
     }
     app.set_accels_for_action("app.rehacer", &["<Control><Shift>z", "<Control>y"]);
-    for (a, t) in [("app.renombrar", "F2"), ("app.grabar", "<Control>r"), ("app.exportar", "<Control>e"), ("app.preferencias", "<Control>comma"), ("app.copiar", "<Control>c"), ("app.cortar", "<Control>x"), ("app.pegar", "<Control>v"), ("app.borrar", "Delete"), ("app.atras", "comma"), ("app.adelante", "period"), ("app.importar", "<Control><Shift>i"), ("app.nueva", "<Control>n"), ("app.guardar-como", "<Control><Shift>s"), ("app.nueva-audio", "<Control>t"), ("app.nueva-instrumento", "<Control><Shift>t"), ("app.duplicar", "<Control>d"), ("app.eliminar", "<Control>Delete"), ("app.agrupar", "<Control>g"), ("app.desagrupar", "<Control><Shift>g"), ("app.marcador", "m"), ("app.teclado-virtual", "<Alt>k"), ("app.cuantizar", "q"), ("app.cuantizar-todo", "<Shift>q"), ("app.crear-carpeta", "<Control><Shift>f"), ("app.guardar-preset-pista", "<Alt><Shift>p"), ("app.commit-pista", "<Alt><Shift>c"), ("app.bounce-pista", "<Alt><Shift>b")] {
+    for (a, t) in [("app.renombrar", "F2"), ("app.grabar", "<Control>r"), ("app.exportar", "<Control>e"), ("app.preferencias", "<Control>comma"), ("app.copiar", "<Control>c"), ("app.cortar", "<Control>x"), ("app.pegar", "<Control>v"), ("app.borrar", "Delete"), ("app.atras", "comma"), ("app.adelante", "period"), ("app.importar", "<Control><Shift>i"), ("app.nueva", "<Control>n"), ("app.guardar-como", "<Control><Shift>s"), ("app.nueva-audio", "<Control>t"), ("app.nueva-instrumento", "<Control><Shift>t"), ("app.duplicar", "<Control>d"), ("app.eliminar", "<Control>Delete"), ("app.agrupar", "<Control>g"), ("app.tomas-todas", "<Shift>t"), ("app.desagrupar", "<Control><Shift>g"), ("app.marcador", "m"), ("app.teclado-virtual", "<Alt>k"), ("app.cuantizar", "q"), ("app.cuantizar-todo", "<Shift>q"), ("app.crear-carpeta", "<Control><Shift>f"), ("app.guardar-preset-pista", "<Alt><Shift>p"), ("app.commit-pista", "<Alt><Shift>c"), ("app.bounce-pista", "<Alt><Shift>b")] {
         app.set_accels_for_action(a, &[t]);
     }
 
@@ -3230,6 +3538,107 @@ fn construir(app: &Application) {
             glib::Propagation::Stop
         });
         caja_bpm.add_controller(rueda);
+    }
+    // Tempo con clic (izquierdo, doble o derecho): un recuadro para escribirlo, con ±1, ±10 y «Tap»
+    // (marcar el tempo con clics). Arrastrar arriba o abajo también lo cambia.
+    {
+        let pop = gtk::Popover::new();
+        pop.set_parent(&caja_bpm);
+        pop.set_has_arrow(true);
+        let caja = Caja::new(Orientation::Vertical, 6);
+        caja.set_margin_top(6);
+        caja.set_margin_bottom(6);
+        caja.set_margin_start(6);
+        caja.set_margin_end(6);
+        let t = Label::new(Some("TEMPO (BPM)"));
+        t.add_css_class("menu-titulo");
+        t.set_xalign(0.0);
+        caja.append(&t);
+        let num = gtk::SpinButton::with_range(20.0, 300.0, 1.0);
+        num.set_digits(0);
+        num.set_width_chars(5);
+        caja.append(&num);
+        let fila = Caja::new(Orientation::Horizontal, 4);
+        for d in [-10.0f64, -1.0, 1.0, 10.0] {
+            let b = Button::with_label(&format!("{d:+}"));
+            b.add_css_class("chico");
+            let n = num.clone();
+            b.connect_clicked(move |_| n.set_value(n.value() + d));
+            fila.append(&b);
+        }
+        caja.append(&fila);
+        let tap = Button::with_label("Tap: toca al ritmo");
+        tap.set_tooltip_text(Some("Haz clic varias veces al ritmo de la canción: el tempo sale del promedio"));
+        {
+            let n = num.clone();
+            let toques: Rc<RefCell<Vec<std::time::Instant>>> = Rc::new(RefCell::new(vec![]));
+            tap.connect_clicked(move |_| {
+                let ahora = std::time::Instant::now();
+                let mut v = toques.borrow_mut();
+                if v.last().is_some_and(|u| ahora.duration_since(*u).as_secs_f64() > 2.0) {
+                    v.clear();
+                }
+                v.push(ahora);
+                if v.len() > 8 {
+                    v.remove(0);
+                }
+                if v.len() >= 2 {
+                    let prom = v.windows(2).map(|w| w[1].duration_since(w[0]).as_secs_f64()).sum::<f64>() / (v.len() - 1) as f64;
+                    n.set_value((60.0 / prom).round());
+                }
+            });
+        }
+        caja.append(&tap);
+        pop.set_child(Some(&caja));
+        {
+            let e = estado.clone();
+            num.connect_value_changed(move |n| {
+                let v = n.value() as f32;
+                if (v - e.bpm.get()).abs() >= 0.5 {
+                    e.paso(true);
+                    e.poner_tempo(v);
+                    e.cambios.set(true);
+                }
+            });
+        }
+        // Si se arrastró, al soltar no se abre el recuadro.
+        let movido = Rc::new(Cell::new(false));
+        let clic = gtk::GestureClick::new();
+        clic.set_button(0);
+        {
+            let (e, n, p, m) = (estado.clone(), num.clone(), pop.clone(), movido.clone());
+            clic.connect_released(move |_, _, _, _| {
+                if m.replace(false) {
+                    return;
+                }
+                n.set_value(e.bpm.get() as f64);
+                p.popup();
+                n.grab_focus();
+            });
+        }
+        caja_bpm.add_controller(clic);
+        let arrastre = gtk::GestureDrag::new();
+        let inicio = Rc::new(Cell::new(120.0f32));
+        {
+            let (e, i, m) = (estado.clone(), inicio.clone(), movido.clone());
+            arrastre.connect_drag_begin(move |_, _, _| {
+                i.set(e.bpm.get());
+                m.set(false);
+            });
+        }
+        {
+            let (e, i, m) = (estado.clone(), inicio.clone(), movido.clone());
+            arrastre.connect_drag_update(move |_, _, dy| {
+                if dy.abs() >= 3.0 {
+                    m.set(true);
+                    e.poner_tempo(i.get() - (dy / 4.0) as f32);
+                    e.cambios.set(true);
+                }
+            });
+        }
+        caja_bpm.add_controller(arrastre);
+        caja_bpm.set_cursor_from_name(Some("ns-resize"));
+        caja_bpm.set_tooltip_text(Some("Tempo: clic para escribirlo o marcarlo con «Tap» · arrastrar arriba/abajo · rueda ±1 (Mayús ±10)"));
     }
     {
         let m = gio::Menu::new();
@@ -3246,6 +3655,7 @@ fn construir(app: &Application) {
     // ── Refresco en vivo (30 por segundo): solo se toca lo que cambió ──
     {
         let (e, tiempo, posicion, bpm, metrica, play) = (estado.clone(), tiempo.clone(), posicion.clone(), bpm.clone(), metrica.clone(), play.clone());
+        let (tiempos_luz, cuenta_luz) = (tiempos_luz.clone(), cuenta_luz.clone());
         let previo = Rc::new(Cell::new((u64::MAX, false, 0f32, (0u32, 0u32))));
         let (img_play, img_pausa) = (icono("reproducir"), icono("pausa"));
         let (lista, titulo_vista, detalle, estado_txt, app, ventana, pila, arr, mix) = (lista.clone(), titulo_vista.clone(), detalle.clone(), estado_txt.clone(), app.clone(), ventana.clone(), pila.clone(), arr.clone(), mix.clone());
@@ -3274,6 +3684,7 @@ fn construir(app: &Application) {
                 match r {
                     Ok(c) => {
                         e.poner_cancion(&c);
+                        *e.marcas_color.borrow_mut() = project::Project::load(&dir).map(|p| p.marker_colors).unwrap_or_default();
                         e.videos.borrow_mut().clear();
                         let rels: Vec<String> = c.pistas.iter().filter(|p| p.tipo == nucleo::pista::TipoPista::Video).filter_map(|p| p.original.as_ref().map(|o| o.video.clone())).filter(|v| !v.is_empty()).collect();
                         *e.dir.borrow_mut() = Some(dir.clone());
@@ -3527,6 +3938,15 @@ fn construir(app: &Application) {
                     e.looping.set(en_loop);
                     arr.redibujar();
                 }
+                // El botón del metrónomo sigue al motor (al abrir una canción que lo tenía encendido,
+                // antes el botón quedaba apagado con el clic sonando: tocarlo lo apagaba).
+                let clic = m.motor.metronome.load(Relaxed);
+                if let Some(a) = app.lookup_action("metronomo").and_downcast::<gio::SimpleAction>()
+                    && a.state().and_then(|s| s.get::<bool>()) != Some(clic)
+                {
+                    a.set_state(&clic.to_variant());
+                    e.metronomo.set(clic);
+                }
                 let grabando = e.grabando();
                 if let Some(a) = app.lookup_action("grabar").and_downcast::<gio::SimpleAction>()
                     && a.state().and_then(|s| s.get::<bool>()) != Some(grabando)
@@ -3666,6 +4086,14 @@ fn construir(app: &Application) {
             let (n, d) = e.metrica.get();
             let tiempos = s * e.bpm.get() as f64 / 60.0 * d as f64 / 4.0;
             posicion.set_text(&format!("{}.{}.{}", (tiempos / n as f64) as u64 + 1, (tiempos % n as f64) as u64 + 1, (tiempos.fract() * 4.0) as u64 + 1));
+            let luz = (n, if sonando { (tiempos % n as f64) as i32 } else { -1 });
+            let antes_luz = cuenta_luz.replace(luz);
+            if antes_luz.0 != n {
+                tiempos_luz.set_content_width((n.clamp(1, 16) * 9 + 2) as i32);
+            }
+            if antes_luz != luz {
+                tiempos_luz.queue_draw();
+            }
             if ahora.2 != antes.2 || ahora.3 != antes.3 {
                 arr.redibujar();
             }
