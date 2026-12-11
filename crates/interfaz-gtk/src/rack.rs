@@ -133,7 +133,7 @@ impl Rack {
     pub fn tick(&self) {
         let c = self.cadena();
         let fx = c.map(|c| self.efectos(c)).unwrap_or_default();
-        let firma: Firma = (c, fx.iter().map(|f| Arc::as_ptr(f) as usize).collect());
+        let firma: Firma = (c, std::iter::once(self.instrumento_id(c)).chain(fx.iter().map(|f| Arc::as_ptr(f) as usize)).collect());
         if *self.firma.borrow() == firma {
             // Solo si cambió algún valor (automatización, perilla MIDI, preset): si no, nada.
             let ahora: Vec<f32> = fx.iter().flat_map(|f| f.params.iter().map(|p| p.get())).collect();
@@ -162,7 +162,13 @@ impl Rack {
             Cadena::Pista(k) => self.e.pistas.borrow().get(k).map(|p| p.nombre.clone()).unwrap_or_default(),
             Cadena::Master => "MASTER".into(),
         };
-        self.titulo.set_text(&format!("EFECTOS · {nombre} · {} en cadena", fx.len()));
+        self.titulo.set_text(&format!("DISPOSITIVOS · {nombre} · {} efecto{} en cadena", fx.len(), if fx.len() == 1 { "" } else { "s" }));
+        // En las pistas de instrumento, el instrumento va primero (la señal nace ahí).
+        if let Cadena::Pista(k) = c
+            && self.e.pistas.borrow().get(k).is_some_and(|p| p.tipo == nucleo::pista::TipoPista::Instrumento)
+        {
+            self.fila.append(&self.tarjeta_instrumento(k));
+        }
         for (i, f) in fx.iter().enumerate() {
             let t = self.tarjeta(c, f, i, fx.len());
             self.fila.append(&t);
@@ -355,6 +361,90 @@ impl Rack {
         desplazar.set_min_content_height(80);
         desplazar.set_child(Some(&cuerpo));
         tarjeta.append(&desplazar);
+        tarjeta
+    }
+
+    /// Identidad del instrumento de la pista (para rehacer las tarjetas si se cambia).
+    fn instrumento_id(&self, c: Option<Cadena>) -> usize {
+        let Some(Cadena::Pista(k)) = c else { return 0 };
+        let pistas = self.e.pistas.borrow();
+        let Some(p) = pistas.get(k) else { return 0 };
+        p.plugin.as_ref().map(|f| Arc::as_ptr(f) as usize).or(p.sampler.as_ref().map(|s| Arc::as_ptr(s) as usize)).or(p.synth.as_ref().map(|s| Arc::as_ptr(s) as usize)).unwrap_or(1)
+    }
+
+    /// Tarjeta del instrumento de la pista `k`: qué suena (plugin, librería o el sintetizador), su
+    /// ventana si la tiene y el acceso para cambiarlo.
+    fn tarjeta_instrumento(&self, k: usize) -> Caja {
+        let (nombre, formato, plugin) = {
+            let pistas = self.e.pistas.borrow();
+            let p = &pistas[k];
+            match (&p.plugin, &p.sampler) {
+                (Some(f), _) => (f.nombre().to_string(), nucleo::plugins::formato(f).to_string(), Some(f.clone())),
+                (None, Some(_)) => (p.libreria.clone().map_or("Instrumento sampleado".into(), |l| l.trim_start_matches("sfz:").rsplit('/').next().unwrap_or(&l).to_string()), "SFZ".into(), None),
+                _ => ("Sintetizador QUANTUM".into(), "interno".into(), None),
+            }
+        };
+        let tarjeta = Caja::new(Orientation::Vertical, 0);
+        tarjeta.add_css_class("fx-tarjeta");
+        tarjeta.add_css_class("instrumento-tarjeta");
+        tarjeta.set_size_request(230, -1);
+        tarjeta.set_hexpand(false);
+        tarjeta.set_vexpand(true);
+        let cab = Caja::new(Orientation::Horizontal, 6);
+        cab.add_css_class("fx-cabecera");
+        cab.add_css_class("instrumento-cabecera");
+        let icono = gtk::Image::from_icon_name("audio-card-symbolic");
+        cab.append(&icono);
+        let l = Label::new(Some(&nombre));
+        l.add_css_class("fx-nombre");
+        l.set_hexpand(true);
+        l.set_xalign(0.0);
+        l.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        l.set_tooltip_text(Some(&nombre));
+        cab.append(&l);
+        let f_l = Label::new(Some(&formato));
+        f_l.add_css_class("fx-formato");
+        cab.append(&f_l);
+        tarjeta.append(&cab);
+        let cuerpo = Caja::new(Orientation::Vertical, 8);
+        cuerpo.set_margin_start(12);
+        cuerpo.set_margin_end(12);
+        cuerpo.set_margin_top(12);
+        cuerpo.set_vexpand(true);
+        let tipo = Label::new(Some("INSTRUMENTO"));
+        tipo.add_css_class("rack-titulo");
+        tipo.set_xalign(0.0);
+        cuerpo.append(&tipo);
+        let ayuda = Label::new(Some("Lo que suena en esta pista. Los efectos de la derecha procesan su sonido, en orden."));
+        ayuda.add_css_class("info");
+        ayuda.set_wrap(true);
+        ayuda.set_max_width_chars(30);
+        ayuda.set_xalign(0.0);
+        cuerpo.append(&ayuda);
+        if let Some(f) = plugin.filter(|f| nucleo::plugins::tiene_ventana(f)) {
+            let b = gtk::Button::with_label("Abrir su ventana");
+            b.add_css_class("primario");
+            let e = self.e.clone();
+            b.connect_clicked(move |_| {
+                if let Err(t) = e.ventanas.borrow_mut().abrir(&f) {
+                    *e.aviso.borrow_mut() = Some(t);
+                }
+            });
+            cuerpo.append(&b);
+        }
+        let cambiar = gtk::Button::with_label("Cambiar instrumento…");
+        cambiar.set_tooltip_text(Some("Abre el inspector, donde se elige el sintetizador, una librería SFZ o un plugin de instrumento"));
+        cambiar.connect_clicked(move |_| {
+            // El inspector se muestra (si estaba oculto) con la pista elegida.
+            if let Some(app) = gtk::gio::Application::default()
+                && let Some(a) = app.lookup_action("inspector").and_downcast::<gtk::gio::SimpleAction>()
+                && a.state().and_then(|s| s.get::<bool>()) != Some(true)
+            {
+                a.activate(None);
+            }
+        });
+        cuerpo.append(&cambiar);
+        tarjeta.append(&cuerpo);
         tarjeta
     }
 

@@ -35,6 +35,7 @@ mod color_ui;
 mod suave;
 mod medir;
 mod onda;
+mod botones;
 
 use gtk::prelude::*;
 use gtk::{Align, Application, ApplicationWindow, Box as Caja, Button, CssProvider, Image, Label, Orientation, ToggleButton, gdk, gio, glib};
@@ -120,7 +121,6 @@ popovermenubar > item:selected { background: rgba(255,255,255,0.08); color: whit
 .capsula > button:checked { background: #1877F2; color: #FFFFFF; }
 .capsula > button.ambar:checked { background: #d9a43a; }
 .capsula > button.play { background: #1877F2; min-width: 34px; border-radius: 3px; }
-.capsula > button.play:hover { background: #E7F0FD; }
 .capsula > button.grabar:checked { background: #d9473e; }
 .separador { min-width: 1px; margin: 9px 3px; background: rgba(255,255,255,0.10); }
 .rejilla { font-size: 10px; font-weight: 700; }
@@ -158,6 +158,8 @@ button.ms.solo:checked { background: #1877F2; color: #FFFFFF; }
 .cursor-reproduccion { background: white; }
 .arreglo { border-radius: 0; }
 .transporte-barra { padding: 2px 8px; min-height: 60px; border-top: 1px solid rgba(24,119,242,0.45); background: #2F2F2F; box-shadow: 0 -2px 6px rgba(0,0,0,0.35); }
+/* Franja de herramientas de edición sobre el arreglo. */
+.barra-herr { padding: 2px 8px; min-height: 36px; background: #2A2A2A; border-bottom: 1px solid rgba(255,255,255,0.06); }
 /* El grupo central (tiempo, transporte, loop) va en un recuadro de otro tono, como en la referencia. */
 .transporte-centro { background: #383838; border: 1px solid rgba(24,119,242,0.28); border-radius: 3px; margin: 5px 0; box-shadow: inset 0 1px rgba(255,255,255,0.06); }
 .capsula > button.play.sonando { background: #2fae6a; }
@@ -214,6 +216,9 @@ button.matizar-herr:checked { background: #E8823A; color: #FFFFFF; border-color:
 .fx-tarjeta { background: #2F2F2F; border: 1px solid rgba(255,255,255,0.09); border-radius: 3px; box-shadow: 0 2px 8px rgba(0,0,0,0.35); }
 .fx-cabecera { border-radius: 3px 9px 0 0; padding: 3px 4px; min-height: 28px; }
 .fx-nombre { font-weight: 800; font-size: 12.5px; color: white; text-shadow: 0 1px 1px rgba(0,0,0,0.4); }
+/* El instrumento, primero en la fila de dispositivos: cabecera naranja cálida. */
+.instrumento-cabecera { background: linear-gradient(180deg, rgba(232,130,58,0.75), rgba(190,100,40,0.55)); border-bottom: 2px solid #E8823A; padding: 3px 8px; }
+.instrumento-tarjeta { border-color: rgba(232,130,58,0.45); }
 .fx-formato { font-size: 8.5px; font-weight: 800; color: rgba(255,255,255,0.85); background: rgba(0,0,0,0.25); border-radius: 4px; padding: 0 4px; }
 button.fx-boton { min-width: 20px; min-height: 20px; padding: 1px; background: transparent; border: none; box-shadow: none; color: rgba(255,255,255,0.9); }
 button.fx-boton:hover { background: rgba(0,0,0,0.2); }
@@ -366,11 +371,32 @@ button.rims-r:checked { background: #D9433A; border-color: #A3302A; color: #FFFF
 button.rims-i:checked { background: #3FA35C; border-color: #2E7A44; color: #FFFFFF; }
 button.rims-m:checked { background: #E0A43A; border-color: #A87A27; color: #1A1205; }
 button.rims-s:checked { background: #1877F2; border-color: #0E5FCC; color: #FFFFFF; }
+window.quantum button.rims-redondo, window.quantum button.rims-redondo:checked, window.quantum button.rims-redondo:hover { min-width: 0; min-height: 0; padding: 0; border: none; background: none; box-shadow: none; border-radius: 50%; }
 scale.insp-barra trough { min-height: 4px; background: #111111; border-radius: 2px; }
 scale.insp-barra highlight { background: #1877F2; border-radius: 2px; }
 scale.insp-barra slider { min-width: 14px; min-height: 14px; margin: -6px; border-radius: 3px; background: #E4E4E4; border: 1px solid #1A1A1A; box-shadow: none; }
 .insp-lectura { font-size: 11px; font-weight: 700; color: #E4E4E4; background: #111111; border-radius: 3px; padding: 3px 6px; }
 .inspector button.muestra-color { min-width: 14px; min-height: 14px; }
+/* Botones redondos: los de ícono, círculos del mismo tamaño con un fondo suave (se ven aunque estén
+   apagados); los de texto, en forma de píldora. El play es más grande. */
+window.quantum .capsula > button, window.quantum .capsula > menubutton > button { border-radius: 50%; }
+window.quantum .capsula > button.icono, window.quantum .capsula > button.icono:checked { min-width: 30px; min-height: 30px; padding: 0; margin: 4px 2px; background: rgba(255,255,255,0.06); }
+window.quantum .capsula > button.icono:hover { background: rgba(255,255,255,0.14); }
+window.quantum .capsula > button.icono:checked { background: #1877F2; color: #FFFFFF; }
+window.quantum .capsula > button.icono.ambar:checked { background: #d9a43a; }
+window.quantum .capsula > button.play { min-width: 38px; min-height: 38px; margin: 2px 4px; background: #1877F2; border-radius: 50%; }
+window.quantum .capsula > button.play:hover { background: #3A8DF5; }
+window.quantum .capsula > button.grabar { box-shadow: inset 0 0 0 1.5px rgba(229,72,64,0.75); }
+window.quantum .capsula > button.grabar:checked { background: #E54840; box-shadow: none; }
+/* Secciones del inspector: una franja con una marca azul a la izquierda y el título claro. */
+.insp-seccion { border-left: 3px solid #1877F2; color: #D0D0D0; font-weight: 800; }
+/* Biblioteca: títulos de grupo en azul claro con una línea debajo, filas con más aire y resaltado
+   al pasar el mouse; pestañas en forma de píldora, como los botones de la barra. */
+.biblioteca-lista .leyenda { color: #8FB8F5; font-weight: 800; padding-bottom: 3px; border-bottom: 1px solid rgba(143,184,245,0.18); margin-top: 10px; margin-right: 8px; }
+.biblioteca-lista > row { min-height: 22px; border-radius: 4px; margin: 0 4px; }
+.biblioteca-lista > row:hover { background: rgba(255,255,255,0.06); }
+window.quantum .pestanas button, window.quantum .pestanas-chicas button { border-radius: 99px; }
+.panel .titulo { color: #CFCFCF; }
 "#;
 
 /// Íconos de QUANTUM (los SVG de la interfaz de Slint), pintados del color de la barra y dibujados al
@@ -400,6 +426,15 @@ fn icono(nombre: &str) -> Image {
         "biblioteca" => include_bytes!("../../interfaz/ui/iconos/biblioteca.svg"),
         "atras" => br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="#000"><path d="M7.5 3.6v8.8a.6.6 0 0 1-1 .5L1.3 8.5a.6.6 0 0 1 0-1l5.2-4.4a.6.6 0 0 1 1 .5zm7 0v8.8a.6.6 0 0 1-1 .5L8.3 8.5a.6.6 0 0 1 0-1l5.2-4.4a.6.6 0 0 1 1 .5z"/></svg>"##,
         "adelante" => br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="#000"><path d="M8.5 3.6v8.8a.6.6 0 0 0 1 .5l5.2-4.4a.6.6 0 0 0 0-1L9.5 3.1a.6.6 0 0 0-1 .5zm-7 0v8.8a.6.6 0 0 0 1 .5l5.2-4.4a.6.6 0 0 0 0-1L2.5 3.1a.6.6 0 0 0-1 .5z"/></svg>"##,
+        "casa" => br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#000" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 7.5L8 3l5.5 4.5"/><path d="M4 6.5v7h8v-7"/><path d="M6.5 13.5v-4h3v4"/></svg>"##,
+        "arreglo" => br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#000" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4h6.5M10.5 4H14M2 8h3.5M7.5 8H14M2 12h9" stroke-width="2.2"/></svg>"##,
+        "master" => br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#000" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6h2.5l3.5-3v10l-3.5-3H2.5z"/><path d="M11 5.5a3.5 3.5 0 0 1 0 5"/><path d="M12.8 3.8a6 6 0 0 1 0 8.4"/></svg>"##,
+        "punch" => br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#000" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v10M13 3v10"/><path d="M5.5 8h5M8.5 5.5L11 8l-2.5 2.5"/></svg>"##,
+        "cuenta" => br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#000" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.8 5.5l1.7-1.2v7.4"/><path d="M8 6a1.9 1.9 0 0 1 3.7.4c0 1.8-3.8 3-3.8 5.3h4"/></svg>"##,
+        "rejilla" => br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#000" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="2.5" width="11" height="11" rx="1"/><path d="M6.2 2.5v11M9.8 2.5v11M2.5 6.2h11M2.5 9.8h11"/></svg>"##,
+        "modo" => br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#000" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 5h11M2.5 11h11"/><circle cx="5.5" cy="5" r="1.6" fill="#000"/><circle cx="10.5" cy="11" r="1.6" fill="#000"/></svg>"##,
+        "opciones" => br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#000" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="3.5" cy="8" r="1.2" fill="#000"/><circle cx="8" cy="8" r="1.2" fill="#000"/><circle cx="12.5" cy="8" r="1.2" fill="#000"/></svg>"##,
+        "mixer" => include_bytes!("../../interfaz/ui/iconos/mixer.svg"),
         _ => b"",
     };
     let texto = String::from_utf8_lossy(svg).replace("#000", "#dfe3ea").replacen("<svg ", "<svg width=\"32\" height=\"32\" ", 1);
@@ -409,6 +444,22 @@ fn icono(nombre: &str) -> Image {
     };
     img.set_pixel_size(16);
     img
+}
+
+/// Contenido de un botón con ícono y texto (los botones de texto también llevan su dibujo).
+fn con_icono(icono_: &str, texto: &str) -> Caja {
+    let c = Caja::new(Orientation::Horizontal, 5);
+    c.append(&icono(icono_));
+    c.append(&Label::new(Some(texto)));
+    c
+}
+
+/// Cambia el texto de un botón de menú hecho con `con_icono` (conserva el ícono).
+fn texto_menu(mb: &gtk::MenuButton, texto: &str) {
+    match mb.child().and_then(|c| c.last_child()).and_downcast::<Label>() {
+        Some(l) => l.set_text(texto),
+        None => mb.set_label(texto),
+    }
 }
 
 fn capsula() -> Caja {
@@ -1607,15 +1658,17 @@ fn construir(app: &Application) {
     logo.append(&version);
     barra.append(&logo);
     let inicio_pagina = capsula();
-    let b_inicio = Button::with_label("Inicio");
+    let b_inicio = Button::new();
+    b_inicio.set_child(Some(&con_icono("casa", "Inicio")));
     b_inicio.set_detailed_action_name("app.pagina-inicio");
     b_inicio.set_tooltip_text(Some("Página de inicio: canciones recientes"));
     inicio_pagina.append(&b_inicio);
     barra.append(&inicio_pagina);
 
     let vistas = capsula();
-    for (k, t) in ["Arreglo", "Mixer", "Master"].iter().enumerate() {
-        let b = ToggleButton::with_label(t);
+    for (k, (t, i)) in [("Arreglo", "arreglo"), ("Mixer", "mixer"), ("Master", "master")].iter().enumerate() {
+        let b = ToggleButton::new();
+        b.set_child(Some(&con_icono(i, t)));
         b.set_detailed_action_name(&format!("app.vista::{k}"));
         vistas.append(&b);
     }
@@ -1630,7 +1683,7 @@ fn construir(app: &Application) {
     herramientas.append(&separador());
     // Modo de edición: Libre · Rejilla · Shuffle · Spot (Alt+1…4).
     let modo_boton = gtk::MenuButton::new();
-    modo_boton.set_label("Rejilla");
+    modo_boton.set_child(Some(&con_icono("modo", "Rejilla")));
     modo_boton.set_always_show_arrow(false);
     modo_boton.add_css_class("rejilla");
     modo_boton.set_tooltip_text(Some("Modo de edición (Alt+1 Libre · Alt+2 Rejilla · Alt+3 Shuffle · Alt+4 Spot)"));
@@ -1645,7 +1698,7 @@ fn construir(app: &Application) {
     iman.add_css_class("ambar");
     herramientas.append(&iman);
     let rejilla = gtk::MenuButton::new();
-    rejilla.set_label("1/4");
+    rejilla.set_child(Some(&con_icono("rejilla", "1/4")));
     rejilla.set_always_show_arrow(false);
     rejilla.add_css_class("rejilla");
     rejilla.set_tooltip_text(Some("Paso de la rejilla"));
@@ -1672,7 +1725,6 @@ fn construir(app: &Application) {
     barra_cb.add_css_class("barra");
     barra.remove_css_class("barra");
     barra_cb.set_start_widget(Some(&barra));
-    barra_cb.set_center_widget(Some(&centro_b));
     barra_cb.set_end_widget(Some(&der_b));
 
     // ── Cuerpo: inspector, centro y biblioteca; abajo, el panel inferior ──
@@ -1817,7 +1869,10 @@ fn construir(app: &Application) {
     // El mismo mixer en el panel de abajo (bajo el arreglo), compacto.
     let mix_abajo = mixer::Mixer::new(estado.clone());
     mix_abajo.raiz.set_vexpand(true);
-    abajo_pila.add_titled(&mix_abajo.raiz, Some("mixer"), "Mixer");
+    // Pestañas de abajo: primero los dispositivos de la pista elegida (instrumento y efectos en
+    // fila), después los editores, el mixer y el teclado.
+    let rack = rack::Rack::nuevo(&estado);
+    abajo_pila.add_titled(&rack.raiz, Some("efectos"), "Dispositivos");
     abajo_pila.add_titled(&roll.raiz, Some("editor"), "Piano roll");
     let patron = patron::Patron::nuevo(&estado);
     abajo_pila.add_titled(&patron.raiz, Some("patron"), "Patrón");
@@ -1825,8 +1880,7 @@ fn construir(app: &Application) {
     abajo_pila.add_titled(&ed_audio.raiz, Some("audio"), "Audio");
     let afinacion = afinacion_ui::Afinacion::nueva(&estado);
     abajo_pila.add_titled(&afinacion.raiz, Some("afinacion"), "Matizar");
-    let rack = rack::Rack::nuevo(&estado);
-    abajo_pila.add_titled(&rack.raiz, Some("efectos"), "Efectos");
+    abajo_pila.add_titled(&mix_abajo.raiz, Some("mixer"), "Mixer");
     let teclado = teclado::Teclado::nuevo(&estado);
     abajo_pila.add_titled(&teclado.raiz, Some("teclado"), "Teclado");
     {
@@ -1855,7 +1909,15 @@ fn construir(app: &Application) {
     let columna = gtk::Paned::new(Orientation::Vertical);
     columna.set_hexpand(true);
     columna.set_wide_handle(false);
-    columna.set_start_child(Some(&pila));
+    // Franja de herramientas de edición sobre el arreglo (puntero, cuchilla, rejilla, zoom): van con
+    // lo que editan, no en la barra de arriba.
+    let barra_herr = Caja::new(Orientation::Horizontal, 0);
+    barra_herr.add_css_class("barra-herr");
+    barra_herr.append(&centro_b);
+    let arriba_centro = Caja::new(Orientation::Vertical, 0);
+    arriba_centro.append(&barra_herr);
+    arriba_centro.append(&pila);
+    columna.set_start_child(Some(&arriba_centro));
     columna.set_end_child(Some(&inferior));
     columna.set_resize_end_child(false);
     columna.set_shrink_end_child(false);
@@ -1870,10 +1932,10 @@ fn construir(app: &Application) {
     con_biblioteca.set_resize_end_child(false);
     con_biblioteca.set_shrink_end_child(false);
     con_biblioteca.set_shrink_start_child(false);
-    // La biblioteca empieza con 250 px y conserva el ancho que se le dé al arrastrar el divisor,
+    // La biblioteca empieza con 320 px (entran sus cuatro pestañas) y conserva el ancho que se le dé al arrastrar el divisor,
     // aunque cambie el tamaño de la ventana.
     {
-        let ancho = Rc::new(Cell::new(250));
+        let ancho = Rc::new(Cell::new(320));
         // El último máximo visto: si el máximo cambió, el divisor lo movió el tamaño de la ventana,
         // no el usuario.
         let max_visto = Rc::new(Cell::new(-1));
@@ -1899,25 +1961,17 @@ fn construir(app: &Application) {
     // El inspector, ancho como para leerlo cómodo.
     medio.set_position(300);
 
-    // ── Barra de transporte (abajo): rendimiento, kHz y latencia, tiempo de grabación; tiempo,
-    // compás y transporte; metrónomo, tempo, métrica y vúmetro ──
-    // Todo junto y centrado (en pantallas grandes no se separa a los extremos).
-    let abajo = Caja::new(Orientation::Horizontal, 0);
-    abajo.add_css_class("transporte-barra");
-    // Algún control de adentro pide expandirse en alto: la barra conserva su alto.
-    abajo.set_vexpand(false);
-    let abajo_grupos = Caja::new(Orientation::Horizontal, 14);
-    abajo_grupos.set_halign(Align::Center);
-    abajo_grupos.set_hexpand(true);
-    // La barra no impone su ancho a la ventana: en ventanas angostas se ocultan los datos de
-    // rendimiento (ver más abajo) y, si aun así no entra, se recorta en vez de agrandar la ventana.
-    let abajo_desp = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::External).vscrollbar_policy(gtk::PolicyType::Never).propagate_natural_width(true).propagate_natural_height(true).hexpand(true).child(&abajo_grupos).build();
-    abajo.append(&abajo_desp);
+    // ── Transporte, en la barra de arriba (como en los DAW modernos): al centro el tiempo, el
+    // compás, el transporte y el loop, con el metrónomo, el tempo y la métrica; a la derecha el
+    // rendimiento, el vúmetro del master y los paneles ──
+    let abajo = Caja::new(Orientation::Horizontal, 10);
+    abajo.set_valign(Align::Center);
     let (abajo_izq, abajo_centro, abajo_der) = (Caja::new(Orientation::Horizontal, 0), Caja::new(Orientation::Horizontal, 0), Caja::new(Orientation::Horizontal, 0));
     abajo_centro.add_css_class("transporte-centro");
-    abajo_grupos.append(&abajo_izq);
-    abajo_grupos.append(&abajo_centro);
-    abajo_grupos.append(&abajo_der);
+    abajo.append(&abajo_centro);
+    abajo.append(&abajo_der);
+    barra_cb.set_center_widget(Some(&abajo));
+    der_b.prepend(&abajo_izq);
     let dato = |titulo: &str| {
         let c = capsula();
         c.add_css_class("dato");
@@ -1994,8 +2048,9 @@ fn construir(app: &Application) {
     transporte.append(&separador());
     transporte.append(&interruptor("loop", "app.loop", "Loop (L)"));
     // Punch: graba solo dentro del rango marcado (o del loop), sonando desde un poco antes.
-    let punch = ToggleButton::with_label("Punch");
-    punch.add_css_class("rejilla");
+    let punch = ToggleButton::new();
+    punch.set_child(Some(&icono("punch")));
+    punch.add_css_class("icono");
     punch.set_detailed_action_name("app.punch");
     punch.set_tooltip_text(Some("Punch (Mayús+P): graba solo dentro del rango marcado (o del loop), sonando desde 2 s antes; termina 1 s después del rango"));
     transporte.append(&punch);
@@ -2007,12 +2062,14 @@ fn construir(app: &Application) {
     // Metrónomo: encender, cuenta previa y todas sus opciones.
     let metro = capsula();
     metro.append(&interruptor("metronomo", "app.metronomo", "Metrónomo (K)"));
-    let cuenta_b = ToggleButton::with_label("1·2");
+    let cuenta_b = ToggleButton::new();
+    cuenta_b.add_css_class("icono");
+    cuenta_b.set_child(Some(&icono("cuenta")));
     cuenta_b.set_detailed_action_name("app.cuenta");
     cuenta_b.set_tooltip_text(Some("Cuenta previa antes de reproducir"));
     metro.append(&cuenta_b);
     let opciones = gtk::MenuButton::new();
-    opciones.set_child(Some(&Label::new(Some("⋯"))));
+    opciones.set_child(Some(&icono("opciones")));
     opciones.set_tooltip_text(Some("Opciones del metrónomo"));
     opciones.set_popover(Some(&opciones_metronomo(&estado)));
     metro.append(&opciones);
@@ -2069,7 +2126,7 @@ fn construir(app: &Application) {
         });
     }
     vu_caja.append(&vu);
-    abajo_der.append(&vu_caja);
+    der_b.insert_child_after(&vu_caja, Some(&abajo_izq));
 
     let estado_txt = Label::new(Some(&format!("QUANTUM GTK · {} efectos de QUANTUM{aviso_motor}", nucleo::efectos::catalogo(false).len())));
     estado_txt.add_css_class("estado");
@@ -2080,8 +2137,8 @@ fn construir(app: &Application) {
     raiz.append(&gtk::PopoverMenuBar::from_model(Some(&menus())));
     raiz.append(&barra_cb);
     raiz.append(&medio);
-    raiz.append(&abajo);
     let abajo_izq_resp = abajo_izq.clone();
+    let vu_resp = vu_caja.clone();
     raiz.append(&estado_txt);
     // Mientras se ve la página de inicio, el DAW de fondo no responde: las herramientas y el
     // transporte quedan apagados y los atajos sin Ctrl/Alt también (así se escribe tranquilo).
@@ -2116,14 +2173,27 @@ fn construir(app: &Application) {
     // de grabación libre) para que el transporte, el tempo y el vúmetro sigan enteros.
     {
         let izq = abajo_izq_resp.clone();
+        let vu_c = vu_resp.clone();
         let ajustar = move |v: &ApplicationWindow| {
             let ancho = if v.width() > 0 { v.width() } else { v.default_width() };
-            izq.set_visible(ancho >= 1500);
+            izq.set_visible(ancho >= 1800);
+            vu_c.set_visible(ancho >= 1600);
         };
         ajustar(&ventana);
         ventana.connect_default_width_notify(ajustar.clone());
         ventana.connect_maximized_notify(ajustar.clone());
-        ventana.connect_fullscreened_notify(ajustar);
+        ventana.connect_fullscreened_notify(ajustar.clone());
+        // Al maximizar, el aviso llega antes de que cambie el ancho: se vuelve a mirar un rato
+        // después (y cada medio segundo, por si el escritorio cambia el tamaño de otra forma).
+        let v = ventana.downgrade();
+        let ultimo = Cell::new(0);
+        glib::timeout_add_local(std::time::Duration::from_millis(500), move || {
+            let Some(v) = v.upgrade() else { return glib::ControlFlow::Break };
+            if v.width() != ultimo.replace(v.width()) {
+                ajustar(&v);
+            }
+            glib::ControlFlow::Continue
+        });
     }
     teclado::conectar(&teclado, app, &ventana);
     ventana.add_css_class("quantum");
@@ -2982,7 +3052,7 @@ fn construir(app: &Application) {
             if matches!(e.modo_edicion.get(), M::Libre | M::Rejilla) {
                 let m = if v { M::Rejilla } else { M::Libre };
                 e.modo_edicion.set(m);
-                mb.set_label(m.nombre());
+                texto_menu(&mb, m.nombre());
             }
         }));
     }
@@ -3002,7 +3072,7 @@ fn construir(app: &Application) {
                 e.cambios.set(true);
             }
             e.modo_edicion.set(m);
-            mb.set_label(m.nombre());
+            texto_menu(&mb, m.nombre());
             avisar(m.ayuda());
             // Libre y rejilla mueven el imán.
             let iman = match m {
@@ -3022,7 +3092,7 @@ fn construir(app: &Application) {
         let r = rejilla.clone();
         let e = estado.clone();
         eleccion("rejilla", "4", Box::new(move |v| {
-            r.set_label(&format!("1/{v}"));
+            texto_menu(&r, &format!("1/{v}"));
             e.rejilla.set(v.parse().unwrap_or(4));
         }));
     }
@@ -3289,6 +3359,10 @@ fn construir(app: &Application) {
                             Some((a.trim().parse().ok()?, b.trim().parse().ok()?))
                         }) {
                             e.region.set(Some((k, j)));
+                        }
+                        // QUANTUM_PISTA=k: deja elegida esa pista (pruebas y capturas).
+                        if let Some(k) = std::env::var("QUANTUM_PISTA").ok().and_then(|v| v.parse().ok()) {
+                            e.elegida.set(Some(k));
                         }
                         // QUANTUM_PRUEBA_LIBRERIA=id: pista nueva con esa librería (pruebas).
                         if let Ok(id) = std::env::var("QUANTUM_PRUEBA_LIBRERIA")

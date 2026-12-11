@@ -194,43 +194,6 @@ pub fn dibujar_perilla(cr: &cairo::Context, cx: f64, cy: f64, radio: f64, v: f64
     let _ = cr.stroke();
 }
 
-/// Tecla rectangular de equipo (todas del mismo tamaño): apagada, oscura con letra gris; encendida,
-/// más clara con letra blanca y una línea de luz del color de su función arriba.
-#[allow(clippy::too_many_arguments)]
-pub fn tecla(cr: &cairo::Context, x: f64, y: f64, w: f64, h: f64, texto: &str, encendida: bool, (r, g, b): (f64, f64, f64), tam: f64) {
-    // Hueco en el panel.
-    cr.set_source_rgba(0.0, 0.0, 0.0, 0.7);
-    cr.rectangle(x - 1.0, y - 1.0, w + 2.0, h + 2.0);
-    let _ = cr.fill();
-    let cuerpo = cairo::LinearGradient::new(0.0, y, 0.0, y + h);
-    if encendida {
-        cuerpo.add_color_stop_rgb(0.0, 0.36, 0.37, 0.40);
-        cuerpo.add_color_stop_rgb(1.0, 0.25, 0.26, 0.28);
-    } else {
-        cuerpo.add_color_stop_rgb(0.0, 0.19, 0.19, 0.21);
-        cuerpo.add_color_stop_rgb(1.0, 0.12, 0.12, 0.13);
-    }
-    let _ = cr.set_source(&cuerpo);
-    cr.rectangle(x, y, w, h);
-    let _ = cr.fill();
-    // Filo de luz arriba.
-    cr.set_source_rgba(1.0, 1.0, 1.0, if encendida { 0.22 } else { 0.08 });
-    cr.rectangle(x, y, w, 1.0);
-    let _ = cr.fill();
-    if encendida {
-        cr.set_source_rgb(r, g, b);
-        cr.rectangle(x + 2.0, y + 1.5, w - 4.0, 2.0);
-        let _ = cr.fill();
-    }
-    cr.select_font_face("Rubik", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
-    cr.set_font_size(tam);
-    let ext = cr.text_extents(texto).ok();
-    let (tw, th) = ext.map_or((0.0, 0.0), |e| (e.width(), e.height()));
-    cr.set_source_rgba(1.0, 1.0, 1.0, if encendida { 0.98 } else { 0.6 });
-    cr.move_to(x + (w - tw) / 2.0, y + (h + th) / 2.0 + 0.5);
-    let _ = cr.show_text(texto);
-}
-
 /// Tornillo de panel: cabeza redonda con ranura.
 pub fn tornillo(cr: &cairo::Context, x: f64, y: f64) {
     let g = cairo::RadialGradient::new(x - 1.0, y - 1.0, 0.3, x, y, 3.5);

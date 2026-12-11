@@ -4276,28 +4276,19 @@ impl Arreglo {
                     let _ = cr.restore();
                 }
             }
+            use crate::botones::Funcion as F;
             let botones = [
-                ("●", p.params.arm.load(Relaxed), (0.85, 0.28, 0.24)),
-                ("FX", !p.fx.is_empty(), (0.18, 0.62, 0.6)),
-                ("I", p.params.monitor.load(Relaxed), (0.3, 0.72, 0.42)),
-                ("A", p.auto_visible, (0.55, 0.38, 0.95)),
-                ("M", p.params.mute.load(Relaxed), (0.85, 0.64, 0.23)),
-                ("S", p.params.solo.load(Relaxed), (0.23, 0.43, 0.88)),
+                (F::Grabar, p.params.arm.load(Relaxed)),
+                (F::Efectos, !p.fx.is_empty()),
+                (F::Entrada, p.params.monitor.load(Relaxed)),
+                (F::Automatizacion, p.auto_visible),
+                (F::Mute, p.params.mute.load(Relaxed)),
+                (F::Solo, p.params.solo.load(Relaxed)),
             ];
-            // Teclas de equipo, todas del mismo tamaño (las del mixer son iguales).
+            // Botones redondos, cada uno con su ícono y su color (los del mixer son iguales).
             for (i, &n) in cab.botones.iter().enumerate() {
-                let (t, activo, luz) = botones[n];
-                let bx = cab.boton_x(i);
-                let by = cab.botones_y;
-                if t == "●" {
-                    // Armar: la tecla con un punto rojo dibujado (encendido si está armada).
-                    crate::perilla::tecla(cr, bx, by, 24.0, 20.0, "", activo, luz, 10.0);
-                    cr.set_source_rgba(0.92, 0.32, 0.27, if activo { 1.0 } else { 0.55 });
-                    cr.arc(bx + 12.0, by + 11.0, 4.0, 0.0, std::f64::consts::TAU);
-                    let _ = cr.fill();
-                    continue;
-                }
-                crate::perilla::tecla(cr, bx, by, 24.0, 20.0, t, activo, luz, if t == "FX" { 9.0 } else { 10.0 });
+                let (f, activo) = botones[n];
+                crate::botones::redondo(cr, cab.boton_x(i) + 12.0, cab.botones_y + 10.0, 10.0, f, activo);
             }
             self.dibujar_columnas(cr, &pistas, k, y, h);
             // Desactivada: toda la fila apagada.

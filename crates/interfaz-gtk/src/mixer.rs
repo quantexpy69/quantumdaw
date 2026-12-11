@@ -773,10 +773,12 @@ impl Mixer {
         lectura(cr, x0 + 36.0, d.pan_y - 8.0, w - 42.0, &pan_txt, (0.85, 0.87, 0.90));
         // Botones R I M S, los cuatro del mismo tamaño.
         if t.con_botones {
-            let botones = [("R", p.arm.load(Relaxed), (0.86, 0.26, 0.22)), ("I", p.monitor.load(Relaxed), (0.30, 0.72, 0.42)), ("M", p.mute.load(Relaxed), (0.85, 0.64, 0.23)), ("S", p.solo.load(Relaxed), (0.094, 0.467, 0.949))];
+            use crate::botones::Funcion as F;
+            let botones = [(F::Grabar, p.arm.load(Relaxed)), (F::Entrada, p.monitor.load(Relaxed)), (F::Mute, p.mute.load(Relaxed)), (F::Solo, p.solo.load(Relaxed))];
             let cuarto = (w - 12.0) / 4.0;
-            for (i, (letra, activo, luz)) in botones.into_iter().enumerate() {
-                crate::perilla::tecla(cr, x0 + 6.0 + i as f64 * cuarto + 1.0, d.botones_y, cuarto - 2.0, 18.0, letra, activo, luz, 9.5);
+            let r = ((cuarto - 2.0) / 2.0).min(10.0);
+            for (i, (f, activo)) in botones.into_iter().enumerate() {
+                crate::botones::redondo(cr, x0 + 6.0 + i as f64 * cuarto + cuarto / 2.0, d.botones_y + 9.0, r, f, activo);
             }
         }
         // Fader con escala a la izquierda y el medidor a la derecha.

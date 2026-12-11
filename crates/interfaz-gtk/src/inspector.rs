@@ -909,25 +909,34 @@ fn deslizador(min: f64, max: f64, valor: f64, defecto: f64, texto: impl Fn(f64) 
     f
 }
 
-/// Botones R (grabar), I (entrada), M (silencio) y S (solo), los cuatro iguales y bien a la vista.
-/// En un grupo, cambian todas sus pistas (como en la cabecera y el mixer).
+/// Botones grabar, escuchar la entrada, mute y solo: redondos, con el ícono y el color de los de la
+/// cabecera y el mixer. En un grupo, cambian todas sus pistas (como en la cabecera y el mixer).
 fn botones_rims(e: &Rc<App>, k: usize, params: &std::sync::Arc<engine::Params>) -> Caja {
-    let fila = Caja::new(Orientation::Horizontal, 6);
-    fila.set_homogeneous(true);
-    let campos: [(&str, &str, &str, fn(&engine::Params) -> &std::sync::atomic::AtomicBool); 4] = [
-        ("R", "rims-r", "Armar para grabar", |p| &p.arm),
-        ("I", "rims-i", "Escuchar la entrada", |p| &p.monitor),
-        ("M", "rims-m", "Silenciar", |p| &p.mute),
-        ("S", "rims-s", "Solo", |p| &p.solo),
+    use crate::botones::Funcion as F;
+    let fila = Caja::new(Orientation::Horizontal, 10);
+    fila.set_halign(Align::Start);
+    let campos: [(F, &str, fn(&engine::Params) -> &std::sync::atomic::AtomicBool); 4] = [
+        (F::Grabar, "Armar para grabar", |p| &p.arm),
+        (F::Entrada, "Escuchar la entrada", |p| &p.monitor),
+        (F::Mute, "Silenciar (mute)", |p| &p.mute),
+        (F::Solo, "Solo", |p| &p.solo),
     ];
-    for (letra, clase, ayuda, campo) in campos {
-        let b = gtk::ToggleButton::with_label(letra);
-        b.add_css_class("rims");
-        b.add_css_class(clase);
+    for (funcion, ayuda, campo) in campos {
+        let b = gtk::ToggleButton::new();
+        b.add_css_class("rims-redondo");
         b.set_tooltip_text(Some(ayuda));
         b.set_active(campo(params).load(Relaxed));
+        let dibujo = gtk::DrawingArea::new();
+        dibujo.set_content_width(30);
+        dibujo.set_content_height(30);
+        {
+            let b = b.clone();
+            dibujo.set_draw_func(move |_, cr, w, h| crate::botones::redondo(cr, w as f64 / 2.0, h as f64 / 2.0 - 0.5, 13.0, funcion, b.is_active()));
+        }
+        b.set_child(Some(&dibujo));
         let e = e.clone();
         b.connect_toggled(move |b| {
+            dibujo.queue_draw();
             let v = b.is_active();
             let mut todas = e.grupo_de(k);
             if todas.is_empty() {

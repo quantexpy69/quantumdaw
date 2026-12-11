@@ -1525,3 +1525,53 @@ Fuente: vandeta-audio.com (home y manual, este último leído en parte). Referen
 - **Falta:** pasar el arreglo a nodos de la placa (texturas y rectángulos con `snapshot`) para bajar
   los ~27 ms del redibujo completo; la onda de la biblioteca usa todavía rectángulos.
 
+
+### Avance: distribución nueva y botones redondos (11-12-2026)
+
+Matizar queda en pausa; ahora todo es interfaz, con el funcionamiento de los DAW modernos como guía
+(sin copiar su aspecto).
+
+- **Transporte arriba:** una sola barra con el logo, Inicio y las vistas a la izquierda; al centro el
+  tiempo, los compases, el transporte, el loop, el metrónomo, el tempo y la métrica; a la derecha el
+  rendimiento, el vúmetro del master y los paneles. En ventanas angostas se ocultan primero los datos
+  de rendimiento (menos de 1800 px) y después el vúmetro (menos de 1600 px); el ancho se vuelve a
+  mirar al maximizar.
+- **Herramientas de edición** (puntero, cuchilla, rejilla, imán, zoom) en una franja propia sobre el
+  arreglo, junto a lo que editan.
+- **Abajo, primero los dispositivos** de la pista elegida («Dispositivos»), después los editores
+  (piano roll, patrón, audio, Matizar), el mixer y el teclado.
+- **Botones de pista redondos** (`botones.rs`), en el arreglo y en el mixer, cada uno con su ícono y su
+  color: grabar (punto rojo), efectos (barras turquesa), escuchar la entrada (flecha celeste),
+  automatización (curva violeta), mute (parlante tachado naranja) y solo (auriculares amarillos).
+  Apagados se ven con un anillo y el ícono de su color; encendidos, llenos de su color.
+- **Transporte y herramientas redondos:** los botones de ícono son círculos iguales con un fondo
+  suave; el play es más grande y grabar lleva un anillo rojo.
+- La biblioteca arranca con 320 px (antes sus pestañas quedaban cortadas).
+- Capturas: `capturas-gtk/83-distribucion-arriba.png` y `84-botones-redondos.png`.
+- **Sigue:** íconos propios para los botones de texto (vistas, Punch, cuenta previa, rejilla),
+  dispositivos como tarjetas con el instrumento primero, y una pasada de orden en el inspector y la
+  biblioteca.
+
+### Avance: el instrumento primero en «Dispositivos» e íconos en todos los botones (11-12-2026)
+
+- **Dispositivos:** en las pistas de instrumento, la fila empieza con la tarjeta del instrumento
+  (cabecera naranja, nombre y formato: plugin, SFZ o el sintetizador), con «Abrir su ventana» si es un
+  plugin con ventana y «Cambiar instrumento…» (abre el inspector). Después vienen los efectos en orden
+  de señal y el «+». El título dice «DISPOSITIVOS · pista · n efectos en cadena». Las tarjetas se
+  rehacen también cuando cambia el instrumento.
+- **Íconos propios** en los botones que eran solo texto: Inicio (casa), Arreglo (bloques), Mixer
+  (faders), Master (parlante), modo de edición (deslizadores), paso de la rejilla (cuadrícula), Punch
+  (corchetes con flecha), cuenta previa («12») y opciones del metrónomo (tres puntos). Los de menú
+  conservan el ícono al cambiar de texto (`texto_menu`). Punch quedó solo con ícono para que la barra
+  entre en 1440 px.
+- `QUANTUM_PISTA=k` deja elegida esa pista al abrir (pruebas y capturas).
+- Captura: `capturas-gtk/85-dispositivos-e-iconos.png`.
+
+### Avance: inspector y biblioteca ordenados (11-12-2026)
+
+- **Inspector:** grabar, escuchar la entrada, mute y solo pasan a ser los mismos botones redondos con
+  ícono y color de la cabecera y el mixer (antes eran teclas R/I/M/S). Las secciones (Entrada, Señal,
+  Salida y envíos, Controles MIDI…) llevan una marca azul a la izquierda y el título claro.
+- **Biblioteca:** los títulos de grupo van en azul claro con una línea debajo, las filas tienen más
+  aire y se resaltan al pasar el mouse, y las pestañas son píldoras como los botones de la barra.
+- Captura: `capturas-gtk/86-inspector-y-biblioteca.png`.
