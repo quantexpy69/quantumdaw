@@ -130,6 +130,9 @@ pub struct Arreglo {
     cursor: gtk::DrawingArea,
     /// X del cursor en la capa (negativo: no se ve).
     cursor_x: Cell<f64>,
+    /// Si el cursor se está siguiendo cuadro a cuadro (solo mientras suena o cambia: quieto, no se
+    /// piden cuadros y la interfaz no trabaja de más).
+    siguiendo: Cell<bool>,
     /// Capa de los vúmetros de las pistas (se redibuja sola, sin repintar el arreglo).
     vus: gtk::DrawingArea,
     hadj: gtk::Adjustment,
@@ -238,7 +241,7 @@ impl Arreglo {
         vus.set_margin_bottom(14);
         vus.set_can_target(false);
         raiz.add_overlay(&vus);
-        let a = Rc::new(Self { raiz, area, cursor, cursor_x: Cell::new(-1.0), vus, hadj, zoom: Cell::new(40.0), offy: Cell::new(0.0), mouse_x: Cell::new(0.0), mouse_y: Cell::new(0.0), arrastre: RefCell::new(None), auto: RefCell::new(None), regla: Cell::new(None), rango: Cell::new(None), rango_ini: Cell::new(None), acorde_arr: RefCell::new(None), estirado: Cell::new(None), hover: Cell::new(None), mods: Cell::new(gdk::ModifierType::empty()), marca_arr: Cell::new(None), fader_arr: Cell::new(None), envio_arr: Cell::new(None), barra: barra.clone(), alto_arr: Cell::new(None), pista_arr: Cell::new(None), pista_dest: Cell::new(None), picos: RefCell::new(vec![]), video_arr: Cell::new(None), miniaturas: RefCell::new(Default::default()), comp_arr: Cell::new(None), comp_sel: Cell::new(None), e });
+        let a = Rc::new(Self { raiz, area, cursor, cursor_x: Cell::new(-1.0), siguiendo: Cell::new(false), vus, hadj, zoom: Cell::new(40.0), offy: Cell::new(0.0), mouse_x: Cell::new(0.0), mouse_y: Cell::new(0.0), arrastre: RefCell::new(None), auto: RefCell::new(None), regla: Cell::new(None), rango: Cell::new(None), rango_ini: Cell::new(None), acorde_arr: RefCell::new(None), estirado: Cell::new(None), hover: Cell::new(None), mods: Cell::new(gdk::ModifierType::empty()), marca_arr: Cell::new(None), fader_arr: Cell::new(None), envio_arr: Cell::new(None), barra: barra.clone(), alto_arr: Cell::new(None), pista_arr: Cell::new(None), pista_dest: Cell::new(None), picos: RefCell::new(vec![]), video_arr: Cell::new(None), miniaturas: RefCell::new(Default::default()), comp_arr: Cell::new(None), comp_sel: Cell::new(None), e });
         Self::conectar(&a);
         a
     }
@@ -265,23 +268,11 @@ impl Arreglo {
             cr.close_path();
             let _ = cr.fill();
         });
-        let w = Rc::downgrade(a);
-        // El cursor se mueve con cada cuadro de la pantalla, no a saltos de bloque de audio.
-        let suave = crate::suave::Suave::default();
-        a.area.add_tick_callback(move |_, _| {
-            let Some(a) = w.upgrade() else { return glib::ControlFlow::Break };
-            if let Some(m) = &a.e.motor {
-                let sr = m.motor.sample_rate as f64;
-                let sonando = m.motor.playing.load(Relaxed);
-                let segundos = suave.pos(m.motor.pos.load(Relaxed), sr, sonando) / sr;
-                a.tick(segundos, sonando, a.e.seguir.get());
-            }
-            glib::ControlFlow::Continue
-        });
+        a.despertar();
         let w = Rc::downgrade(a);
         a.area.set_draw_func(move |_, cr, ancho, alto| {
             if let Some(a) = w.upgrade() {
-                a.dibujar(cr, ancho as f64, alto as f64);
+                crate::medir::tiempo("arreglo", || a.dibujar(cr, ancho as f64, alto as f64));
                 a.vus.queue_draw();
             }
         });
@@ -507,7 +498,7 @@ impl Arreglo {
         let w = Rc::downgrade(a);
         a.vus.set_draw_func(move |_, cr, _, alto| {
             if let Some(a) = w.upgrade() {
-                a.dibujar_vus(cr, alto as f64);
+                crate::medir::tiempo("vúmetros", || a.dibujar_vus(cr, alto as f64));
             }
         });
         let w = Rc::downgrade(a);
@@ -1184,15 +1175,15 @@ impl Arreglo {
                 if let Some(buf) = c.buf() {
                     let medio = yt + alto / 2.0;
                     let (a, bb) = (x0.max(cabecera()) as i64, x1.min(ancho) as i64);
-                    for px in a..bb {
-                        let f0 = c.offset as f64 + (px as f64 - x0) / zoom * sr;
+                    let amp = alto / 2.0 - 5.0;
+                    crate::onda::columnas(cr, self.area.scale_factor().max(1) as f64, a, bb, medio - amp - 1.0, medio + amp + 1.0, |px, w| {
+                        let f0 = c.offset as f64 + (px - x0) / zoom * sr;
                         let b0 = (f0 / engine::PEAK_BLOCK as f64) as usize;
-                        let b1 = b0 + ((sr / zoom / engine::PEAK_BLOCK as f64).ceil() as usize).max(1);
+                        let b1 = b0 + ((sr / zoom * w / engine::PEAK_BLOCK as f64).ceil() as usize).max(1);
                         let pico = buf.peaks.get(b0..b1.min(buf.peaks.len())).map_or(0.0, |s| s.iter().fold(0f32, |m, v| m.max(*v))) as f64;
-                        let hh = (pico.min(1.0) * (alto / 2.0 - 5.0)).max(0.5);
-                        cr.rectangle(px as f64, medio - hh, 1.0, hh * 2.0);
-                    }
-                    let _ = cr.fill();
+                        let m = (pico.min(1.0) * amp).max(0.5);
+                        Some((medio - m, medio + m))
+                    });
                 } else if let Some(notas) = c.notes() {
                     let (lo, hi) = notas.iter().fold((127u8, 0u8), |(l, h), n| (l.min(n.key), h.max(n.key)));
                     let rango = (hi.saturating_sub(lo) as f64 + 1.0).max(12.0);
@@ -2380,6 +2371,35 @@ impl Arreglo {
                 }
             }
         }
+    }
+
+    /// Sigue el cursor cuadro a cuadro mientras suena (fluido, al ritmo del monitor, no a saltos de
+    /// bloque de audio). Parado, da un último cuadro y se duerme: así no se piden 60 cuadros por
+    /// segundo sin nada que mover (con la ventana maximizada en una pantalla ancha, eso solo ya
+    /// cargaba la interfaz). El programa lo despierta cuando suena o el cursor cambia.
+    pub fn despertar(self: &Rc<Self>) {
+        if self.siguiendo.replace(true) {
+            return;
+        }
+        let w = Rc::downgrade(self);
+        let suave = crate::suave::Suave::default();
+        self.area.add_tick_callback(move |_, _| {
+            let Some(a) = w.upgrade() else { return glib::ControlFlow::Break };
+            let Some(m) = &a.e.motor else {
+                a.siguiendo.set(false);
+                return glib::ControlFlow::Break;
+            };
+            let sr = m.motor.sample_rate as f64;
+            let sonando = m.motor.playing.load(Relaxed);
+            let segundos = suave.pos(m.motor.pos.load(Relaxed), sr, sonando) / sr;
+            a.tick(segundos, sonando, a.e.seguir.get());
+            if sonando {
+                glib::ControlFlow::Continue
+            } else {
+                a.siguiendo.set(false);
+                glib::ControlFlow::Break
+            }
+        });
     }
 
     pub fn tick(&self, segundos: f64, sonando: bool, seguir: bool) {
@@ -3571,6 +3591,7 @@ impl Arreglo {
         cr.set_source_rgb(0.149, 0.149, 0.149);
         let _ = cr.paint();
         // ── Carriles y regiones (recortados a la zona de carriles) ──
+        let _t_sec = crate::medir::Lapso::nuevo("arreglo: carriles");
         let _ = cr.save();
         cr.rectangle(cabecera(), REGLA, ancho - cabecera(), alto - REGLA);
         cr.clip();
@@ -3652,15 +3673,14 @@ impl Arreglo {
                     let por_px = sr / zoom;
                     cr.set_source_rgba(or, og, ob, 0.96 * alfa);
                     let (desde, hasta) = (vx0.max(cabecera()).floor() as i64, vx1.min(ancho).ceil() as i64);
-                    for px in desde..hasta {
-                        let t0 = (px as f64 - x0) * por_px;
-                        let (f0, f1) = (c.offset as f64 + t0, c.offset as f64 + t0 + por_px);
+                    crate::onda::columnas(cr, self.area.scale_factor().max(1) as f64, desde, hasta, medio - amp - 1.0, medio + amp + 1.0, |px, w| {
+                        let t0 = (px - x0) * por_px;
+                        let (f0, f1) = (c.offset as f64 + t0, c.offset as f64 + t0 + por_px * w);
                         let (b0, b1) = ((f0 / engine::PEAK_BLOCK as f64) as usize, ((f1 / engine::PEAK_BLOCK as f64).ceil() as usize).max((f0 / engine::PEAK_BLOCK as f64) as usize + 1));
                         let pico = buf.peaks.get(b0..b1.min(buf.peaks.len())).map_or(0.0, |s| s.iter().fold(0f32, |m, v| m.max(*v))) as f64 * c.gain as f64;
-                        let h = (pico.min(1.0) * amp).max(0.5);
-                        cr.rectangle(px as f64, medio - h, 1.0, h * 2.0);
-                    }
-                    let _ = cr.fill();
+                        let m = (pico.min(1.0) * amp).max(0.5);
+                        Some((medio - m, medio + m))
+                    });
                 } else if let Some(notas) = c.notes() {
                     // Región MIDI: sus notas como barritas.
                     let (lo, hi) = notas.iter().fold((127u8, 0u8), |(l, h), n| (l.min(n.key), h.max(n.key)));
@@ -3967,6 +3987,8 @@ impl Arreglo {
         }
         let _ = cr.restore();
         // ── Regla: compases (con números) y tiempos ──
+        drop(_t_sec);
+        let _t_sec = crate::medir::Lapso::nuevo("arreglo: regla");
         cr.set_source_rgb(0.157, 0.165, 0.188);
         cr.rectangle(cabecera(), 0.0, ancho - cabecera(), ALTO_COMPASES);
         let _ = cr.fill();
@@ -4044,6 +4066,8 @@ impl Arreglo {
         cr.rectangle(0.0, REGLA - 1.0, ancho, 1.0);
         let _ = cr.fill();
         // ── Cabeceras ──
+        drop(_t_sec);
+        let _t_sec = crate::medir::Lapso::nuevo("arreglo: cabeceras");
         let _ = cr.save();
         cr.rectangle(0.0, REGLA, cabecera(), alto - REGLA);
         cr.clip();

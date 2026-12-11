@@ -1044,10 +1044,10 @@ impl Sync {
             })
             .collect();
         if relleno {
-            for (x, (lo, hi)) in puntos.iter().enumerate() {
-                cr.rectangle(x as f64, medio - hi * esc, 1.0, ((hi - lo) * esc).max(0.6));
-            }
-            let _ = cr.fill();
+            // Como máscara de píxeles (ver `crate::onda`), no un rectángulo por columna.
+            crate::onda::columnas(cr, self.area.scale_factor().max(1) as f64, 0, puntos.len() as i64, y0, y0 + h, |x, _| {
+                puntos.get(x as usize).map(|(lo, hi)| (medio - hi * esc, medio - hi * esc + ((hi - lo) * esc).max(0.6)))
+            });
         } else {
             for borde in [0, 1] {
                 for (x, (lo, hi)) in puntos.iter().enumerate() {

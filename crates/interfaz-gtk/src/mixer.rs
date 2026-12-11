@@ -225,7 +225,7 @@ impl Mixer {
         let w = Rc::downgrade(m);
         m.area.set_draw_func(move |_, cr, a, h| {
             if let Some(m) = w.upgrade() {
-                m.dibujar(cr, a as f64, h as f64);
+                crate::medir::tiempo("mixer", || m.dibujar(cr, a as f64, h as f64));
             }
         });
         let w = Rc::downgrade(m);

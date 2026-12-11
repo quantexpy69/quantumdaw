@@ -670,6 +670,115 @@ opciones:
 - **Una de edición de la fase A (2, 3 o 4).** Son las de efecto más inmediato en el trabajo diario y
   no cambian el formato.
 
+## 10. Estudio moderno y Matizar
+
+Pedido el 10-12-2026: que QUANTUM se sienta como un estudio moderno. Gráficos fluidos, botones bien
+visibles, regiones con color, todo bien ubicado para grabar, editar y producir con cientos de pistas.
+Se usa como referencia lo que trae un DAW comercial actual (leído el 10-12-2026: modulación desde
+notas y eventos, separación en stems integrada, pistas de stem, editor de tono enchufado a la región,
+presets de pista). **Nada de esa marca ni de otras:** nombres, diseño, íconos y código propios.
+
+El editor de voz propio se llama **Matizar**. Reemplaza y supera a la pestaña «Afinación» actual.
+
+Estado (revisando el código el 10-12-2026): ✅ hecho · 🟡 parcial · ⬜ falta.
+
+### 10.1 Resumen
+
+| # | Función | Estado | Etapa |
+|---|---|---|---|
+| 1 | Dibujo con la tarjeta gráfica (ondas y regiones como texturas, no cairo en cada cuadro) | 🟡 cursor liviano y ondas como máscaras de píxeles (redibujo maximizado ~110 → ~27 ms); falta pasar a nodos de la placa | E1 |
+| 2 | Botones grandes y claros, regiones como bloques de color, paneles de abajo agrupados por pestañas | 🟡 colores vivos y pestañas; falta pasada de diseño | E1 |
+| 3 | **Matizar**: editor de voz nota por nota, milímetro a milímetro | 🟡 primera parte hecha (herramientas, zoom, lápiz, deshacer); faltan varias voces, espectrograma y audio a MIDI | E2 |
+| 4 | Matizar dentro de la región (no destructivo, sigue a la región al moverla o cortarla) | ⬜ hoy escribe un WAV nuevo | E2 |
+| 5 | Modulación: LFO, envolvente, azar y **notas que modulan** parámetros | ⬜ solo automatización de vol/pan/tono/ganancia | E3 |
+| 6 | Controles en el MIDI: carriles de CC, rueda de tono y expresión por nota | 🟡 velocidades; CC y MIDI Learn | E3 |
+| 7 | Stems: acción rápida, tipo de pista «stem», vista de stems en el mixer, exportar por stem | 🟡 separador IA con procesador y GPU NVIDIA | E4 |
+| 8 | Cientos de pistas de audio y MIDI sin trabas | 🟡 núcleos en paralelo y medidos; falta leer del disco y congelar | E5 |
+| 9 | Ventana de plugins y librerías | 🟡 biblioteca, plugins en línea, escaneo VST3/VST2/LV2 | E6 |
+| 10 | Presets de pista (cadena, modulación y contenido) | ⬜ | E6 |
+
+### 10.2 E1 — Fluidez y aspecto
+
+- **Dibujo:** las ondas de cada región se rasterizan una vez por zoom y se guardan como textura; al
+  desplazarse o reproducir, GTK solo mueve texturas (con `snapshot` en lugar de cairo). Las capas que
+  cambian seguido (cursor, vúmetros, selección) son widgets angostos aparte.
+- **Medir antes y después** con la ventana maximizada en 3440×1440: cuadros por segundo al
+  reproducir, al desplazarse y al hacer zoom, con 8, 64 y 200 pistas.
+- **Aspecto:** botones de transporte y herramientas más grandes, estados claros (encendido, armado,
+  solo), regiones como bloques de color pleno con su nombre legible, y el panel de abajo con pestañas
+  agrupadas: Editar (piano roll, audio, Matizar), Mezcla (mixer, efectos) y Herramientas (stems, Sync).
+- **Listo cuando:** maximizado se mueve igual de fluido que en una ventana chica.
+
+### 10.3 E2 — Matizar
+
+Parte de lo que ya hace «Afinación» (análisis por nota, PSOLA con formantes, escala y acordes) y lo
+lleva a un editor completo.
+
+**Vista**
+- Rejilla de tono con teclado, la nota como una pieza con la forma de su volumen, la curva de tono
+  cantada encima y la nota de destino; zoom hasta la muestra, con regla en compases y segundos.
+- Varias voces a la vez: las otras pistas se ven tenues detrás (para coros y dobles) y se puede
+  saltar de una a otra.
+- Vista de frecuencias (espectrograma) para trabajar frecuencia por frecuencia.
+
+**Herramientas** (cada una con su tecla)
+- **Tono:** mover la nota (a semitono o libre), centrar el tono, deriva (lo que se va del centro)
+  y vibrato, cada uno con su porcentaje.
+- **Tiempo:** mover la nota en el tiempo, alargarla o acortarla (estira sin cambiar el tono) y
+  cuantizar a la rejilla o al tempo de otra pista.
+- **Separar y unir notas:** cortar una nota en dos o juntar dos.
+- **Volumen y formantes** por nota (ya existen) y **sibilantes** (bajar las «s» sin tocar lo demás).
+- **Curva a mano:** dibujar la curva de tono con el lápiz, punto por punto.
+- **Macros:** corregir tono, deriva y tiempo de todo o de lo elegido con un deslizador.
+
+**Motor**
+- Mejorar el PSOLA para notas largas y saltos grandes, y sumar estirado por nota.
+- Escuchar al instante: el cambio se calcula en otro hilo solo para el tramo tocado y queda en caché.
+- **No destructivo:** las ediciones se guardan con la región (como hoy `.afinacion.json`) y se aplican
+  al reproducir; mover, cortar o duplicar la región lleva sus ediciones. «Aplicar» queda como opción
+  para congelar.
+- **Audio a MIDI:** las notas de Matizar a una pista MIDI.
+- **Listo cuando:** se puede afinar, poner a tiempo y emparejar un coro de 4 voces sin salir de
+  Matizar, con Ctrl+Z en cada paso.
+
+### 10.4 E3 — Modulación y controles MIDI
+
+- **Moduladores por pista:** LFO, envolvente, azar y seguidor de volumen; se arrastran sobre
+  cualquier perilla (efectos, instrumentos, volumen, panorama) y la perilla muestra el rango.
+- **Notas que modulan:** una herramienta en el piano roll dibuja curvas dentro de cada nota que
+  mueven un parámetro (por voz en los instrumentos que lo permiten).
+- **Carriles de control** en el piano roll: CC, rueda de tono, presión y expresión por nota.
+- **Listo cuando:** un LFO mueve el filtro del sintetizador y una nota abre un efecto, y al exportar
+  suena igual.
+
+### 10.5 E4 — Stems
+
+- Acción rápida «Separar en stems» en la región y con tecla (ya hay motor de procesador y de GPU
+  NVIDIA).
+- Elegir la GPU sola si hay una NVIDIA con el motor instalado; si no, el procesador.
+- Las pistas resultantes son de tipo **stem** (voz, batería, bajo, guitarra, piano, otros) y el mixer
+  tiene una vista de stems con mute, solo y volumen.
+- **Exportar por stem.**
+
+### 10.6 E5 — Cientos de pistas
+
+- Leer el audio del disco al reproducir (en lugar de todo en memoria) y congelar pistas.
+- Dibujo que no crece con la cantidad de pistas (solo lo visible, texturas de E1).
+- **Listo cuando:** 200 pistas (128 MIDI + 72 audio) cargan, se desplazan y suenan 10 minutos sin
+  cortes, usando todos los núcleos (medido con `carga --realista --en-vivo`).
+
+### 10.7 E6 — Plugins, librerías y presets de pista
+
+- Una ventana de plugins y librerías con búsqueda, categorías, favoritos y preescucha.
+- Presets de pista: la cadena, sus moduladores y el contenido; plantillas por tipo de pista.
+
+### 10.8 Por dónde empezar
+
+Cada etapa es un trabajo propio, con su captura y su entrada en «Avance». Dos opciones razonables:
+
+- **E2, Matizar**: lo más pedido; parte de un editor que ya funciona.
+- **E1, fluidez**: arregla lo que se nota en todo el resto (ventana maximizada) antes de sumar más.
+
 ---
 
 ## Avance
@@ -1092,6 +1201,98 @@ Fuente: vandeta-audio.com (home y manual, este último leído en parte). Referen
 - El sampler entiende `#include` y `#define` de SFZ (las librerías que los usan no cargaban).
 - Captura: `capturas-gtk/49-biblioteca-quantum.png`.
 
+### Avance: Matizar, primera parte (10-12-2026)
+- **La pestaña «Afinación» pasa a ser «Matizar»** (también en el menú Audio, el menú de la región y la biblioteca).
+- **Ocho herramientas** con su tecla (1 a 8) y un botón cada una:
+  - **Tono y tiempo:** como antes (arriba o abajo, tono; de lado, correr; borde, alargar).
+  - **Deriva, Vibrato, Transición, Volumen y Formantes:** arrastrar arriba o abajo sobre la nota cambia ese valor en las notas elegidas; el valor se ve arriba de la nota y en el título; doble clic lo vuelve al original.
+  - **Cortar:** un clic corta la nota ahí; un clic sobre la línea entre dos notas pegadas las une.
+  - **Lápiz:** dibuja la curva de tono a mano (solo donde hay voz); Mayús borra; «Borrar el dibujo» la quita entera.
+- **Zoom** en el tiempo y en los tonos: botones, Ctrl+rueda (en el tiempo, donde está el mouse), Alt+rueda (tonos), rueda (subir o bajar), Mayús+rueda (de lado) y «Ver todo». Regla de segundos arriba que se ajusta al zoom (hasta 0,01 s). Al abrir, la vista de tonos ignora los saltos sueltos del análisis.
+- **Dibujo:** cada nota tiene la forma de su volumen; se ven la curva cantada (tenue), la que va a sonar (donde cambia) y el dibujo del lápiz; notas pegadas con un píxel de aire; con filas bajas, el teclado nombra solo los Do.
+- **Sibilantes dB** para toda la región (el motor ya lo tenía, ahora se usa).
+- **Deshacer propio:** con el editor enfocado, Ctrl+Z / Ctrl+Mayús+Z deshacen lo editado en Matizar (hasta 200 pasos) y no la canción.
+- **Motor:** `afinacion::matizar` junta tono, dibujo, sibilancias y tiempo (prueba `matizar_junta_dibujo_y_tiempo`). Se guardan el dibujo y las sibilancias al lado del audio (`afinacion_guardada`, campos nuevos opcionales: los archivos de antes se siguen abriendo). El WAV nuevo lleva «matizada» en el nombre.
+- **Probado en la app** (copia de «Campo Abierto», pista «vz elsa», 33 notas): zoom, vibrato al 200 %, lápiz, Ctrl+Z dos veces, cortar, y «Aplicar» escribió el WAV y guardó 33 notas y 130 puntos dibujados, que volvieron al reabrir.
+- **Falta (siguientes partes de E2):** ediciones no destructivas en la región, varias voces a la vez, espectrograma, macros, audio a MIDI y escuchar al instante sin «Escuchar».
+- Captura: `capturas-gtk/79-matizar.png`.
+
+### Avance: Matizar suena limpio, suena al tocar y es claro (10-12-2026)
+- **Sonido al cambiar el tono** (se oía «roto, como en el agua»): en el PSOLA, las marcas de cada período se buscan en la voz filtrada (pasa bajos de ~900 Hz, ida y vuelta) en lugar del pico de la onda cruda, que con ruido y reverberación saltaba de lugar; y cada grano dura dos períodos del original (antes, al bajar el tono, juntaba más pulsos y sonaba a eco).
+  - Medido con `cargo run --release -p engine --example matizar_calidad -- voz.wav` (periodicidad, 1 = limpio) en «vz elsa» de «Campo Abierto»: original 0,9345; antes +0,5 st 0,924 y +2 st 0,927; ahora 0,931, 0,936, −2 st 0,932, +5 st 0,944, −5 st 0,939. En «vz guido» también queda al nivel del original.
+  - `afinacion::periodicidad` queda pública y hay prueba nueva `cambiar_el_tono_no_rompe_la_voz` (voz con vibrato y tres formantes, ±2 y ±5 st).
+- **Tocar una nota la hace sonar** (con un cursor naranja mientras suena), como va a quedar: la región editada se calcula sola en otro hilo cuando lo editado queda quieto 250 ms; si todavía no está, suena la original y lo avisa. «Escuchar» arranca al instante si ya está calculada.
+- **Mover libre:** el tono se arrastra sin saltos (microediciones, se ve «Fa4 +0,34 st» en el título); el botón **imán** (o Mayús) vuelve a mover de a semitono.
+- **Barra de herramientas solo con íconos** dibujados (tono, deriva, vibrato, transición, volumen, formantes, cortar, lápiz, imán, zoom de tiempo y de tonos, ver todo, borrar el dibujo), botones grandes (38 × 34) y separados, con la herramienta elegida en naranja; el nombre y la tecla, en la ayuda.
+- **Aspecto claro:** fondo de hoja gris claro, franjas de semitono (las de la escala más claras), línea más marcada en cada Do, teclado de piano a la izquierda, notas en ámbar (naranja las cambiadas, rojizo las elegidas) con borde oscuro y la forma de su volumen más marcada, curva cantada gris oscuro, la que va a sonar en azul y el lápiz en magenta.
+- **Probado en la app:** tocar una nota (cursor naranja), mover +0,34 st libre, zoom y herramientas.
+- **Falta:** que lo editado suene también con el transporte (no destructivo en la región); con el panel bajo, los controles de abajo le quitan alto al editor.
+- Captura: `capturas-gtk/80-matizar-claro.png`.
+
+### Avance: Matizar no destructivo, con el transporte del DAW y sin «agua» entre notas (10-12-2026)
+- **El «agua» al final de cada edición:** la curva de destino volvía al tono original al final de cada nota y subía otra vez en la siguiente (se veía como pozos en la curva azul). Ahora:
+  - entre dos notas pegadas (o casi), la corrección pasa de una a la otra sin volver: la siguiente entra desde lo que estaba corrida la anterior y el hueco con voz se rellena en línea recta;
+  - si la frase termina, la nota se queda con el tono nuevo hasta el final; si sigue voz sin nota, vuelve de a poco (50 ms, antes 15);
+  - se sintetiza la frase entera donde algo cambia (de silencio a silencio, más 20 ms), así el paso entre lo sintetizado y lo original cae donde no hay voz.
+  - Prueba nueva `dos_notas_pegadas_movidas_no_vuelven_al_original_entre_ellas`; el ejemplo `matizar_calidad` mide también los finales de una nota movida sola.
+- **No destructivo:** lo editado se aplica solo a la región cuando se deja de editar (250 ms): la región suena con el transporte del DAW, el original no se toca y Ctrl+Z en Matizar vuelve atrás (y la región con él). La versión editada va a un WAV propio de la región («… matizada …», siempre el mismo, escrito en otro hilo con archivo de paso y renombrado) con sus ediciones al lado. Se quitaron «Escuchar» y «Aplicar a la región».
+- **Clic en un lugar vacío** lleva el cursor del DAW ahí (Espacio reproduce desde ahí); **arrastrar en vacío** elige las notas del recuadro (Ctrl o Mayús suman).
+- **Probado en la app:** cursor con un clic, recuadro que eligió 10 notas, mover las elegidas +1,37 st, y la región se aplicó sola (WAV y ediciones en «Audio Files», título con «•»); `QUANTUM_PRUEBA_AFINAR=1` también se aplica solo.
+- **Falta:** Ctrl+Z del DAW (con el foco fuera de Matizar) no deshace lo de Matizar; si una edición de tiempo alarga la región, puede pisar la siguiente.
+- Captura: `capturas-gtk/81-matizar-no-destructivo.png`.
+
+### Avance: Matizar fluido, con escucha en vivo y ayudas claras (10-12-2026)
+- **Tono fluido (sin «saltitos»):** nueva medida `afinacion::temblor` (cuánto tiembla el tono que sale contra el pedido, en centésimas) y prueba `el_tono_corrido_no_tiembla`. En el PSOLA:
+  - la razón de tono, el tono y los formantes se interpolan entre los tramos del análisis (antes cambiaban de a saltos de 5 ms);
+  - las marcas de cada período van con decimales (pico por parábola) y los granos se ubican en su lugar exacto, leyendo el original interpolado;
+  - al solo correr una nota, los granos nuevos se separan por el período real de la voz (sin el ruido del análisis); donde se endereza, se quita vibrato, hay transición o se dibujó, por el del tono pedido, para que salga exacto (`absoluto_por_tramo`, mezcla entre las dos);
+  - medido: voz con vibrato +0,37 st de 7,4 a 1,8 centésimas; voz real («vz elsa») de 18–22 a 6–13 centésimas (con un corrimiento de 1 centésima, la medida misma da 6,6); enderezar sigue exacto (0,1 centésimas).
+  - Se probó mezclar los dos períodos vecinos en cada grano: no mejoraba el temblor y ahondaba los pozos de volumen; se descartó.
+- **Escucha en vivo al arrastrar:** al tomar una nota suena en bucle y cada movimiento (tono, deriva, vibrato, transición, volumen, formantes) se oye al instante: un hilo propio vuelve a calcular solo ese tramo (con 40 ms antes y después) y el bucle cambia sin cortar, en el mismo lugar. Al soltar, termina la vuelta y se calla.
+- **Ayudas claras:** cada herramienta y cada control dicen para qué sirven y cómo se usan (con su tecla, el rango y qué hace el doble clic).
+- **Probado en la app:** ayuda de «Transición», arrastrar una nota a Sol#4 (+2,01) con el cursor de la escucha corriendo.
+
+### Avance: Matizar sin golpes de ruido al final de la frase y fluido maximizado (10-12-2026)
+- **El golpe de ruido al terminar la frase:** el análisis leía el segundo armónico (o el tercero) y quedaba una octava arriba (o octava y quinta) por 65 a 300 ms, muchas veces hasta el final de la frase; con ese tono falso los granos salían del tamaño equivocado (golpe de ruido) y la curva azul se disparaba (y el relleno entre notas la tiraba al fondo). Ahora, en `limpiar`:
+  - `corregir_octavas`: para cada frase se elige tramo por tramo la octava (la leída, ±12 o ±19) que hace la línea más continua (programación dinámica: cambiar de octava cuesta un poco por tramo, saltar cuesta lo que se salta). Un salto de octava cantado y sostenido se respeta.
+  - Un valor que queda lejos de la mediana de lo de antes y de lo de después (40 ms) se repara; al principio o al final de una frase, se quita.
+  - El relleno entre dos notas no se aleja más de 3 semitonos de lo que se movió cada una.
+  - Medido con el ejemplo nuevo `matizar_saltos`: en «vz elsa» había 27 saltos falsos de octava; quedan 0 (también 0 en «vz guido»). Las notas falsas arriba desaparecen (33 → 24 notas reales). Pruebas nuevas: `corrige_saltos_de_octava_largos_y_respeta_los_cantados` y `un_salto_falso_al_final_de_la_frase_se_quita`.
+- **Fluido maximizado:** los cursores de Matizar (del DAW y de la escucha) son franjas angostas encima del editor que se corren; el editor ya no se vuelve a pintar entero en cada cuadro mientras suena.
+- Captura: `capturas-gtk/82-matizar-sin-saltos.png`.
+
+### Avance: Matizar sin estela detrás de lo editado (10-12-2026)
+- **La «estela» que saltaba detrás de las notas editadas** (y el golpe al empezar o terminar la frase, como un error de búfer de la tarjeta): desde que se sintetiza la frase entera, lo que no se tocó también pasaba por el PSOLA con razón 1, y los granos nuevos se separaban por el promedio de los períodos de cada lado; de a poco se corrían de las marcas del original y cada tanto se repetía o se salteaba un período. Ahora:
+  - cada grano nuevo se separa por la distancia exacta a la marca siguiente: con la razón en 1, cada grano cae justo donde estaba y sale idéntico al original;
+  - cuando el tono vuelve a ser el original después de una nota editada, los granos se vuelven a alinear de a poco con las marcas (solo donde se corre la nota; donde se endereza o se copia una curva, no, porque ahí la razón anda cerca de 1 para corregir).
+- **Medido:** prueba nueva `lo_que_no_se_toco_queda_igual` (frase de 4 notas, una movida): lo que no se tocó cambiaba 0,265; ahora 0,002. En «vz elsa» (ejemplo `matizar_calidad`, medida nueva de estela): 0,93 → 0,10. Además, sin cambio de tono el temblor baja de 7 a 0,6 centésimas, con vibrato a 0,7–1,5, y el pozo de volumen al final de una nota mejora de 0,72 a 0,77. Enderezar y Sync siguen exactos (todas las pruebas del motor pasan).
+
+### Avance: la escucha en vivo suena igual que lo aplicado (10-12-2026)
+- **El salto al editar una nota después de otra ya editada** (la segunda nota de una frase, o la frase que sigue): la escucha en vivo calculaba solo el tramo de la nota (40 ms antes y después). Si ese tramo empezaba en medio de lo ya editado (la primera nota y el hueco entre las dos), salía distinto de la región aplicada: medido con el ejemplo nuevo `matizar_clics` (el caso de la captura: «vz elsa», las dos primeras notas +0,39 st), la segunda nota difería 0,76 del cálculo entero.
+  - Ahora la escucha calcula la frase entera que contiene la nota (`afinacion::frase_de`: hasta silencios de más de 150 ms) y suena solo la nota: diferencia 0,000–0,005 en todas las notas. Una frase tarda poco (la región entera de 9,2 s, 37 ms).
+  - En los silencios de verdad (30 ms o más), las marcas sin voz van sobre una grilla fija de 5 ms, así la frase siguiente empieza igual se calcule entera o sola; el realineado acepta hasta un paso de esa grilla.
+  - Prueba nueva `la_frase_sola_suena_igual_que_toda_la_region` (dos frases, notas seguidas movidas). La estela y las demás medidas quedan igual (estela sintética 0,002; real 0,099).
+- `matizar_clics` también busca clics de altas frecuencias y dónde el tono que sale se aleja del pedido.
+
+### Avance: Matizar sin pico al final de la frase y medición de fluidez (10-12-2026)
+- **El pico al editar la segunda nota de la frase** («vz elsa», la nota de 0,93 a 1,12 s): entre esa nota y la siguiente hay un corte sin voz de unos 30 ms, pero el motor las tomaba como pegadas y hacía arrancar la siguiente (sin editar) con la corrección, bajándola al original en 15 ms (con +1 st: 63,14 → 61,95 en 15 ms). Ahora:
+  - dos notas están «unidas» solo si la voz sigue sin corte entre ellas; si no, cada una va por su lado (sin arrastrar la corrección ni rellenar el hueco);
+  - una nota después de un silencio arranca directo en su tono nuevo; entre dos notas unidas corridas distinto, el paso dura 40 ms (antes 15).
+- **Clics en el PSOLA** encontrados con el ejemplo `matizar_clics` (busca saltos de altas frecuencias y escalones muestra por muestra):
+  - el primer grano de cada tramo con voz y los granos sin voz van justo en su lugar (después de una nota editada quedaban corridos);
+  - sin voz, la ventana de cada grano cubre hasta el siguiente (al realinear quedaba un hueco y el volumen caía a la mitad: un clic);
+  - un grano con voz no lee el original fuera de su tramo con voz (copiaba adelantado el comienzo de la consonante que sigue), con un fundido de un cuarto de período en el límite (cortarlo de golpe hacía un escalón).
+  - Medido en «vz elsa» (región de la captura): con todas las notas a +0,39 o +2 st ya no queda ningún clic fuerte; la estela detrás de notas editadas baja de 0,099 a 0,006 y sin cambio de tono el temblor queda en 0,33 centésimas. Lo único que queda marcado al bajar −0,5 st es el final de una respiración corrido 1,8 ms (misma energía que el original: no se agrega ruido).
+- **Medición de fluidez:** con `QUANTUM_MEDIR=1`, cada segundo se escribe en la terminal el tamaño de la ventana, los cuadros por segundo, el más lento y cuánto tarda cada parte (arreglo, vúmetros, Matizar, mixer, el tick de Matizar y aplicar a la región). En una pantalla virtual de 3440×1400: arreglo 2,4 ms, Matizar 1,2 ms, aplicar a la región 1 ms. Falta medir en la pantalla del usuario (y probar con `GSK_RENDERER=ngl`).
+
+### Avance: medición en la pantalla del usuario y menos trabajo de GTK (10-12-2026)
+- **Medido en la pantalla del usuario** (3373×1408, con `QUANTUM_MEDIR=1`, Vulkan y OpenGL dan lo mismo): lo de QUANTUM es barato (Matizar ~1 ms por dibujo, arreglo 2–10 ms, tick del programa < 1 ms, aplicar a la región 1 ms), pero **GTK** gasta 7–10 ms por cuadro mientras suena y **85–100 ms cada vez que se redibuja el arreglo entero** (convertir el dibujo de cairo de casi 3400 píxeles de ancho en imagen para la placa). Ese era el tirón al editar en Matizar.
+- **Cambios:**
+  - el cursor del arreglo y la onda de la biblioteca ya no piden cuadros todo el tiempo: el cursor se sigue cuadro a cuadro solo mientras suena o cuando cambia (el programa lo despierta) y la onda solo mientras suena; quieto, 0 cuadros por segundo;
+  - aplicar una edición de Matizar ya no redibuja el arreglo entero, salvo la primera vez (cambia el nombre de la región) o si cambia su largo.
+  - La medición ahora incluye «GTK por cuadro» (de antes a después de pintar) y el tick completo del programa.
+- **Falta (etapa E1):** dibujar el arreglo y Matizar con nodos de la placa (texturas de las ondas guardadas, rectángulos y texto como nodos) en lugar de cairo, para que redibujar no cueste lo que mide la pantalla.
+
 ### Avance: medición de los núcleos (28-11-2026)
 - **Banco de pruebas:** `cargo run --release -p engine --example carga -- [segundos] [núcleos] [búferes]`. Arma solo una canción pesada (64 pistas de audio y 32 de instrumento, cada una con EQ, compresor y reverb y un envío; 8 buses con reverb y delay; master con EQ, compresor y limitador) y la procesa como en vivo, sin tarjeta de sonido (`Engine::sin_dispositivo`). Informa la carga promedio, p99 y pico, los bloques tarde, el desbalance entre hilos (`medir_hilos` / `tiempo_hilos`) y la parte que va en serie (`tiempo_paralelo`). `CARGA_SIN_REVERB=1` quita la reverb de cada pista.
 - **Cambio en el motor:** el paso en paralelo ahora va **por niveles**. Nivel 0: las pistas que no reciben nada. Cada pista que recibe (un bus, un canal de batería, la que usa otra como sidechain) va un nivel después de las que le llegan. Los buses y las pistas con sidechain, que antes iban en un solo hilo, ahora también se reparten, y el sidechain siempre lee la clave ya terminada. Prueba: `en_paralelo_suena_igual_que_en_un_hilo`.
@@ -1306,4 +1507,21 @@ Fuente: vandeta-audio.com (home y manual, este último leído en parte). Referen
   - **guardado:** al aplicar, las notas se escriben al lado del audio nuevo (`<archivo>.afinacion.json`, `nucleo::afinacion_guardada`) con el audio original y su tramo. Al volver a elegir la región, otro día también, se sigue editando desde el original con las notas donde quedaron. Probado con una copia de la Demo: después de aplicar, la región usa el audio afinado y la pestaña vuelve a mostrar las notas movidas y editables.
 - **Falta:** formantes y volumen por nota, y que la afinación siga la pista de acordes y la tonalidad.
 - **Captura:** `capturas-gtk/62-afinacion-guardada.png`.
+
+### Avance: E1, la causa real de la lentitud al maximizar (11-12-2026)
+
+- **Medido en la pantalla de 3440×1440** con `QUANTUM_MEDIR=auto` (nuevo: maximiza, reproduce 6 s,
+  para y termina) y las fases de GTK separadas («GTK acomodar» y «GTK pintar»). GTK usa la placa
+  (Vulkan, NVIDIA); lo caro era **pintar**: ~110 ms cada vez que se redibujaba el arreglo.
+- **Por qué no se veía antes:** lo que se dibuja con cairo en un `DrawingArea` se graba y GTK lo pinta
+  después, por software, al armar el cuadro; nuestro «arreglo 2 ms» medía solo la grabación. Pintándolo
+  a una imagen para medir: 103 ms, de los que **88 ms eran las ondas** (un rectángulo de 1 px por
+  columna, recortado con bordes redondeados).
+- **Arreglo:** `onda.rs` arma la onda directo como máscara de píxeles (bordes suavizados, escala HiDPI)
+  y la pinta de una vez. Se usa en las regiones y tomas del arreglo, el editor de audio y Sync.
+  Ondas 88 → 3 ms; redibujo completo del arreglo en GTK ~110 → ~27 ms; al reproducir, ~5 ms por cuadro.
+- Matizar ya era barato (~6 ms pintado de verdad). El reacomodo de ~60 ms que aparece una vez al
+  arrancar es la biblioteca rearmando sus listas cuando termina la búsqueda de plugins.
+- **Falta:** pasar el arreglo a nodos de la placa (texturas y rectángulos con `snapshot`) para bajar
+  los ~27 ms del redibujo completo; la onda de la biblioteca usa todavía rectángulos.
 

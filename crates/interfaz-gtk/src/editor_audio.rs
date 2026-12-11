@@ -563,32 +563,40 @@ impl EditorAudio {
             texto(cr, 4.0, REGLA + carril * canal as f64 + 12.0, if canal == 0 { "L" } else { "R" }, 9.0);
             let amp = carril / 2.0 - 4.0;
             let por_px = sr / self.zoom.get();
-            for px in 0..(ancho as i64) {
-                let f0 = self.s_de(px as f64) * sr;
-                let f1 = f0 + por_px;
-                if f1 < 0.0 || f0 >= total {
-                    continue;
-                }
-                let (i0, i1) = (f0.max(0.0) as usize, (f1.min(total) as usize).max(f0.max(0.0) as usize + 1).min(buf.frames.len()));
-                // Hasta 64 lecturas por columna (rápido aunque se vea el archivo entero).
-                let salto = ((i1 - i0) / 64).max(1);
-                let (mut mn, mut mx) = (0f32, 0f32);
-                let mut i = i0;
-                while i < i1 {
-                    let s = buf.frames[i][canal];
-                    mn = mn.min(s);
-                    mx = mx.max(s);
-                    i += salto;
-                }
-                let dentro = f0 >= fa && f0 < fb;
+            // Cada columna: su tramo (de pico a pico) y si cae dentro de la región. Se pinta como
+            // dos máscaras (dentro y fuera), no columna por columna (ver `crate::onda`).
+            let cols: Vec<Option<(f64, f64, bool)>> = (0..(ancho as i64))
+                .map(|px| {
+                    let f0 = self.s_de(px as f64) * sr;
+                    let f1 = f0 + por_px;
+                    if f1 < 0.0 || f0 >= total {
+                        return None;
+                    }
+                    let (i0, i1) = (f0.max(0.0) as usize, (f1.min(total) as usize).max(f0.max(0.0) as usize + 1).min(buf.frames.len()));
+                    // Hasta 64 lecturas por columna (rápido aunque se vea el archivo entero).
+                    let salto = ((i1 - i0) / 64).max(1);
+                    let (mut mn, mut mx) = (0f32, 0f32);
+                    let mut i = i0;
+                    while i < i1 {
+                        let s = buf.frames[i][canal];
+                        mn = mn.min(s);
+                        mx = mx.max(s);
+                        i += salto;
+                    }
+                    let (y0, y1) = (medio - mx as f64 * c.gain as f64 * amp, medio - mn as f64 * c.gain as f64 * amp);
+                    Some((y0, y1.max(y0 + 1.0), f0 >= fa && f0 < fb))
+                })
+                .collect();
+            let esc = self.area.scale_factor().max(1) as f64;
+            for dentro in [false, true] {
                 if dentro {
                     cr.set_source_rgba((r * 1.25).min(1.0), (g * 1.25).min(1.0), (b * 1.25).min(1.0), 0.95);
                 } else {
                     cr.set_source_rgba(0.55, 0.57, 0.62, 0.35);
                 }
-                let (y0, y1) = (medio - mx as f64 * c.gain as f64 * amp, medio - mn as f64 * c.gain as f64 * amp);
-                cr.rectangle(px as f64, y0, 1.0, (y1 - y0).max(1.0));
-                let _ = cr.fill();
+                crate::onda::columnas(cr, esc, 0, cols.len() as i64, REGLA + carril * canal as f64, REGLA + carril * (canal as f64 + 1.0), |x, _| {
+                    cols.get(x as usize).copied().flatten().filter(|c| c.2 == dentro).map(|c| (c.0, c.1))
+                });
             }
         }
         // La región: tinte, bordes y tiradores.

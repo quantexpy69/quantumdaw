@@ -178,6 +178,7 @@ fn limpiar(a: &mut Analisis) {
         }
         i = fin;
     }
+    corregir_octavas(&mut a.tono);
     // Mediana de 5 de los vecinos con voz como referencia; un valor a ±12 de ella se corrige.
     let original = a.tono.clone();
     for i in 0..n {
@@ -193,12 +194,102 @@ fn limpiar(a: &mut Analisis) {
             a.tono[i] = Some(v + 12.0 * k);
         }
     }
+    // Saltos falsos que quedan (subidas o bajadas de golpe que vuelven, sobre todo cuando la voz se
+    // apaga al final de una frase): un valor lejos de la mediana de lo de antes y de lo de después
+    // (40 ms de cada lado) se repara con lo de alrededor; al principio o al final de una frase, donde
+    // hay un solo lado, se quita. Con un tono falso los granos salen del tamaño equivocado y se oye
+    // un golpe de ruido.
+    for _ in 0..2 {
+        let original = a.tono.clone();
+        let mediana = |v: &mut Vec<f32>| {
+            v.sort_by(f32::total_cmp);
+            v[v.len() / 2]
+        };
+        for i in 0..n {
+            let Some(v) = original[i] else { continue };
+            let mut izq: Vec<f32> = original[i.saturating_sub(8)..i].iter().flatten().copied().collect();
+            let mut der: Vec<f32> = original[(i + 1).min(n)..(i + 9).min(n)].iter().flatten().copied().collect();
+            let (l, r) = ((izq.len() >= 3).then(|| mediana(&mut izq)), (der.len() >= 3).then(|| mediana(&mut der)));
+            a.tono[i] = match (l, r) {
+                (Some(l), Some(r)) if (v - l).abs() > 2.0 && (v - r).abs() > 2.0 => ((l - r).abs() < 2.0).then_some((l + r) / 2.0),
+                (Some(l), None) if (v - l).abs() > 3.0 => None,
+                (None, Some(r)) if (v - r).abs() > 3.0 => None,
+                _ => Some(v),
+            };
+        }
+    }
     for i in 0..n {
         let antes = i == 0 || a.tono[i - 1].is_none();
         let despues = i + 1 >= n || a.tono[i + 1].is_none();
         if antes && despues {
             a.tono[i] = None;
         }
+    }
+}
+
+/// Saltos de octava del análisis (lee el segundo armónico y queda una octava arriba, o abajo, por
+/// decenas de tramos, muchas veces hasta el final de la frase). Para cada frase se elige, tramo por
+/// tramo, la octava (la leída, una arriba o una abajo, u octava y quinta) que hace la línea más continua: cambiar de
+/// octava cuesta un poco por tramo y saltar cuesta lo que se salta. Un salto de octava cantado y
+/// sostenido (más de ~0,4 s) se respeta; uno corto que vuelve, o que termina la frase, se baja.
+fn corregir_octavas(tono: &mut [Option<f32>]) {
+    const CAMBIO: f32 = 0.25;
+    let n = tono.len();
+    let mut i = 0;
+    while i < n {
+        if tono[i].is_none() {
+            i += 1;
+            continue;
+        }
+        // Frase: tramos con voz, con huecos de hasta 100 ms.
+        let ini = i;
+        let mut fin = i;
+        let mut hueco = 0;
+        let mut k = i;
+        while k < n && hueco <= 20 {
+            if tono[k].is_some() {
+                fin = k;
+                hueco = 0;
+            } else {
+                hueco += 1;
+            }
+            k += 1;
+        }
+        let idx: Vec<usize> = (ini..=fin).filter(|&k| tono[k].is_some()).collect();
+        if idx.len() >= 3 {
+            // Programación dinámica sobre las tres octavas posibles de cada tramo.
+            // También ±19 (octava y quinta: cuando lee el tercer armónico).
+            let opciones = [0.0f32, -12.0, 12.0, -19.0, 19.0];
+            let mut costo = vec![[0.0f32; 5]; idx.len()];
+            let mut desde = vec![[0usize; 5]; idx.len()];
+            for (o, c) in opciones.iter().zip(costo[0].iter_mut()) {
+                *c = if *o == 0.0 { 0.0 } else { CAMBIO };
+            }
+            for p in 1..idx.len() {
+                let (va, vb) = (tono[idx[p - 1]].unwrap(), tono[idx[p]].unwrap());
+                let lejos = (idx[p] - idx[p - 1]) > 1;
+                for (b, ob) in opciones.iter().enumerate() {
+                    let (mut mejor, mut de) = (f32::MAX, 0);
+                    for (a, oa) in opciones.iter().enumerate() {
+                        let salto = ((vb + ob) - (va + oa)).abs();
+                        let c = costo[p - 1][a] + if lejos { salto * 0.5 } else { salto };
+                        if c < mejor {
+                            (mejor, de) = (c, a);
+                        }
+                    }
+                    costo[p][b] = mejor + if *ob == 0.0 { 0.0 } else { CAMBIO };
+                    desde[p][b] = de;
+                }
+            }
+            let mut b = (0..opciones.len()).min_by(|&x, &y| costo[idx.len() - 1][x].total_cmp(&costo[idx.len() - 1][y])).unwrap_or(0);
+            for p in (0..idx.len()).rev() {
+                if let Some(t) = tono[idx[p]].as_mut() {
+                    *t += opciones[b];
+                }
+                b = desde[p][b];
+            }
+        }
+        i = fin + 1;
     }
 }
 
@@ -313,6 +404,7 @@ pub fn curva_destino(a: &Analisis, notas: &[NotaVoz]) -> Vec<Option<f32>> {
         let x = x.clamp(0.0, 1.0);
         x * x * (3.0 - 2.0 * x)
     };
+    let a_tono_hay = |k: usize| a.tono.get(k).is_some_and(|t| t.is_some());
     for (ni, nota) in notas.iter().enumerate() {
         let (ini, fin) = (nota.inicio.min(n), nota.fin.min(n));
         if fin <= ini {
@@ -326,25 +418,76 @@ pub fn curva_destino(a: &Analisis, notas: &[NotaVoz]) -> Vec<Option<f32>> {
                 if v.is_empty() { 0.0 } else { v.iter().sum::<f32>() / v.len() as f32 }
             })
             .collect();
-        let previo = ni.checked_sub(1).map(|p| &notas[p]).filter(|p| ini.saturating_sub(p.fin) <= hueco_max);
-        let sigue_pegada = notas.get(ni + 1).is_some_and(|s| s.inicio.saturating_sub(fin) <= hueco_max && s.transicion > 0.0);
-        let entrada = ((nota.transicion.clamp(0.0, 1.0) * largo as f32) as usize).max(suave).min(largo);
+        // Dos notas están «unidas» solo si la voz sigue sin cortarse entre ellas (cerca y con voz en
+        // todo el hueco). Con un corte (una consonante, una respiración), cada una va por su lado:
+        // arrastrar la corrección de una a la otra hacía un pico al empezar la siguiente.
+        let unidas = |a: &NotaVoz, b: &NotaVoz| {
+            let (x, y) = (a.fin.min(n), b.inicio.min(n));
+            y.saturating_sub(x) <= hueco_max && (x..y).all(|k| a_tono_hay(k))
+        };
+        let previo = ni.checked_sub(1).map(|p| &notas[p]).filter(|p| unidas(p, nota));
+        let sigue_pegada = notas.get(ni + 1).is_some_and(|s| unidas(nota, s) && s.transicion > 0.0);
+        // Si después de la nota sigue la voz sin corte, la nota vuelve a su tono de a poco (50 ms);
+        // si termina la frase, se queda con el tono nuevo hasta el final (volver de golpe en los
+        // últimos milisegundos sonaba como un gorgoteo).
+        // Con otra nota pegada después (o casi), no se vuelve al original: el paso entre las dos lo
+        // hacen la entrada de la siguiente y el relleno del hueco (abajo). Volver y subir otra vez
+        // entre dos notas movidas era el «agua» al final de cada edición.
+        let pegada_sig = notas.get(ni + 1).is_some_and(|s| unidas(nota, s));
+        let sigue_voz = !pegada_sig && a.tono.get(fin).is_some_and(|t| t.is_some());
+        let salida = ((0.05 / a.paso_s).ceil() as usize).max(suave).min(largo);
+        // Entrada: con transición, lo pedido; si viene de otra nota unida corrida distinto, 40 ms
+        // (más rápido se oye un pico); si antes hay voz suelta, 15 ms; después de un silencio, nada
+        // (arranca directo en su tono: no hay nada que unir).
+        let antes_voz = ini > 0 && a_tono_hay(ini - 1);
+        let base = if previo.is_some_and(|p| (p.mover - nota.mover).abs() > 0.05) {
+            ((0.04 / a.paso_s).ceil() as usize).max(suave)
+        } else if antes_voz || previo.is_some() {
+            suave
+        } else {
+            0
+        };
+        let entrada = ((nota.transicion.clamp(0.0, 1.0) * largo as f32) as usize).max(base).min(largo);
         for (k, i) in (ini..fin).enumerate() {
             let Some(t) = a.tono[i] else { continue };
             let d = desvio[k].unwrap_or(0.0);
             let deseado = nota.destino() + deriva[k] * (1.0 - nota.enderezar) + (d - deriva[k]) * nota.vibrato;
             let mut valor = deseado;
             if k < entrada {
-                let desde = if nota.transicion > 0.0 { previo.map_or(t, |p| p.destino()) } else { t };
+                // Sin transición, desde lo que estaba corrida la nota anterior pegada (si estaban
+                // corridas igual, no hay salto ni pozo); si no hay anterior, desde lo cantado.
+                let desde = if nota.transicion > 0.0 { previo.map_or(t, |p| p.destino()) } else { t + previo.map_or(0.0, |p| p.mover) };
                 valor = desde + (deseado - desde) * paso_suave(k as f32 / entrada as f32);
             }
-            if !sigue_pegada {
+            if !sigue_pegada && sigue_voz {
                 let resto = largo - 1 - k;
-                if resto < suave {
-                    valor = t + (valor - t) * paso_suave(resto as f32 / suave as f32);
+                if resto < salida {
+                    valor = t + (valor - t) * paso_suave(resto as f32 / salida as f32);
                 }
             }
             destino[i] = Some(valor);
+        }
+    }
+    // Huecos con voz entre dos notas pegadas: la corrección pasa de una a la otra en línea recta
+    // (si no, el tono volvía al original en el medio).
+    for par in notas.windows(2) {
+        let (x, y) = (&par[0], &par[1]);
+        let (a0, b0) = (x.fin.min(n), y.inicio.min(n));
+        if b0 <= a0 || b0 - a0 > hueco_max || a0 == 0 || !(a0..b0).all(|k| a.tono[k].is_some()) {
+            continue;
+        }
+        let delta = |i: usize| match (destino.get(i).copied().flatten(), a.tono.get(i).copied().flatten()) {
+            (Some(d), Some(t)) => Some(d - t),
+            _ => None,
+        };
+        // Nunca más de 3 semitonos lejos de lo que se movió cada nota (un valor raro en el borde
+        // tiraba la curva hasta el fondo).
+        let (da, db) = (delta(a0 - 1).unwrap_or(x.mover).clamp(x.mover - 3.0, x.mover + 3.0), delta(b0).unwrap_or(y.mover).clamp(y.mover - 3.0, y.mover + 3.0));
+        for i in a0..b0 {
+            if let Some(t) = a.tono[i] {
+                let f = (i - a0 + 1) as f32 / (b0 - a0 + 1) as f32;
+                destino[i] = Some(t + da + (db - da) * f);
+            }
         }
     }
     destino
@@ -410,7 +553,7 @@ pub fn aplicar_dibujo(audio: &[[f32; 2]], sr: f32, a: &Analisis, notas: &[NotaVo
         let k = ((pos - centro) / paso_muestras).round();
         (k >= 0.0).then_some(k as usize)
     };
-    let mut salida = aplicar_destino_formantes(audio, sr, a, &destino, &formantes_por_tramo(a, notas));
+    let mut salida = aplicar_destino_mezcla(audio, sr, a, &destino, &formantes_por_tramo(a, notas), &absoluto_por_tramo(a, notas, dibujo));
     // Volumen: el de cada nota y el de las sibilancias, con bordes suaves (10 ms).
     let sib = if ajustes.sibilancias.abs() > 0.01 { sibilantes(audio, sr, a) } else { vec![] };
     if notas.iter().any(|x| x.ganancia.abs() > 0.01) || !sib.is_empty() {
@@ -452,15 +595,43 @@ pub fn formantes_por_tramo(a: &Analisis, notas: &[NotaVoz]) -> Vec<f32> {
     v
 }
 
+/// Cuánto manda el tono pedido «tal cual» en cada tramo (0..1): 1 donde se endereza, se quita
+/// vibrato, hay transición o se dibujó a mano (ahí el tono que sale tiene que ser exactamente la
+/// curva pedida); 0 donde solo se corre la nota (ahí se respeta el período real de la voz, que no
+/// tiene el ruido del análisis, y el cambio es fluido).
+pub fn absoluto_por_tramo(a: &Analisis, notas: &[NotaVoz], dibujo: &[Option<f32>]) -> Vec<f32> {
+    let mut v = vec![0.0f32; a.tono.len()];
+    for x in notas {
+        let peso = x.enderezar.max((1.0 - x.vibrato).abs()).clamp(0.0, 1.0);
+        let largo = x.fin.saturating_sub(x.inicio);
+        let entrada = if x.transicion > 0.0 { (x.transicion.clamp(0.0, 1.0) * largo as f32) as usize } else { 0 };
+        for (k, f) in v.iter_mut().enumerate().take(x.fin.min(a.tono.len())).skip(x.inicio) {
+            *f = if k - x.inicio < entrada { 1.0 } else { peso };
+        }
+    }
+    for (f, d) in v.iter_mut().zip(dibujo) {
+        if d.is_some() {
+            *f = 1.0;
+        }
+    }
+    v
+}
+
 /// Lleva el tono de `audio` (analizado en `a`) a `destino` (semitonos MIDI por tramo; `None` deja
 /// el tramo como está), con TD-PSOLA y mezcla suave solo donde cambia.
 pub fn aplicar_destino(audio: &[[f32; 2]], sr: f32, a: &Analisis, destino: &[Option<f32>]) -> Vec<[f32; 2]> {
-    aplicar_destino_formantes(audio, sr, a, destino, &[])
+    aplicar_destino_mezcla(audio, sr, a, destino, &[], &vec![1.0; a.tono.len()])
 }
 
 /// Como [`aplicar_destino`], y además corre los formantes `formantes` semitonos en cada tramo
 /// (vacío: sin cambio).
 pub fn aplicar_destino_formantes(audio: &[[f32; 2]], sr: f32, a: &Analisis, destino: &[Option<f32>], formantes: &[f32]) -> Vec<[f32; 2]> {
+    aplicar_destino_mezcla(audio, sr, a, destino, formantes, &vec![1.0; a.tono.len()])
+}
+
+/// Como [`aplicar_destino_formantes`], con `absoluto` por tramo (ver [`absoluto_por_tramo`]; vacío:
+/// todo relativo, solo correr).
+pub fn aplicar_destino_mezcla(audio: &[[f32; 2]], sr: f32, a: &Analisis, destino: &[Option<f32>], formantes: &[f32], absoluto: &[f32]) -> Vec<[f32; 2]> {
     let n = audio.len();
     if n == 0 {
         return Vec::new();
@@ -472,11 +643,27 @@ pub fn aplicar_destino_formantes(audio: &[[f32; 2]], sr: f32, a: &Analisis, dest
         (k >= 0.0).then_some(k as usize)
     };
     let formante = |k: usize| formantes.get(k).copied().unwrap_or(0.0);
+    let abs_en = |pos: f32| -> f32 {
+        let k = (((pos - centro) / paso_muestras).max(0.0)).round() as usize;
+        absoluto.get(k).copied().unwrap_or(0.0)
+    };
+    // Tono, destino y formantes entre dos tramos del análisis, interpolados: con el valor del tramo
+    // más cercano, la razón cambiaba de a saltos de 5 ms y la voz «temblaba» al moverse.
     let razon_en = |pos: f32| -> Option<(f32, f32, f32)> {
-        let k = cuadro(pos)?;
-        let (t, d) = (*a.tono.get(k)?, *destino.get(k)?);
-        let (t, d) = (t?, d?);
-        Some((midi_a_hz(t), 2f32.powf((d - t) / 12.0), 2f32.powf(formante(k) / 12.0)))
+        let f = ((pos - centro) / paso_muestras).max(0.0);
+        let k = f as usize;
+        let fr = f - k as f32;
+        let valores = |k: usize| -> Option<(f32, f32, f32)> {
+            let (t, d) = (a.tono.get(k).copied().flatten()?, destino.get(k).copied().flatten()?);
+            Some((t, d, formante(k)))
+        };
+        let (t, d, fm) = match (valores(k), valores(k + 1)) {
+            (Some(x), Some(y)) => (x.0 + (y.0 - x.0) * fr, x.1 + (y.1 - x.1) * fr, x.2 + (y.2 - x.2) * fr),
+            (Some(x), None) if fr < 0.5 => x,
+            (None, Some(y)) if fr >= 0.5 => y,
+            _ => return None,
+        };
+        Some((midi_a_hz(t), 2f32.powf((d - t) / 12.0), 2f32.powf(fm / 12.0)))
     };
     // Dónde cambia el tono (más de media centésima) o los formantes, ensanchado 10 ms a cada lado.
     let cambia: Vec<bool> = a
@@ -486,9 +673,36 @@ pub fn aplicar_destino_formantes(audio: &[[f32; 2]], sr: f32, a: &Analisis, dest
         .enumerate()
         .map(|(k, (t, d))| matches!((t, d), (Some(t), Some(d)) if (d - t).abs() > 0.005 || formante(k).abs() > 0.01))
         .collect();
+    // Se sintetiza la frase entera donde algo cambia (de silencio a silencio, más 20 ms): así el
+    // paso entre lo sintetizado y lo original cae donde no hay voz. Mezclarlos en medio de la voz,
+    // con la fase de cada uno, sonaba «aguado» al final de cada nota editada.
+    let cambia = {
+        let mut v = cambia;
+        let margen = (0.02 / a.paso_s).ceil() as usize;
+        let n_t = v.len();
+        let mut k = 0;
+        while k < n_t {
+            if !v[k] {
+                k += 1;
+                continue;
+            }
+            let (mut i, mut j) = (k, k);
+            while i > 0 && a.tono[i - 1].is_some() {
+                i -= 1;
+            }
+            while j + 1 < n_t && (v[j + 1] || a.tono[j + 1].is_some()) {
+                j += 1;
+            }
+            for x in v.iter_mut().take((j + margen + 1).min(n_t)).skip(i.saturating_sub(margen)) {
+                *x = true;
+            }
+            k = j + margen + 1;
+        }
+        v
+    };
     let mut salida = audio.to_vec();
     if cambia.iter().any(|c| *c) {
-        let sintesis = psola(audio, sr, &razon_en);
+        let sintesis = psola(audio, sr, &razon_en, &abs_en);
         // Mezcla: 1 donde cambia el tono, 0 donde no (rampas de 10 ms).
         let rampa = 0.010 * sr;
         let mut m = vec![0.0f32; n];
@@ -519,12 +733,33 @@ pub fn aplicar_destino_formantes(audio: &[[f32; 2]], sr: f32, a: &Analisis, dest
 /// período más largo (el original o el nuevo), así al bajar el tono no quedan huecos entre granos.
 /// `razon_en` da, en cada posición con voz, la fundamental, la razón de tono y la de formantes: con
 /// esta última, el grano se lee del original más rápido (formantes más arriba) o más lento.
-fn psola(audio: &[[f32; 2]], sr: f32, razon_en: &dyn Fn(f32) -> Option<(f32, f32, f32)>) -> Vec<[f32; 2]> {
+fn psola(audio: &[[f32; 2]], sr: f32, razon_en: &dyn Fn(f32) -> Option<(f32, f32, f32)>, abs_en: &dyn Fn(f32) -> f32) -> Vec<[f32; 2]> {
     let n = audio.len();
     let mut salida = vec![[0.0f32; 2]; n];
     let mut pesos = vec![0.0f32; n];
-    let mono: Vec<f32> = audio.iter().map(|f| f[0] + f[1]).collect();
-    let mut marcas: Vec<(usize, f32, f32, f32)> = Vec::new(); // (posición, período, razón, formantes)
+    // Las marcas se buscan en la voz filtrada (pasa bajos de ~900 Hz, dos polos, ida y vuelta para no
+    // correr la fase): con el ruido, la respiración y la reverberación de una toma real, el pico más
+    // alto de la onda cruda salta de un lugar a otro del período y eso suena «aguado».
+    let mono: Vec<f32> = {
+        let x: Vec<f32> = audio.iter().map(|f| f[0] + f[1]).collect();
+        let c = 1.0 - (-std::f32::consts::TAU * 900.0 / sr).exp();
+        let mut y = x.clone();
+        for _ in 0..2 {
+            let mut v = 0.0f32;
+            for s in y.iter_mut() {
+                v += (*s - v) * c;
+                *s = v;
+            }
+            let mut v = 0.0f32;
+            for s in y.iter_mut().rev() {
+                v += (*s - v) * c;
+                *s = v;
+            }
+        }
+        y
+    };
+    // Marcas de análisis: (posición con decimales, período nominal, razón, formantes, con voz).
+    let mut marcas: Vec<(f32, f32, f32, f32, bool)> = Vec::new();
     let mut pos = 0.0f32;
     while (pos as usize) < n {
         match razon_en(pos) {
@@ -532,46 +767,148 @@ fn psola(audio: &[[f32; 2]], sr: f32, razon_en: &dyn Fn(f32) -> Option<(f32, f32
                 let periodo = sr / f0;
                 let (a0, b0) = ((pos - periodo * 0.3).max(0.0) as usize, ((pos + periodo * 0.3) as usize).min(n - 1));
                 let pico = (a0..=b0).max_by(|&i, &j| mono[i].total_cmp(&mono[j])).unwrap_or(pos as usize);
-                marcas.push((pico, periodo, r, fm));
-                pos = (pico as f32 + periodo).max(pos + 1.0);
+                // El pico con decimales (parábola por los tres puntos): las marcas en muestras
+                // enteras temblaban media muestra de un período al otro.
+                let fino = if pico > 0 && pico + 1 < n {
+                    let (y0, y1, y2) = (mono[pico - 1], mono[pico], mono[pico + 1]);
+                    let den = y0 - 2.0 * y1 + y2;
+                    if den.abs() > 1e-12 { pico as f32 + (0.5 * (y0 - y2) / den).clamp(-0.5, 0.5) } else { pico as f32 }
+                } else {
+                    pico as f32
+                };
+                // Tono, razón y formantes en el lugar exacto de la marca (interpolados).
+                let (f0, r, fm) = razon_en(fino).unwrap_or((f0, r, fm));
+                marcas.push((fino, sr / f0, r, fm, true));
+                pos = (fino + periodo).max(pos + 1.0);
             }
             None => {
-                // Sin voz: grano fijo de 5 ms sin cambio de tono.
+                // Sin voz: grano fijo de 5 ms sin cambio de tono, sobre una grilla fija de 5 ms (la
+                // misma del análisis): así la frase siguiente empieza con las mismas marcas se
+                // calcule la región entera o solo esa frase.
                 let periodo = 0.005 * sr;
-                marcas.push((pos as usize, periodo, 1.0, 1.0));
-                pos += periodo;
+                // Solo en un silencio de verdad (30 ms o más, donde puede empezar una frase): en los
+                // huecos cortos dentro de la voz, las marcas siguen su cadena.
+                let silencio = (1..=6).all(|k| razon_en(pos + k as f32 * periodo).is_none());
+                let en_grilla = (pos / periodo).ceil() * periodo;
+                let p = if !silencio || en_grilla - pos < 0.5 { pos } else { en_grilla };
+                marcas.push((p, periodo, 1.0, 1.0, false));
+                pos = p + periodo;
             }
         }
     }
     if marcas.is_empty() {
         return audio.to_vec();
     }
-    let mut t_salida = marcas[0].0 as f32;
+    // Período real de cada marca: la distancia a sus vecinas (si también tienen voz). Separar los
+    // granos nuevos por el período del análisis en lugar del real hacía saltar el tono un poco en
+    // cada período.
+    let periodos: Vec<f32> = (0..marcas.len())
+        .map(|k| {
+            let (c, nominal, .., voz) = marcas[k];
+            if !voz {
+                return nominal;
+            }
+            // La distancia a la marca siguiente (o, en la última, a la anterior): con la razón en 1,
+            // cada grano cae justo donde estaba y lo que no se tocó sale idéntico al original.
+            let antes = k.checked_sub(1).map(|j| marcas[j]).filter(|m| m.4).map(|m| c - m.0);
+            let despues = marcas.get(k + 1).filter(|m| m.4).map(|m| m.0 - c);
+            let real = despues.or(antes).unwrap_or(nominal);
+            real.clamp(nominal * 0.7, nominal * 1.4)
+        })
+        .collect();
+    // Dónde empieza y termina el tramo con voz de cada marca (medio período antes de la primera y
+    // después de la última): un grano con voz no lee el original fuera de ese tramo. Si no, al final
+    // de una frase el grano copiaba el comienzo de la consonante que sigue (ruido) adelantado dentro
+    // de la voz, y se oía un pico.
+    let mut limites = vec![(f32::MIN, f32::MAX); marcas.len()];
+    let mut k = 0;
+    while k < marcas.len() {
+        if !marcas[k].4 {
+            k += 1;
+            continue;
+        }
+        let ini = k;
+        while k + 1 < marcas.len() && marcas[k + 1].4 {
+            k += 1;
+        }
+        let (desde, hasta) = (marcas[ini].0 - periodos[ini] * 0.5, marcas[k].0 + periodos[k] * 0.5);
+        for l in limites.iter_mut().take(k + 1).skip(ini) {
+            *l = (desde, hasta);
+        }
+        k += 1;
+    }
+    let mut t_salida = marcas[0].0;
     let mut j = 0usize;
+    let leer = |src: f32| -> Option<[f32; 2]> {
+        if src < 0.0 || src as usize + 1 >= n {
+            return None;
+        }
+        let (i0, fr) = (src as usize, src.fract());
+        let (x0, x1) = (audio[i0], audio[i0 + 1]);
+        Some([x0[0] + (x1[0] - x0[0]) * fr, x0[1] + (x1[1] - x0[1]) * fr])
+    };
     while (t_salida as usize) < n {
-        while j + 1 < marcas.len() && (marcas[j + 1].0 as f32) <= t_salida {
+        while j + 1 < marcas.len() && marcas[j + 1].0 <= t_salida {
             j += 1;
         }
-        let k = if j + 1 < marcas.len() && (marcas[j + 1].0 as f32 - t_salida) < (t_salida - marcas[j].0 as f32) { j + 1 } else { j };
-        let (centro_a, periodo, razon, fm) = marcas[k];
-        let nuevo = (periodo / razon).max(16.0);
-        let mitad = periodo.max(nuevo).ceil() as isize;
-        let ts = t_salida.round() as isize;
-        for o in -mitad..=mitad {
-            let dst = ts + o;
-            // Con formantes corridos se lee el grano a otra velocidad (interpolando).
-            let src = centro_a as f32 + o as f32 * fm;
-            if src < 0.0 || dst < 0 || src as usize + 1 >= n || dst as usize >= n {
+        let k = if j + 1 < marcas.len() && (marcas[j + 1].0 - t_salida) < (t_salida - marcas[j].0) { j + 1 } else { j };
+        let (centro_a, nominal, razon, fm, con_voz) = marcas[k];
+        // Sin voz no hay tono que cambiar: el grano va justo en su lugar (si quedó corrido después
+        // de una nota editada, la copia corrida del ruido se mezclaba con el original y hacía clic).
+        // Lo mismo con el primer grano de cada tramo con voz (después de un silencio o una
+        // consonante): la voz arranca justo en su lugar, sin un pedacito corrido que hacía clic.
+        let arranca = con_voz && k > 0 && !marcas[k - 1].4;
+        if !con_voz || arranca {
+            t_salida = centro_a;
+        }
+        // Los granos nuevos se separan por el período real de la voz dividido por la razón (fluido,
+        // sin el ruido del análisis) o, donde se endereza o se dibujó, por el del tono pedido (el
+        // tono que sale es exactamente la curva pedida); en el medio, una mezcla.
+        let periodo = periodos[k];
+        let alfa = abs_en(centro_a).clamp(0.0, 1.0);
+        let mut nuevo = ((periodo + (nominal - periodo) * alfa) / razon).max(16.0);
+        // Cuando el tono vuelve a ser el original, los granos se vuelven a alinear de a poco con las
+        // marcas del original (si no, quedaban corridos una fracción de período: detrás de lo
+        // editado la voz salía «saltando» y al juntarse con el original hacía un golpe).
+        // Solo donde se corre la nota (no donde se endereza o se copia una curva: ahí la razón
+        // anda cerca de 1 justamente para corregir, y alinear la desharía).
+        let dr = (razon - 1.0).abs();
+        if dr < 0.02
+            && alfa < 0.5
+            && let Some(sig) = marcas.get(k + 1)
+        {
+            let err = sig.0 - (t_salida + nuevo);
+            let ganancia = (1.0 - 2.0 * alfa) * if dr < 1e-4 { 1.0 } else { 0.5 * (1.0 - dr / 0.02) };
+            // Hasta un período o un paso de la grilla de 5 ms (al pasar de voz a silencio).
+            if err.abs() < periodo.max(0.0055 * sr) {
+                nuevo = (nuevo + err * ganancia).max(16.0);
+            }
+        }
+        // Grano de dos períodos del original (al bajar mucho el tono, hasta 1,5 del nuevo para que
+        // no queden huecos): más largo junta dos pulsos en un grano y suena a eco.
+        // Sin voz (ruido, consonantes) la ventana cubre siempre hasta el grano siguiente: si no,
+        // al realinear quedaba un hueco donde la suma de las ventanas no llegaba y el volumen caía a
+        // la mitad (un clic). Ahí no hay eco que evitar.
+        let mitad = if con_voz { periodo.max(nuevo * 0.75) } else { periodo.max(nuevo) };
+        // El grano va en su lugar exacto (con decimales): se lee el original interpolado.
+        let (d0, d1) = ((t_salida - mitad).ceil().max(0.0) as usize, ((t_salida + mitad).floor() as usize).min(n - 1));
+        for dst in d0..=d1 {
+            let o = dst as f32 - t_salida;
+            // Con formantes corridos se lee el grano a otra velocidad.
+            let src = centro_a + o * fm;
+            // Cerca del límite del tramo con voz el grano se apaga de a poco (cortarlo de golpe
+            // hacía un escalón: un clic).
+            let fundido = (periodo * 0.25).max(8.0);
+            let borde = ((src - limites[k].0).min(limites[k].1 - src) / fundido).clamp(0.0, 1.0);
+            if borde <= 0.0 {
                 continue;
             }
-            let w = 0.5 + 0.5 * (std::f32::consts::PI * o as f32 / (mitad as f32 + 1.0)).cos();
-            let (i0, fr) = (src as usize, src.fract());
-            let (x0, x1) = (audio[i0], audio[i0 + 1]);
-            let s = [x0[0] + (x1[0] - x0[0]) * fr, x0[1] + (x1[1] - x0[1]) * fr];
-            let d = &mut salida[dst as usize];
+            let Some(s) = leer(src) else { continue };
+            let w = (0.5 + 0.5 * (std::f32::consts::PI * o / (mitad + 1.0)).cos()) * borde;
+            let d = &mut salida[dst];
             d[0] += s[0] * w;
             d[1] += s[1] * w;
-            pesos[dst as usize] += w;
+            pesos[dst] += w;
         }
         t_salida += nuevo;
     }
@@ -708,9 +1045,244 @@ pub fn aplicar_con_tiempo(audio: &[[f32; 2]], sr: f32, a: &Analisis, notas: &[No
     if marcas.is_empty() { afinado } else { crate::estirar_por_tramos(&afinado, &marcas, sr) }
 }
 
+/// Todo lo de Matizar junto: tono por nota (deriva, vibrato, transición, volumen y formantes), la
+/// curva dibujada a mano, las sibilancias y después el tiempo (correr y alargar notas).
+pub fn matizar(audio: &[[f32; 2]], sr: f32, a: &Analisis, notas: &[NotaVoz], ajustes: &Ajustes, dibujo: &[Option<f32>], tiempos: &[TiempoNota]) -> Vec<[f32; 2]> {
+    let tono = notas.iter().any(|n| n.corregida()) || dibujo.iter().any(|d| d.is_some()) || ajustes.sibilancias.abs() > 0.01;
+    let afinado = if tono { aplicar_dibujo(audio, sr, a, notas, ajustes, dibujo) } else { audio.to_vec() };
+    let marcas = marcas_tiempo(a, notas, tiempos, sr);
+    if marcas.is_empty() { afinado } else { crate::estirar_por_tramos(&afinado, &marcas, sr) }
+}
+
+/// Si hay algo para aplicar.
+pub fn hay_cambios(notas: &[NotaVoz], ajustes: &Ajustes, dibujo: &[Option<f32>], tiempos: &[TiempoNota]) -> bool {
+    notas.iter().any(|n| n.corregida()) || dibujo.iter().any(|d| d.is_some()) || ajustes.sibilancias.abs() > 0.01 || tiempos.iter().any(|t| t.cambiado())
+}
+
+/// Qué tan periódica es la señal (1 = cada período igual al anterior): correlación normalizada
+/// entre un período y el siguiente, promediada en la parte del medio. Lo «roto» o «aguado»
+/// baja este número.
+pub fn periodicidad(audio: &[[f32; 2]], sr: f32) -> f32 {
+    let a = analizar(audio, sr);
+    let x: Vec<f32> = audio.iter().map(|f| f[0]).collect();
+    let mut suma = 0.0;
+    let mut n = 0;
+    for (k, t) in a.tono.iter().enumerate() {
+        let tiempo = k as f32 * a.paso_s;
+        let Some(t) = t else { continue };
+        if !(0.2..0.8 * (audio.len() as f32 / sr)).contains(&tiempo) {
+            continue;
+        }
+        let p = (sr / midi_a_hz(*t)).round() as usize;
+        let i0 = (tiempo * sr) as usize;
+        if i0 + 3 * p >= x.len() {
+            continue;
+        }
+        // Mejor correlación con lag cerca del período (±3 muestras).
+        let mejor = (p.saturating_sub(3)..=p + 3)
+            .map(|lag| {
+                let (mut xy, mut xx, mut yy) = (0.0f64, 0.0f64, 0.0f64);
+                for j in 0..2 * p {
+                    let (u, v) = (x[i0 + j] as f64, x[i0 + j + lag] as f64);
+                    xy += u * v;
+                    xx += u * u;
+                    yy += v * v;
+                }
+                (xy / (xx * yy).sqrt().max(1e-12)) as f32
+            })
+            .fold(f32::MIN, f32::max);
+        suma += mejor;
+        n += 1;
+    }
+    suma / n.max(1) as f32
+}
+
+/// La frase que contiene los tramos `inicio..fin`: se extiende hasta silencios de más de 150 ms
+/// (más que el hueco que todavía une dos notas), con 25 ms de margen. Calcular solo esa frase da lo
+/// mismo que calcular toda la región (la escucha en vivo la usa: con un tramo más chico, si empezaba
+/// en medio de lo ya editado, salía distinto y se oía un salto).
+pub fn frase_de(a: &Analisis, inicio: usize, fin: usize) -> (usize, usize) {
+    let n = a.tono.len();
+    let hueco = 30;
+    let mut i = inicio.min(n);
+    let mut sin_voz = 0;
+    while i > 0 && sin_voz < hueco {
+        i -= 1;
+        if a.tono[i].is_some() { sin_voz = 0 } else { sin_voz += 1 }
+    }
+    let mut j = fin.min(n);
+    sin_voz = 0;
+    while j < n && sin_voz < hueco {
+        if a.tono[j].is_some() { sin_voz = 0 } else { sin_voz += 1 }
+        j += 1;
+    }
+    // Quedarse con 5 tramos (25 ms) de silencio de cada lado.
+    let i = if i == 0 { 0 } else { (i + hueco).saturating_sub(5).min(inicio) };
+    let j = if j >= n { n } else { j.saturating_sub(hueco).saturating_add(5).max(fin).min(n) };
+    (i, j)
+}
+
+/// Cuánto tiembla el tono de `salida` contra el ideal (el de `entrada` más `corrimiento`
+/// semitonos), en centésimas: desvío típico del error, quitando su promedio. Los «saltitos» de
+/// frecuencia suben este número; 0 es perfecto.
+pub fn temblor(entrada: &[[f32; 2]], salida: &[[f32; 2]], sr: f32, corrimiento: f32) -> f32 {
+    let (a, b) = (analizar(entrada, sr), analizar(salida, sr));
+    let err: Vec<f32> = a.tono.iter().zip(&b.tono).filter_map(|(x, y)| Some((y.as_ref()? - x.as_ref()? - corrimiento) * 100.0)).filter(|e| e.abs() < 100.0).collect();
+    if err.len() < 4 {
+        return 0.0;
+    }
+    let m = err.iter().sum::<f32>() / err.len() as f32;
+    (err.iter().map(|e| (e - m) * (e - m)).sum::<f32>() / err.len() as f32).sqrt()
+}
+
 #[cfg(test)]
 mod pruebas {
     use super::*;
+
+    /// Mueve una nota sola y mira cuánto cambió el resto de la frase (lejos de la nota): tiene que
+    /// quedar igual al original. Si no, queda una «estela» de saltos detrás de lo editado.
+    fn estela(audio: &[[f32; 2]], sr: f32) -> f32 {
+        let a = analizar(audio, sr);
+        let mut ns = notas(&a);
+        assert!(ns.len() >= 3, "{}", ns.len());
+        ns[0].mover = 2.0;
+        let salida = aplicar(audio, sr, &a, &ns, &Ajustes::default());
+        // Desde 150 ms después de la nota movida hasta el final de la frase.
+        let desde = ((ns[0].fin as f32 * a.paso_s + 0.15) * sr) as usize;
+        let hasta = ((ns.last().unwrap().fin as f32 * a.paso_s) * sr) as usize;
+        let (mut dif, mut ref_) = (0.0f64, 0.0f64);
+        for i in desde..hasta.min(audio.len()) {
+            dif += ((salida[i][0] - audio[i][0]) as f64).powi(2);
+            ref_ += (audio[i][0] as f64).powi(2);
+        }
+        (dif / ref_.max(1e-12)).sqrt() as f32
+    }
+
+    #[test]
+    fn lo_que_no_se_toco_queda_igual() {
+        let sr = 48_000.0;
+        // Do, mi, sol, do pegados (una frase) con vibrato.
+        let audio = voz(|t| [261.63, 329.63, 392.0, 523.25][((t / 0.35) as usize).min(3)] * (1.0 + 0.01 * (std::f32::consts::TAU * 5.0 * t).sin()), 1.4, sr);
+        let e = estela(&audio, sr);
+        eprintln!("estela detrás de la nota movida: {:.5} (0 = idéntico)", e);
+        assert!(e < 0.01, "lo que no se tocó cambió: {e:.4}");
+    }
+
+    #[test]
+    fn la_frase_sola_suena_igual_que_toda_la_region() {
+        let sr = 48_000.0;
+        // Dos frases (do-mi-sol y sol-mi) separadas por 0,3 s de silencio.
+        let f = |t: f32| -> f32 { if t < 1.05 { [261.63f32, 329.63, 392.0][((t / 0.35) as usize).min(2)] } else if t < 1.35 { 0.0 } else { [392.0f32, 329.63][(((t - 1.35) / 0.35) as usize).min(1)] } };
+        let mut audio = voz(|t| f(t).max(100.0), 2.05, sr);
+        for (i, x) in audio.iter_mut().enumerate() {
+            if f(i as f32 / sr) == 0.0 {
+                *x = [0.0, 0.0];
+            }
+        }
+        let a = analizar(&audio, sr);
+        let mut ns = notas(&a);
+        assert!(ns.len() >= 4, "{}", ns.len());
+        // Dos notas seguidas movidas en la primera frase y una en la segunda.
+        ns[0].mover = 0.4;
+        ns[1].mover = 0.4;
+        ns[3].mover = -0.6;
+        let destino = curva_destino(&a, &ns);
+        let todo = aplicar_destino_mezcla(&audio, sr, &a, &destino, &[], &absoluto_por_tramo(&a, &ns, &[]));
+        let paso = a.paso_s * sr;
+        for k in [1, 3] {
+            let (k0, k1) = frase_de(&a, ns[k].inicio, ns[k].fin);
+            let (s0, s1) = ((k0 as f32 * paso) as usize, ((k1 as f32 * paso) as usize).min(audio.len()));
+            let sub = Analisis { paso_s: a.paso_s, tono: a.tono[k0..k1].to_vec(), energia: a.energia[k0..k1].to_vec() };
+            let tramo = aplicar_destino_mezcla(&audio[s0..s1], sr, &sub, &destino[k0..k1], &[], &absoluto_por_tramo(&a, &ns, &[])[k0..k1]);
+            let (n0, n1) = ((ns[k].inicio as f32 * paso) as usize - s0, (ns[k].fin as f32 * paso) as usize - s0);
+            let (mut dif, mut r) = (0.0f64, 0.0f64);
+            for j in n0..n1.min(tramo.len()) {
+                dif += ((tramo[j][0] - todo[s0 + j][0]) as f64).powi(2);
+                r += (todo[s0 + j][0] as f64).powi(2);
+            }
+            let e = (dif / r.max(1e-12)).sqrt();
+            assert!(e < 0.01, "nota {k}: la frase sola difiere {e:.3}");
+        }
+    }
+
+    #[test]
+    fn corrige_saltos_de_octava_largos_y_respeta_los_cantados() {
+        // 100 tramos en 64, 40 una octava arriba (falso) y vuelve, 60 más, y al final 30 arriba.
+        let mut t: Vec<Option<f32>> = vec![];
+        t.extend((0..100).map(|_| Some(64.0)));
+        t.extend((0..40).map(|_| Some(76.0)));
+        t.extend((0..60).map(|_| Some(64.2)));
+        t.extend((0..30).map(|_| Some(76.1)));
+        corregir_octavas(&mut t);
+        assert!(t.iter().flatten().all(|v| (v - 64.0).abs() < 0.5), "quedó un salto de octava");
+        // Un salto de octava cantado y sostenido (1 s) se respeta.
+        let mut c: Vec<Option<f32>> = (0..200).map(|_| Some(60.0)).chain((0..200).map(|_| Some(72.0))).collect();
+        corregir_octavas(&mut c);
+        assert!((c[350].unwrap() - 72.0).abs() < 0.1 && (c[50].unwrap() - 60.0).abs() < 0.1);
+    }
+
+    #[test]
+    fn un_salto_falso_al_final_de_la_frase_se_quita() {
+        let sr = 48_000.0;
+        let audio = voz(|_| 220.0, 0.8, sr);
+        let mut a = analizar(&audio, sr);
+        let n = a.tono.len();
+        let ultimo = (0..n).rev().find(|&k| a.tono[k].is_some()).unwrap();
+        // Un salto de una octava en el medio (3 tramos) y otro en los últimos 3 tramos.
+        let medio = n / 2;
+        for k in medio..medio + 3 {
+            a.tono[k] = a.tono[k].map(|t| t + 12.0);
+        }
+        for k in ultimo - 2..=ultimo {
+            a.tono[k] = a.tono[k].map(|t| t + 9.0);
+        }
+        limpiar(&mut a);
+        let base = hz_a_midi(220.0);
+        assert!(a.tono.iter().flatten().all(|t| (t - base).abs() < 1.0), "quedó un salto: {:?}", a.tono.iter().flatten().fold(0.0f32, |m, t| m.max((t - base).abs())));
+    }
+
+    #[test]
+    fn dos_notas_pegadas_movidas_no_vuelven_al_original_entre_ellas() {
+        let sr = 48_000.0;
+        // Do y re pegados, 0,4 s cada uno.
+        let audio = voz(|t| if t < 0.4 { 261.63 } else { 293.66 }, 0.8, sr);
+        let a = analizar(&audio, sr);
+        let mut ns = notas(&a);
+        assert_eq!(ns.len(), 2, "{ns:?}");
+        ns.iter_mut().for_each(|n| n.mover = 2.0);
+        let d = curva_destino(&a, &ns);
+        // Entre el medio de la primera y el medio de la segunda, la corrección nunca baja de 1,5.
+        let (i, j) = ((ns[0].inicio + ns[0].fin) / 2, (ns[1].inicio + ns[1].fin) / 2);
+        let peor = (i..j).filter_map(|k| Some(d[k]? - a.tono[k]?)).fold(f32::MAX, f32::min);
+        assert!(peor > 1.5, "entre las notas la corrección baja a {peor:.2}");
+    }
+
+    #[test]
+    fn matizar_junta_dibujo_y_tiempo() {
+        let sr = 48_000.0;
+        let audio = voz(|_| 220.0, 1.0, sr);
+        let a = analizar(&audio, sr);
+        let notas = notas(&a);
+        assert!(!notas.is_empty());
+        // Sin cambios: el mismo audio.
+        let igual = matizar(&audio, sr, &a, &notas, &Ajustes::default(), &[], &[]);
+        assert_eq!(igual.len(), audio.len());
+        assert!(!hay_cambios(&notas, &Ajustes::default(), &[], &[]));
+        // Dibujo dos semitonos arriba en el medio y la nota alargada 10 tramos.
+        let mut dibujo = vec![None; a.tono.len()];
+        let (i, j) = ((0.3 / a.paso_s) as usize, (0.7 / a.paso_s) as usize);
+        for d in &mut dibujo[i..j] {
+            *d = Some(hz_a_midi(220.0) + 2.0);
+        }
+        let mut tiempos = vec![TiempoNota::default(); notas.len()];
+        tiempos[0].alargar = 10;
+        assert!(hay_cambios(&notas, &Ajustes::default(), &dibujo, &tiempos));
+        let salida = matizar(&audio, sr, &a, &notas, &Ajustes::default(), &dibujo, &tiempos);
+        let b = analizar(&salida, sr);
+        let m = mediana(&b, 0.4, 0.6);
+        assert!((m - (hz_a_midi(220.0) + 2.0)).abs() < 0.15, "el dibujo sube dos semitonos: {m}");
+        assert!(salida.len() >= audio.len(), "alargar no acorta el audio");
+    }
 
     /// Voz de prueba: pulsos glotales (diente de sierra suavizado) con dos formantes fijos.
     fn voz(f0: impl Fn(f32) -> f32, segundos: f32, sr: f32) -> Vec<[f32; 2]> {
@@ -825,6 +1397,62 @@ mod pruebas {
             peso += c.norm();
         }
         suma / peso
+    }
+
+    /// Voz con vibrato y tres formantes: más parecida a una voz real que un tono fijo.
+    fn voz_rica(segundos: f32, sr: f32) -> Vec<[f32; 2]> {
+        let n = (segundos * sr) as usize;
+        let mut fase = 0.0f32;
+        let mut res = [(0.0f32, 0.0f32); 3];
+        (0..n)
+            .map(|i| {
+                let t = i as f32 / sr;
+                let f0 = 196.0 * (1.0 + 0.012 * (std::f32::consts::TAU * 5.5 * t).sin());
+                fase = (fase + f0 / sr).fract();
+                let mut x = (1.0 - fase).powi(4) - 0.2;
+                let mut y = 0.0;
+                for (k, (fc, r)) in [(650.0f32, 0.985f32), (1100.0, 0.98), (2600.0, 0.97)].iter().enumerate() {
+                    let w = std::f32::consts::TAU * fc / sr;
+                    let (y1, y2) = res[k];
+                    let v = x + 2.0 * r * w.cos() * y1 - r * r * y2;
+                    res[k] = (v, y1);
+                    y += v / (k as f32 + 1.0);
+                    x *= 0.6;
+                }
+                let v = y * 0.02;
+                [v, v]
+            })
+            .collect()
+    }
+
+    #[test]
+    fn el_tono_corrido_no_tiembla() {
+        let sr = 48_000.0;
+        for (nombre, audio) in [("fija", voz(|_| 196.0, 1.2, sr)), ("vibrato", voz_rica(1.2, sr))] {
+            let a = analizar(&audio, sr);
+            for st in [0.37f32, 3.0, -3.0] {
+                let destino: Vec<Option<f32>> = a.tono.iter().map(|t| t.map(|t| t + st)).collect();
+                let salida = aplicar_destino_mezcla(&audio, sr, &a, &destino, &[], &[]);
+                let t = temblor(&audio, &salida, sr, st);
+                eprintln!("temblor {nombre} {st:+.2} st: {t:.2} centésimas");
+                assert!(t < 4.0, "{nombre} {st:+.2}: {t:.2} centésimas");
+            }
+        }
+    }
+
+    #[test]
+    fn cambiar_el_tono_no_rompe_la_voz() {
+        let sr = 48_000.0;
+        let audio = voz_rica(1.5, sr);
+        let a = analizar(&audio, sr);
+        let base = periodicidad(&audio, sr);
+        for corrimiento in [0.3f32, 2.0, -2.0, 5.0, -5.0] {
+            let destino: Vec<Option<f32>> = a.tono.iter().map(|t| t.map(|t| t + corrimiento)).collect();
+            let salida = aplicar_destino(&audio, sr, &a, &destino);
+            let p = periodicidad(&salida, sr);
+            eprintln!("calidad {corrimiento:+.1} st: periodicidad {p:.4} (original {base:.4})");
+            assert!(p > base - 0.02, "{corrimiento:+.1} st: {p:.4} contra {base:.4}");
+        }
     }
 
     #[test]

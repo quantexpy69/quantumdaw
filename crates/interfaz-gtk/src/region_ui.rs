@@ -435,7 +435,7 @@ pub fn menu(e: &Rc<App>, k: usize, j: usize, sobre: &impl IsA<gtk::Widget>, x: f
             let _ = s2.activate_action("app.abrir-editor-audio", None);
         }));
         let s3: gtk::Widget = sobre.clone().upcast();
-        items.push(opcion("audio-input-microphone-symbolic", "Afinar la voz…", "", move || {
+        items.push(opcion("audio-input-microphone-symbolic", "Matizar la voz…", "", move || {
             let _ = s3.activate_action("app.abrir-afinacion", None);
         }));
         items.push(opcion("view-dual-symbolic", "Separar en pistas (IA)…", "", con(Box::new(move |e| crate::separar_ui::abrir(e, k, j)))));

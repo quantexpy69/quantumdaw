@@ -33,6 +33,8 @@ mod sync_ui;
 mod afinacion_ui;
 mod color_ui;
 mod suave;
+mod medir;
+mod onda;
 
 use gtk::prelude::*;
 use gtk::{Align, Application, ApplicationWindow, Box as Caja, Button, CssProvider, Image, Label, Orientation, ToggleButton, gdk, gio, glib};
@@ -203,6 +205,12 @@ button.azul { background: #1877F2; color: #FFFFFF; font-weight: 700; }
 .pestanas-chicas button { padding: 2px 7px; font-size: 10.5px; min-width: 0; }
 .pestanas button:checked, .pestanas-chicas button:checked { background: #1877F2; color: #FFFFFF; }
 .rack-titulo { font-size: 11px; font-weight: 800; letter-spacing: 1px; color: #8A8A8A; margin-top: 4px; }
+/* Matizar: barra de herramientas clara, botones solo con ícono, grandes y separados. */
+.matizar-herramientas { background: #D9DCE1; border-radius: 4px; padding: 5px 6px; margin-top: 2px; }
+.matizar-herramientas separator { background: #AEB4BC; min-width: 1px; }
+button.matizar-herr { min-width: 38px; min-height: 34px; padding: 0; border-radius: 4px; background: #F4F5F7; color: #2B2F36; border: 1px solid #B9BEC6; box-shadow: none; }
+button.matizar-herr:hover { background: #FFFFFF; }
+button.matizar-herr:checked { background: #E8823A; color: #FFFFFF; border-color: #9A5520; }
 .fx-tarjeta { background: #2F2F2F; border: 1px solid rgba(255,255,255,0.09); border-radius: 3px; box-shadow: 0 2px 8px rgba(0,0,0,0.35); }
 .fx-cabecera { border-radius: 3px 9px 0 0; padding: 3px 4px; min-height: 28px; }
 .fx-nombre { font-weight: 800; font-size: 12.5px; color: white; text-shadow: 0 1px 1px rgba(0,0,0,0.4); }
@@ -1299,7 +1307,7 @@ fn menus() -> gio::Menu {
         seccion(&[("Cuantizar", "app.cuantizar"), ("Cuantizar inicio y final", "app.cuantizar-todo"), ("Teclado virtual", "app.teclado-virtual"), ("Editor de patrones", "app.abrir-patron")]),
     ]));
     barra.append_submenu(Some("Audio"), &menu(&[
-        seccion(&[("Afinar la voz (región elegida)", "app.abrir-afinacion"), ("QUANTUM Sync: igualar voces…", "app.sync")]),
+        seccion(&[("Matizar la voz (región elegida)", "app.abrir-afinacion"), ("QUANTUM Sync: igualar voces…", "app.sync")]),
         seccion(&[("Separar en pistas con IA (región elegida)…", "app.separar")]),
     ]));
     let ver = menu(&[
@@ -1816,7 +1824,7 @@ fn construir(app: &Application) {
     let ed_audio = editor_audio::EditorAudio::nuevo(&estado);
     abajo_pila.add_titled(&ed_audio.raiz, Some("audio"), "Audio");
     let afinacion = afinacion_ui::Afinacion::nueva(&estado);
-    abajo_pila.add_titled(&afinacion.raiz, Some("afinacion"), "Afinación");
+    abajo_pila.add_titled(&afinacion.raiz, Some("afinacion"), "Matizar");
     let rack = rack::Rack::nuevo(&estado);
     abajo_pila.add_titled(&rack.raiz, Some("efectos"), "Efectos");
     let teclado = teclado::Teclado::nuevo(&estado);
@@ -2235,8 +2243,12 @@ fn construir(app: &Application) {
         });
     }
     for (nombre, adelante) in [("deshacer", false), ("rehacer", true)] {
-        let (e, avisar, l) = (estado.clone(), avisar.clone(), lista.clone());
+        let (e, avisar, l, mat) = (estado.clone(), avisar.clone(), lista.clone(), afinacion.clone());
         accion(nombre, Box::new(move || {
+            // Con Matizar enfocado, Ctrl+Z deshace lo editado ahí (las notas), no la canción.
+            if mat.deshacer(adelante) {
+                return;
+            }
             let hecho = if adelante { e.volver(&e.adelante, &e.atras) } else { e.volver(&e.atras, &e.adelante) };
             if hecho {
                 mostrar_pistas(&l, &e);
@@ -3184,7 +3196,7 @@ fn construir(app: &Application) {
         let ultimo_midi = Cell::new(std::time::Instant::now());
         let apagar_en = Cell::new(std::time::Instant::now());
         let titulo_previo = RefCell::new(String::new());
-        glib::timeout_add_local(std::time::Duration::from_millis(33), move || {
+        glib::timeout_add_local(std::time::Duration::from_millis(33), move || crate::medir::tiempo("tick del programa", || {
             // Canción leída en otro hilo: al motor y a la vista.
             let llego = e.cargando.borrow().as_ref().and_then(|rx| rx.try_recv().ok());
             if let Some((dir, r)) = llego {
@@ -3547,7 +3559,7 @@ fn construir(app: &Application) {
                 ed_audio.tick();
             }
             if afinacion.raiz.is_mapped() {
-                afinacion.tick();
+                crate::medir::tiempo("matizar (tick)", || afinacion.tick());
             }
             if patron.raiz.is_mapped() {
                 patron.tick();
@@ -3568,6 +3580,10 @@ fn construir(app: &Application) {
             }
             let ahora = (pos, sonando, e.bpm.get(), e.metrica.get());
             let antes = previo.replace(ahora);
+            // El cursor del arreglo se sigue cuadro a cuadro solo mientras suena o si cambió.
+            if sonando || ahora.0 != antes.0 {
+                arr.despertar();
+            }
             if ahora == antes {
                 return glib::ControlFlow::Continue;
             }
@@ -3592,7 +3608,7 @@ fn construir(app: &Application) {
                 if sonando { play.add_css_class("sonando") } else { play.remove_css_class("sonando") }
             }
             glib::ControlFlow::Continue
-        });
+        }));
     }
 
     // El inicio: un recuadro redondeado aparte. Al arrancar se muestra solo (el escritorio lo
@@ -3605,6 +3621,7 @@ fn construir(app: &Application) {
         if !con_inicio || captura {
             ventana.present();
         }
+        medir::iniciar(ventana.upcast_ref());
         let ini = gtk::Window::builder().application(app).title("QUANTUM").decorated(false).modal(false).default_width(1040).default_height(700).build();
         if captura {
             ini.set_transient_for(Some(&ventana));

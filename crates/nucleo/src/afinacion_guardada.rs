@@ -17,6 +17,12 @@ pub struct Guardado {
     /// Cada nota: inicio, fin, centro, mover, enderezar, vibrato, transición, ganancia, correr,
     /// alargar y formantes. Los archivos de antes tienen 10 valores (sin formantes).
     pub notas: Vec<Vec<f64>>,
+    /// Matizar: la curva de tono dibujada a mano (MIDI por tramo del análisis; `None` sin dibujo).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dibujo: Vec<Option<f32>>,
+    /// Matizar: volumen de las sibilancias (dB).
+    #[serde(default)]
+    pub sibilancias: f32,
 }
 
 pub fn ruta(dir: &Path, archivo: &str) -> PathBuf {
@@ -66,7 +72,7 @@ mod pruebas {
         n.vibrato = 0.5;
         n.formante = -2.5;
         let t = TiempoNota { correr: 4, alargar: -6 };
-        let g = Guardado { original: "Audio Files/voz.wav".into(), offset: 48_000, len: 96_000, notas: de_notas(&[n.clone()], &[t]) };
+        let g = Guardado { original: "Audio Files/voz.wav".into(), offset: 48_000, len: 96_000, notas: de_notas(&[n.clone()], &[t]), dibujo: vec![None, Some(62.5)], sibilancias: -6.0 };
         guardar(&dir, "Audio Files/voz afinada 120000.wav", &g).unwrap();
         let leido = cargar(&dir, "Audio Files/voz afinada 120000.wav").unwrap();
         assert_eq!(leido, g);

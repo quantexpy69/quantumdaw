@@ -85,7 +85,7 @@ pub enum Efecto {
 /// (clave, nombre, qué hace, detalle).
 pub const HERRAMIENTAS: [(&str, &str, &str, &str); 3] = [
     ("sync", "QUANTUM Sync (igualar voces)", "Iguala dobles y coros a una voz guía: los mueve para que canten a tiempo y copien su afinación (las armonías conservan su nota). Toda la pista, un rango marcado o el loop, con las ondas antes y después. Se abre en su ventana (no va en la cadena de efectos).", "Voz · ventana"),
-    ("afinacion", "QUANTUM Afinación de voz", "Corrige la afinación de la región de audio elegida nota por nota: mover notas, llevarlas a la escala, enderezar la deriva y ajustar el vibrato, sin cambiar el timbre. Se abre en el panel de abajo.", "Voz · panel"),
+    ("afinacion", "QUANTUM Matizar", "Editor de voz nota por nota: tono, tiempo, deriva, vibrato, transiciones, volumen, formantes, sibilantes y curva dibujada a mano, con zoom hasta el detalle. Se abre en el panel de abajo.", "Voz · panel"),
     ("separar", "QUANTUM Separar en pistas (IA)", "Separa la región de audio elegida en voz, batería, bajo, guitarra, piano y otros, cada uno en su pista. Se abre en su ventana.", "IA · ventana"),
 ];
 

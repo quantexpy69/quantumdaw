@@ -234,15 +234,7 @@ impl Biblioteca {
                 }
             });
             b.area_onda.add_controller(clic);
-            let w = Rc::downgrade(&b);
-            b.area_onda.add_tick_callback(move |a, _| {
-                if let Some(b) = w.upgrade()
-                    && b.e.motor.as_ref().is_some_and(|m| m.motor.preview.load().is_some())
-                {
-                    a.queue_draw();
-                }
-                glib::ControlFlow::Continue
-            });
+            // La onda se redibuja cuadro a cuadro solo mientras suena (ver `reproducir`).
         }
 
         // Accesos rápidos: subir, la canción, Música, Inicio y Proyectos.
@@ -444,6 +436,13 @@ impl Biblioteca {
         m.motor.preview_pos.store(pos, Relaxed);
         m.motor.preview.store(Some(audio));
         self.area_onda.queue_draw();
+        // Mientras suena, el cursor de la onda avanza cuadro a cuadro; cuando termina, se duerme
+        // (antes pedía cuadros todo el tiempo, aunque no sonara nada).
+        let motor = m.motor.clone();
+        self.area_onda.add_tick_callback(move |a, _| {
+            a.queue_draw();
+            if motor.preview.load().is_some() { glib::ControlFlow::Continue } else { glib::ControlFlow::Break }
+        });
     }
 
     /// La onda del audio del reproductor: lo ya escuchado en azul, el resto en gris, y el cursor.
