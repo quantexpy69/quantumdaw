@@ -2,7 +2,11 @@
 //! tocarlo), rejilla de compases y semicorcheas, y las notas con su velocidad como color.
 //! - Doble clic en un lugar vacío: nota nueva (con imán a la rejilla); un clic solo no escribe nada
 //!   (suelta la selección). Arrastrar una nota: moverla (tiempo y tono) junto con las demás
-//!   elegidas; desde su borde derecho: alargarlas o acortarlas.
+//!   elegidas; desde su borde derecho o izquierdo (el cursor cambia a ↔): alargarlas o acortarlas
+//!   por ese lado, con el final o el inicio en la rejilla.
+//! - Rejilla (arriba a la derecha): 1/4, 1/8, 1/16, 1/32, tresillos o libre. Mover, estirar y las
+//!   notas nuevas se pegan a ella; Mayús mientras se arrastra la suelta. «Cuantizar» (Q; Mayús+Q
+//!   también los finales) lleva las notas elegidas, o todas, a la rejilla.
 //! - Selección: clic en una nota la elige; Ctrl+clic suma o quita; Ctrl+arrastrar en un lugar vacío
 //!   elige con un rectángulo; Ctrl+A todas; Esc ninguna.
 //! - Con notas elegidas: flechas arriba/abajo transponen (Mayús: octava), izquierda/derecha mueven
@@ -48,10 +52,25 @@ enum ArrVel {
     Recta { desde: (f64, f64), originales: Vec<u8> },
 }
 
+/// Parte de una nota bajo el mouse: el cuerpo (mover) o uno de sus bordes (estirar por ese lado).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Zona {
+    Cuerpo,
+    Izquierdo,
+    Derecho,
+}
+
+/// Divisiones de la rejilla: (nombre, notas por redonda, tresillo). `None`: libre.
+const REJILLAS: [(&str, Option<(f64, bool)>); 7] =
+    [("1/4", Some((4.0, false))), ("1/8", Some((8.0, false))), ("1/16", Some((16.0, false))), ("1/32", Some((32.0, false))), ("1/8 T", Some((8.0, true))), ("1/16 T", Some((16.0, true))), ("Libre", None)];
+/// La de semicorcheas, al abrir.
+const REJILLA_INICIAL: usize = 2;
+
 /// Qué se está arrastrando: las notas elegidas como empezaron (`movidas`), las demás (`fijas`), la
-/// nota que se tomó con el mouse (`ancla`), si es el borde (alargar) y la última tecla que sonó.
+/// nota que se tomó con el mouse (`ancla`), qué parte de ella (mover o un borde) y la última tecla
+/// que sonó.
 struct Arrastre {
-    borde: bool,
+    zona: Zona,
     fijas: Vec<Note>,
     movidas: Vec<Note>,
     ancla: Note,
@@ -69,6 +88,8 @@ pub struct Roll {
     offx: Cell<f64>,
     arriba: Cell<f64>,
     arrastre: RefCell<Option<Arrastre>>,
+    /// Rejilla elegida (índice en `REJILLAS`).
+    rejilla: Cell<usize>,
     /// Índices (en la lista ordenada de notas) de las notas elegidas.
     sel: RefCell<BTreeSet<usize>>,
     /// Rectángulo de selección mientras se arrastra: (x0, y0, x1, y1).
@@ -101,16 +122,51 @@ impl Roll {
         let titulo = gtk::Label::new(Some("Elige una región MIDI (doble clic) para editar sus notas."));
         titulo.add_css_class("info");
         titulo.set_halign(gtk::Align::Start);
-        titulo.set_margin_start(10);
-        titulo.set_margin_bottom(4);
-        raiz.append(&titulo);
+        titulo.set_hexpand(true);
+        titulo.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        let barra = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        barra.set_margin_start(10);
+        barra.set_margin_end(10);
+        barra.set_margin_bottom(4);
+        barra.append(&titulo);
+        let etiqueta = gtk::Label::new(Some("Rejilla"));
+        etiqueta.add_css_class("info");
+        barra.append(&etiqueta);
+        let nombres: Vec<&str> = REJILLAS.iter().map(|r| r.0).collect();
+        let lista_rejilla = gtk::DropDown::from_strings(&nombres);
+        lista_rejilla.set_selected(REJILLA_INICIAL as u32);
+        lista_rejilla.set_tooltip_text(Some("Rejilla del piano roll: mover, estirar, notas nuevas y cuantizar se pegan a ella (Mayús al arrastrar: libre)"));
+        barra.append(&lista_rejilla);
+        let boton_cuantizar = gtk::Button::with_label("Cuantizar");
+        boton_cuantizar.add_css_class("chico");
+        boton_cuantizar.set_tooltip_text(Some("Lleva el inicio de las notas elegidas (o de todas) a la rejilla (Q; Mayús+Q: también el final)"));
+        barra.append(&boton_cuantizar);
+        raiz.append(&barra);
         let area = gtk::DrawingArea::new();
         area.set_vexpand(true);
         area.set_hexpand(true);
         area.set_focusable(true);
         raiz.append(&area);
-        let r = Rc::new(Self { raiz, area, titulo, zoom: Cell::new(120.0), alto_nota: Cell::new(ALTO_NOTA), offx: Cell::new(0.0), arriba: Cell::new(84.0), arrastre: RefCell::new(None), sel: RefCell::new(BTreeSet::new()), caja: Cell::new(None), copia: RefCell::new(Vec::new()), copia_desde: Cell::new(0), previa: Cell::new(None), vel_arr: RefCell::new(None), vel_ini: Cell::new((0.0, 0.0)), yo: RefCell::new(std::rc::Weak::new()), e: e.clone() });
+        let r = Rc::new(Self { raiz, area, titulo, zoom: Cell::new(120.0), alto_nota: Cell::new(ALTO_NOTA), offx: Cell::new(0.0), arriba: Cell::new(84.0), arrastre: RefCell::new(None), rejilla: Cell::new(REJILLA_INICIAL), sel: RefCell::new(BTreeSet::new()), caja: Cell::new(None), copia: RefCell::new(Vec::new()), copia_desde: Cell::new(0), previa: Cell::new(None), vel_arr: RefCell::new(None), vel_ini: Cell::new((0.0, 0.0)), yo: RefCell::new(std::rc::Weak::new()), e: e.clone() });
         *r.yo.borrow_mut() = Rc::downgrade(&r);
+        {
+            let w = Rc::downgrade(&r);
+            lista_rejilla.connect_selected_notify(move |d| {
+                if let Some(r) = w.upgrade() {
+                    r.rejilla.set((d.selected() as usize).min(REJILLAS.len() - 1));
+                    r.area.queue_draw();
+                    r.area.grab_focus();
+                }
+            });
+            let w = Rc::downgrade(&r);
+            boton_cuantizar.connect_clicked(move |_| {
+                if let Some(r) = w.upgrade() {
+                    let t = r.cuantizar(false);
+                    r.avisar(t);
+                    r.area.grab_focus();
+                }
+            });
+        }
         Self::conectar(&r);
         r
     }
@@ -132,6 +188,29 @@ impl Roll {
         let (n, d) = self.e.metrica.get();
         let compas = 60.0 / self.e.bpm.get() as f64 * 4.0 / d as f64 * n as f64 * self.sr();
         compas / (n as f64 * 16.0 / d as f64)
+    }
+
+    /// Frames de un paso de la rejilla elegida (`None`: libre).
+    fn rejilla_frames(&self) -> Option<f64> {
+        let (div, tresillo) = REJILLAS[self.rejilla.get()].1?;
+        let negra = 60.0 / self.e.bpm.get().max(1.0) as f64 * self.sr();
+        Some(negra * 4.0 / div * if tresillo { 2.0 / 3.0 } else { 1.0 })
+    }
+
+    /// Lleva `f` (frames) a la línea de la rejilla más cercana; sin rejilla (o `libre`), lo deja.
+    fn a_rejilla(&self, f: f64, libre: bool) -> f64 {
+        match self.rejilla_frames() {
+            Some(g) if !libre => (f / g).round() * g,
+            _ => f,
+        }
+    }
+
+    /// Largo mínimo de una nota al acortarla: un paso de la rejilla (o una fusa, sin rejilla).
+    fn largo_minimo(&self, libre: bool) -> f64 {
+        match self.rejilla_frames() {
+            Some(g) if !libre => g,
+            _ => self.paso() / 4.0,
+        }
     }
 
     /// Frame relativo al origen de la región bajo x, y tecla bajo y.
@@ -260,8 +339,8 @@ impl Roll {
             ("Copiar", "Ctrl+C", hay, |r| r.copiar(false)),
             ("Pegar en el cursor", "Ctrl+V", hay_copia, |r| r.pegar()),
             ("Duplicar a continuación", "Ctrl+D", hay, |r| r.duplicar()),
-            ("Cuantizar el inicio", "", hay, |r| r.cuantizar(false)),
-            ("Cuantizar inicio y final", "", hay, |r| r.cuantizar(true)),
+            ("Cuantizar el inicio", "Q", hay, |r| r.cuantizar(false)),
+            ("Cuantizar inicio y final", "Mayús+Q", hay, |r| r.cuantizar(true)),
             ("Subir una octava", "Mayús+↑", hay, |r| if r.transformar(false, |n| n.key = (n.key as i32 + 12).min(127) as u8) { "Una octava arriba" } else { "" }),
             ("Bajar una octava", "Mayús+↓", hay, |r| if r.transformar(false, |n| n.key = (n.key as i32 - 12).max(0) as u8) { "Una octava abajo" } else { "" }),
             ("Elegir todas", "Ctrl+A", true, |r| {
@@ -514,13 +593,46 @@ impl Roll {
         }
     }
 
-    /// Nota bajo (x, y) y si está sobre su borde derecho.
-    fn nota_en(&self, notas: &[Note], x: f64, y: f64) -> Option<(usize, bool)> {
+    /// Nota bajo (x, y) y qué parte de ella: los bordes miden hasta 8 px (un tercio de la nota si
+    /// es corta, para que siempre quede cuerpo para moverla); el derecho gana en las muy cortas.
+    fn nota_en(&self, notas: &[Note], x: f64, y: f64) -> Option<(usize, Zona)> {
         let tecla = self.tecla_en(y);
-        notas.iter().enumerate().rev().find_map(|(i, n)| {
-            let (x0, x1) = (self.x_de(n.start as f64), self.x_de((n.start + n.len) as f64));
-            (n.key == tecla && x >= x0 && x <= x1.max(x0 + 4.0)).then_some((i, x > x1 - 6.0))
+        // Primero la nota que está de verdad bajo el mouse; con 2 px de margen solo si no hay
+        // ninguna (así, entre dos notas pegadas, el borde que se toma es el de la que se tocó).
+        let dentro = |n: &Note, margen: f64| {
+            let (x0, x1) = (self.x_de(n.start as f64), self.x_de((n.start + n.len) as f64).max(self.x_de(n.start as f64) + 4.0));
+            n.key == tecla && x >= x0 - margen && x < x1 + margen
+        };
+        let i = notas.iter().rposition(|n| dentro(n, 0.0)).or_else(|| notas.iter().rposition(|n| dentro(n, 2.0)))?;
+        std::iter::once((i, &notas[i])).find_map(|(i, n)| {
+            let (x0, x1) = (self.x_de(n.start as f64), self.x_de((n.start + n.len) as f64).max(self.x_de(n.start as f64) + 4.0));
+            let borde = ((x1 - x0) / 3.0).clamp(3.0, 8.0);
+            let zona = if x >= x1 - borde {
+                Zona::Derecho
+            } else if x <= x0 + borde {
+                Zona::Izquierdo
+            } else {
+                Zona::Cuerpo
+            };
+            Some((i, zona))
         })
+    }
+
+    /// Cursor según lo que hay bajo el mouse: ↔ en los bordes de una nota, mano en su cuerpo.
+    fn cursor_en(&self, x: f64, y: f64) {
+        if self.arrastre.borrow().is_some() {
+            return;
+        }
+        let nombre = if x < TECLADO || y < REGLA || y >= Self::alto_notas(self.area.height() as f64) {
+            "default"
+        } else {
+            match self.marcadas().and_then(|v| self.nota_en(&v.iter().map(|m| m.0).collect::<Vec<_>>(), x, y)) {
+                Some((_, Zona::Izquierdo | Zona::Derecho)) => "ew-resize",
+                Some((_, Zona::Cuerpo)) => "grab",
+                None => "default",
+            }
+        };
+        self.area.set_cursor_from_name(Some(nombre));
     }
 
     fn tocar(&self, tecla: u8, vel: u8) {
@@ -578,7 +690,7 @@ impl Roll {
                 v[i].1 = !v[i].1;
                 self.poner_con(v);
             }
-            Some((i, borde)) => {
+            Some((i, zona)) => {
                 if !v[i].1 {
                     for (j, m) in v.iter_mut().enumerate() {
                         m.1 = j == i;
@@ -587,7 +699,7 @@ impl Roll {
                 self.e.paso(false);
                 let ancla = v[i].0;
                 let (movidas, fijas): (Vec<&(Note, bool)>, Vec<_>) = v.iter().partition(|(_, s)| *s);
-                *self.arrastre.borrow_mut() = Some(Arrastre { borde, fijas: fijas.into_iter().map(|m| m.0).collect(), movidas: movidas.into_iter().map(|m| m.0).collect(), ancla, sonada: ancla.key });
+                *self.arrastre.borrow_mut() = Some(Arrastre { zona, fijas: fijas.into_iter().map(|m| m.0).collect(), movidas: movidas.into_iter().map(|m| m.0).collect(), ancla, sonada: ancla.key });
                 self.poner_con(v);
                 self.tocar(ancla.key, ancla.vel);
             }
@@ -603,16 +715,18 @@ impl Roll {
             None if n_clics >= 2 => {
                 // Doble clic en un lugar vacío: nota nueva en la rejilla, de dos semicorcheas; queda
                 // elegida y tomada, para arrastrarla enseguida y alargarla.
-                let paso = self.paso();
-                let t = (self.tiempo_en(x) / paso).floor() * paso;
+                let (t, largo) = match self.rejilla_frames() {
+                    Some(g) if !mayus => ((self.tiempo_en(x) / g).floor() * g, g.max(self.paso())),
+                    _ => (self.tiempo_en(x), self.paso() * 2.0),
+                };
                 let tecla = self.tecla_en(y);
                 self.e.paso(false);
-                let n = Note::new(t as u64, (paso * 2.0) as u64, tecla, 100);
+                let n = Note::new(t as u64, largo as u64, tecla, 100);
                 let fijas = notas;
                 v = fijas.iter().map(|m| (*m, false)).collect();
                 v.push((n, true));
                 self.poner_con(v);
-                *self.arrastre.borrow_mut() = Some(Arrastre { borde: true, fijas, movidas: vec![n], ancla: n, sonada: tecla });
+                *self.arrastre.borrow_mut() = Some(Arrastre { zona: Zona::Derecho, fijas, movidas: vec![n], ancla: n, sonada: tecla });
                 self.tocar(tecla, 100);
             }
             None => {
@@ -647,16 +761,36 @@ impl Roll {
         }
         let mut ar = self.arrastre.borrow_mut();
         let Some(a) = ar.as_mut() else { return };
-        let paso = self.paso();
         let df = dx / self.zoom.get() * self.sr();
-        let ajustar = |v: f64| if fino { v } else { (v / paso).round() * paso };
-        let movidas: Vec<Note> = if a.borde {
-            let dl = ajustar(a.ancla.len as f64 + df).max(paso / 4.0) - a.ancla.len as f64;
-            a.movidas.iter().map(|n| Note { len: (n.len as f64 + dl).max(paso / 4.0) as u64, ..*n }).collect()
-        } else {
+        let minimo = self.largo_minimo(fino);
+        let movidas: Vec<Note> = match a.zona {
+            // Borde derecho: el final de la nota tomada va a la rejilla; las demás elegidas cambian
+            // lo mismo. Ninguna queda más corta que el mínimo.
+            Zona::Derecho => {
+                let fin = (a.ancla.start + a.ancla.len) as f64;
+                let nuevo_fin = self.a_rejilla(fin + df, fino).max(a.ancla.start as f64 + minimo);
+                let dl = nuevo_fin - fin;
+                a.movidas.iter().map(|n| Note { len: (n.len as f64 + dl).max(minimo) as u64, ..*n }).collect()
+            }
+            // Borde izquierdo: el inicio va a la rejilla y el final queda donde estaba.
+            Zona::Izquierdo => {
+                let fin = (a.ancla.start + a.ancla.len) as f64;
+                let min_ini = a.movidas.iter().map(|n| n.start).min().unwrap_or(0) as f64;
+                let nuevo_ini = self.a_rejilla(a.ancla.start as f64 + df, fino).min(fin - minimo);
+                let ds = (nuevo_ini - a.ancla.start as f64).max(-min_ini);
+                a.movidas
+                    .iter()
+                    .map(|n| {
+                        let fin_n = (n.start + n.len) as f64;
+                        let ini = (n.start as f64 + ds).clamp(0.0, (fin_n - minimo).max(0.0));
+                        Note { start: ini as u64, len: (fin_n - ini).max(1.0) as u64, ..*n }
+                    })
+                    .collect()
+            }
+            Zona::Cuerpo => {
             // Todas se mueven igual que la nota tomada, sin salirse del inicio ni del teclado.
             let min_ini = a.movidas.iter().map(|n| n.start).min().unwrap_or(0) as f64;
-            let dt = (ajustar(a.ancla.start as f64 + df) - a.ancla.start as f64).max(-min_ini);
+            let dt = (self.a_rejilla(a.ancla.start as f64 + df, fino) - a.ancla.start as f64).max(-min_ini);
             let (kmin, kmax) = a.movidas.iter().fold((127i32, 0i32), |(p, q), n| (p.min(n.key as i32), q.max(n.key as i32)));
             let dk = (-(dy / self.alto_nota.get()).round() as i32).clamp(-kmin, 127 - kmax);
             let tecla = (a.ancla.key as i32 + dk) as u8;
@@ -665,6 +799,7 @@ impl Roll {
                 self.tocar(tecla, a.ancla.vel);
             }
             a.movidas.iter().map(|n| Note { start: (n.start as f64 + dt).max(0.0) as u64, key: (n.key as i32 + dk) as u8, ..*n }).collect()
+            }
         };
         let v = a.fijas.iter().map(|n| (*n, false)).chain(movidas.into_iter().map(|n| (n, true))).collect();
         drop(ar);
@@ -745,15 +880,15 @@ impl Roll {
         "Notas duplicadas"
     }
 
-    /// Cuantiza a la semicorchea el inicio (y con `finales`, también el final) de las notas
-    /// elegidas, o de todas si no hay elegidas.
+    /// Cuantiza a la rejilla elegida (a la semicorchea si está en «Libre») el inicio (y con
+    /// `finales`, también el final) de las notas elegidas, o de todas si no hay elegidas.
     pub fn cuantizar(&self, finales: bool) -> &'static str {
         let Some(mut v) = self.marcadas() else { return "Elige una región MIDI" };
         if v.is_empty() {
             return "La región no tiene notas";
         }
         let todas = !v.iter().any(|(_, s)| *s);
-        let paso = self.paso();
+        let paso = self.rejilla_frames().unwrap_or_else(|| self.paso());
         let a_rejilla = |f: u64| ((f as f64 / paso).round() * paso) as u64;
         self.e.paso(false);
         for (n, s) in v.iter_mut() {
@@ -766,9 +901,9 @@ impl Roll {
         self.poner_con(v);
         self.confirmar();
         match (todas, finales) {
-            (true, false) => "Todas las notas cuantizadas a la semicorchea",
+            (true, false) => "Todas las notas cuantizadas a la rejilla",
             (true, true) => "Inicio y final de todas las notas cuantizados",
-            (false, false) => "Notas elegidas cuantizadas a la semicorchea",
+            (false, false) => "Notas elegidas cuantizadas a la rejilla",
             (false, true) => "Inicio y final de las notas elegidas cuantizados",
         }
     }
@@ -826,7 +961,7 @@ impl Roll {
             let texto = match r {
                 Some((k, _)) => {
                     let pistas = self.e.pistas.borrow();
-                    format!("PIANO ROLL · {} — doble clic: nota nueva o borrarla · clic derecho: opciones · Ctrl+arrastrar: elegir · arrastrar: mover/alargar · flechas: mover · Supr: borrar · rueda o carril de abajo: velocidad · Alt+rueda: alto de las notas", pistas[k].nombre)
+                    format!("PIANO ROLL · {} — doble clic: nota nueva o borrarla · clic derecho: opciones · Ctrl+arrastrar: elegir · arrastrar: mover · bordes: estirar/acortar (Mayús: sin rejilla) · Q: cuantizar · flechas: mover · Supr: borrar · rueda o carril de abajo: velocidad · Alt+rueda: alto de las notas", pistas[k].nombre)
                 }
                 None => "Elige una región MIDI (doble clic) para editar sus notas.".into(),
             };
@@ -868,6 +1003,7 @@ impl Roll {
             if r.arrastre.borrow_mut().take().is_some() || r.vel_arr.borrow_mut().take().is_some() {
                 r.confirmar();
             }
+            r.area.set_cursor_from_name(Some("default"));
         });
         r.area.add_controller(gesto);
         // Doble clic y clic derecho: borrar la nota.
@@ -884,6 +1020,15 @@ impl Roll {
             r.vel_arr.borrow_mut().take();
             r.caja.set(None);
             r.presionar(x, y, n, derecho, ctrl, mayus);
+            // Mientras se arrastra el cursor queda como empezó (↔ al estirar, mano cerrada al mover).
+            let nombre = match r.arrastre.borrow().as_ref().map(|a| a.zona) {
+                Some(Zona::Izquierdo | Zona::Derecho) => Some("ew-resize"),
+                Some(Zona::Cuerpo) => Some("grabbing"),
+                None => None,
+            };
+            if let Some(nombre) = nombre {
+                r.area.set_cursor_from_name(Some(nombre));
+            }
         });
         r.area.add_controller(clic);
         let teclas = gtk::EventControllerKey::new();
@@ -899,7 +1044,13 @@ impl Roll {
         let movimiento = gtk::EventControllerMotion::new();
         {
             let pos = pos.clone();
-            movimiento.connect_motion(move |_, x, y| pos.set((x, y)));
+            let w = Rc::downgrade(r);
+            movimiento.connect_motion(move |_, x, y| {
+                pos.set((x, y));
+                if let Some(r) = w.upgrade() {
+                    r.cursor_en(x, y);
+                }
+            });
         }
         r.area.add_controller(movimiento);
         let w = Rc::downgrade(r);
@@ -972,23 +1123,31 @@ impl Roll {
             cr.rectangle(TECLADO, y + self.alto_nota.get() - 1.0, ancho - TECLADO, 1.0);
             let _ = cr.fill();
         }
-        // Rejilla: semicorcheas, tiempos y compases.
-        let paso = self.paso();
+        // Rejilla: la elegida (semicorcheas si es libre), tiempos y compases. Con zoom muy lejano
+        // se dibuja una línea cada tantas, para que no se vuelva un gris lleno.
+        let paso_semi = self.paso();
         let (n_compas, d) = self.e.metrica.get();
-        let por_tiempo = (16 / d.max(1)).max(1) as i64;
-        let por_compas = por_tiempo * n_compas as i64;
+        let tiempo = paso_semi * (16 / d.max(1)).max(1) as f64;
+        let compas = tiempo * n_compas as f64;
+        let mut paso = self.rejilla_frames().unwrap_or(paso_semi);
+        while self.x_de(paso) - self.x_de(0.0) < 5.0 && paso < compas {
+            paso *= 2.0;
+        }
+        let es_multiplo = |t: f64, de: f64| ((t / de) - (t / de).round()).abs() < 1e-6;
         let desde = (self.tiempo_en(TECLADO) / paso).floor() as i64;
         let hasta = (self.tiempo_en(ancho) / paso).ceil() as i64;
         let (fuera_ini, fuera_fin) = datos.as_ref().map_or((0.0, 0.0), |(_, origen, inicio, largo)| ((*inicio as i64 - origen) as f64, (*inicio as i64 - origen) as f64 + *largo as f64));
         for s in desde..=hasta {
-            let x = self.x_de(s as f64 * paso);
-            let a = if s % por_compas == 0 { 0.22 } else if s % por_tiempo == 0 { 0.09 } else { 0.035 };
+            let t = s as f64 * paso;
+            let x = self.x_de(t);
+            let (en_compas, en_tiempo) = (es_multiplo(t, compas), es_multiplo(t, tiempo));
+            let a = if en_compas { 0.22 } else if en_tiempo { 0.09 } else { 0.035 };
             cr.set_source_rgba(1.0, 1.0, 1.0, a);
             cr.rectangle(x, REGLA, 1.0, alto - REGLA);
             let _ = cr.fill();
-            if s % por_compas == 0 && x > TECLADO {
+            if en_compas && x > TECLADO {
                 cr.set_source_rgba(0.62, 0.62, 0.62, 1.0);
-                texto(cr, x + 3.0, 13.0, &(s / por_compas + 1).to_string(), 9.0);
+                texto(cr, x + 3.0, 13.0, &((t / compas).round() as i64 + 1).to_string(), 9.0);
             }
         }
         // Fuera de la región: velo.
@@ -1169,8 +1328,63 @@ impl Roll {
         if let Some(v) = self.marcadas() {
             self.poner_con(v.into_iter().map(|(n, _)| (n, n.key >= 62)).collect());
         }
+        // QUANTUM_PRUEBA_ROLL=estirar: con rejilla de negras, estira por la derecha y acorta por la
+        // izquierda el Do del primer acorde (inicio 0, 14 semicorcheas) y escribe cómo quedó.
+        if std::env::var("QUANTUM_PRUEBA_ROLL").as_deref() == Ok("estirar") {
+            // Cuando el roll ya tiene tamaño (los clics dependen de dónde termina la zona de notas).
+            let w = self.yo();
+            glib::timeout_add_local_once(std::time::Duration::from_millis(1500), move || {
+                if let Some(r) = w.upgrade() {
+                    r.prueba_estirar();
+                }
+            });
+            return;
+        }
         let (x0, x1) = (self.x_de(paso as f64 * 31.0), self.x_de(paso as f64 * 52.0));
         self.caja.set(Some((x0, self.y_de(66), x1, self.y_de(58))));
+    }
+
+    /// Ver `prueba` (QUANTUM_PRUEBA_ROLL=estirar).
+    fn prueba_estirar(&self) {
+        {
+            self.rejilla.set(0);
+            // El Do 60 cerca de arriba de la vista, para que los clics caigan sobre él.
+            self.arriba.set(64.0);
+            let semi = self.paso();
+            println!("alto del roll: {} px, zona de notas hasta {} px, fila del Do en {} px", self.area.height(), Self::alto_notas(self.area.height() as f64), self.y_de(60));
+            let px = |frames: f64| frames / self.sr() * self.zoom.get();
+            let y = self.y_de(60) + self.alto_nota.get() / 2.0;
+            let do_ = |r: &Self| r.notas().and_then(|(v, ..)| v.into_iter().find(|n| n.key == 60 && n.start < semi as u64 * 8));
+            let fila = |r: &Self, que: &str| {
+                if let Some(n) = do_(r) {
+                    println!("{que}: inicio {:.2} semicorcheas, final {:.2}", n.start as f64 / semi, (n.start + n.len) as f64 / semi);
+                }
+            };
+            fila(self, "antes");
+            // Borde derecho: +3 semicorcheas (final en 17) → la negra más cercana, 16.
+            self.presionar(self.x_de(semi * 14.0) - 1.0, y, 1, false, false, false);
+            self.arrastrar(px(semi * 3.0), 0.0, false);
+            self.arrastre.borrow_mut().take();
+            fila(self, "derecho +3 (rejilla 1/4)");
+            // Borde izquierdo: +5 semicorcheas (inicio en 5) → 4; el final queda en 16.
+            self.presionar(self.x_de(0.0) + 1.0, y, 1, false, false, false);
+            self.arrastrar(px(semi * 5.0), 0.0, false);
+            self.arrastre.borrow_mut().take();
+            fila(self, "izquierdo +5 (rejilla 1/4)");
+            // Sin rejilla (Mayús): el borde derecho a 16 + 1,5 exacto.
+            self.presionar(self.x_de(semi * 16.0) - 1.0, y, 1, false, false, false);
+            self.arrastrar(px(semi * 1.5), 0.0, true);
+            self.arrastre.borrow_mut().take();
+            fila(self, "derecho +1,5 con Mayús (libre)");
+            // Cuantizar inicio y final a la negra (solo el Do, elegido): 4 y 17,5 → 4 y 16.
+            if let Some(v) = self.marcadas() {
+                self.poner_con(v.into_iter().map(|(n, _)| (n, n.key == 60 && n.start < semi as u64 * 8)).collect());
+            }
+            println!("{}", self.cuantizar(true));
+            fila(self, "cuantizado");
+            self.confirmar();
+            self.area.queue_draw();
+        }
     }
 
     /// Mientras suena, el cursor del roll se mueve.

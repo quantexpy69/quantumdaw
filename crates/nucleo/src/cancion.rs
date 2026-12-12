@@ -88,6 +88,7 @@ pub fn estado_fx(f: &Fx) -> FxState {
 /// esta interfaz no conoce).
 pub fn fx_de(s: &FxState, sr: u32) -> Option<Arc<Fx>> {
     if es_plugin(&s.kind) {
+        progreso::avanzar(&format!("Abriendo «{}»…", nombre_plugin(&s.kind)), progreso::PLUGIN);
         return CopiaFx { kind: FxKind::Externo, clave: s.kind.clone(), params: s.params.clone(), activo: !s.bypass, estado: s.estado.clone() }.crear(sr);
     }
     let kind = FxKind::from_name(&s.kind).filter(|k| *k != FxKind::Externo)?;
@@ -264,7 +265,10 @@ fn clips_de(lista: &[project::ClipState], tipo: TipoPista, dir: &Path, sr: u32, 
     for c in lista.iter().filter(|c| !c.file.is_empty()) {
         let buf = match cargados.get(&c.file) {
             Some(b) => b.clone(),
-            None => match engine::decode(&dir.join(&c.file), sr) {
+            None => match {
+                progreso::avanzar(&format!("Leyendo {}…", c.file.rsplit(['/', '\\']).next().unwrap_or(&c.file)), progreso::ARCHIVO);
+                engine::decode(&dir.join(&c.file), sr)
+            } {
                 Ok(f) => {
                     let b = AudioBuf::new(c.file.clone(), f);
                     archivos.insert(Arc::as_ptr(&b) as usize, c.file.clone());
@@ -429,7 +433,10 @@ pub fn pista_de(i: usize, ts: &TrackState, dir: &Path, sr: u32, cargados: &mut H
                     ts.name.clone(),
                     Carga::Clasico(e),
                 )),
-                Instrumento::Plugin(clave) => match Fx::desde_clave(&clave, sr) {
+                Instrumento::Plugin(clave) => match {
+                    progreso::avanzar(&format!("Abriendo «{}»…", nombre_plugin(&clave)), progreso::PLUGIN);
+                    Fx::desde_clave(&clave, sr)
+                } {
                     Some(fx) => {
                         restaurar_plugin(&fx, &ts.plugin_estado);
                         for (p, v) in fx.params.iter().zip(&ts.plugin_params) {
@@ -483,8 +490,71 @@ pub struct Abierta {
 
 /// Lee la canción de `dir` y arma sus pistas a la frecuencia `sr` (decodifica el audio: llamarla
 /// fuera del hilo de la interfaz si la canción es grande).
+/// Avance de `abrir` (corre en otro hilo; la interfaz lo lee para su barra de carga): el peso total
+/// de los pasos (archivos de audio distintos y plugins), lo ya hecho y el paso en curso.
+pub mod progreso {
+    use std::sync::{
+        Mutex,
+        atomic::{AtomicUsize, Ordering::Relaxed},
+    };
+    /// Peso de leer un archivo de audio.
+    pub(super) const ARCHIVO: usize = 1;
+    /// Peso de abrir un plugin: tarda mucho más que un archivo (un plugin de Windows arranca Wine y
+    /// puede llevar varios segundos); si no, la barra llegaba a 99 % y se quedaba ahí.
+    pub(super) const PLUGIN: usize = 25;
+    static HECHOS: AtomicUsize = AtomicUsize::new(0);
+    static ACTUAL: AtomicUsize = AtomicUsize::new(0);
+    static TOTAL: AtomicUsize = AtomicUsize::new(0);
+    static TEXTO: Mutex<String> = Mutex::new(String::new());
+
+    pub(super) fn empezar(total: usize) {
+        HECHOS.store(0, Relaxed);
+        ACTUAL.store(0, Relaxed);
+        TOTAL.store(total, Relaxed);
+        if let Ok(mut t) = TEXTO.lock() {
+            *t = "Leyendo la canción…".into();
+        }
+    }
+
+    /// Empieza un paso de `peso` (el anterior queda hecho), con su descripción.
+    pub(super) fn avanzar(texto: &str, peso: usize) {
+        HECHOS.fetch_add(ACTUAL.swap(peso, Relaxed), Relaxed);
+        if let Ok(mut t) = TEXTO.lock() {
+            t.clear();
+            t.push_str(texto);
+        }
+    }
+
+    /// (fracción de 0 a 1, lo que se está haciendo). El paso en curso cuenta como medio hecho.
+    pub fn leer() -> (f64, String) {
+        let (h, a, t) = (HECHOS.load(Relaxed), ACTUAL.load(Relaxed), TOTAL.load(Relaxed));
+        let f = if t == 0 { 0.0 } else { (h as f64 + a as f64 * 0.5) / t as f64 };
+        (f.clamp(0.0, 1.0), TEXTO.lock().map(|t| t.clone()).unwrap_or_default())
+    }
+}
+
+/// Peso total de `abrir` para su barra de avance: archivos de audio distintos (de las regiones,
+/// tomas y listas) y plugins (efectos e instrumentos), cada uno con su peso.
+fn pasos_de(p: &project::Project) -> usize {
+    let mut archivos = std::collections::HashSet::new();
+    let mut plugins = p.master_fx.iter().filter(|f| es_plugin(&f.kind)).count();
+    for t in &p.tracks {
+        let listas = std::iter::once(&t.clips).chain(t.takes.iter()).chain(t.playlists.iter().map(|pl| &pl.clips));
+        for c in listas.flatten().filter(|c| !c.file.is_empty()) {
+            archivos.insert(c.file.as_str());
+        }
+        plugins += t.fx.iter().filter(|f| es_plugin(&f.kind)).count();
+        if matches!(instrumento(&t.instrument), Instrumento::Plugin(_)) {
+            plugins += 1;
+        }
+    }
+    archivos.len() * progreso::ARCHIVO + plugins * progreso::PLUGIN
+}
+
 pub fn abrir(dir: &Path, sr: u32) -> anyhow::Result<Abierta> {
+    progreso::empezar(0);
     let p = project::Project::load(dir)?;
+    progreso::empezar(pasos_de(&p));
     let (mut cargados, mut archivos, mut avisos, mut librerias) = (HashMap::new(), HashMap::new(), Vec::new(), Vec::new());
     let mut pistas: Vec<Pista> = p.tracks.iter().enumerate().map(|(i, ts)| pista_de(i, ts, dir, sr, &mut cargados, &mut archivos, &mut avisos, &mut librerias)).collect();
     // Instrumentos sampleados (SFZ): se cargan aquí mismo (abrir ya corre en otro hilo).

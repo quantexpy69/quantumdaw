@@ -361,6 +361,13 @@ switch slider { background: #E4E4E4; border: none; box-shadow: none; }
 check:checked, radio:checked { background: #F0862D; border-color: #B8621C; color: #FFFFFF; }
 progressbar progress { background: #F0862D; border-radius: 3px; }
 progressbar trough { background: #000000; border-radius: 3px; }
+/* Al abrir una canción: velo sobre la ventana y una tarjeta con la barra de avance. */
+.carga-fondo { background: rgba(0, 0, 0, 0.55); }
+.carga-tarjeta { background: #202020; border: 1px solid #3A3A3A; border-radius: 4px; padding: 20px 24px; }
+.carga-titulo { font-size: 14px; font-weight: 600; color: #E4E4E4; }
+.carga-paso { font-size: 12px; color: #9A9A9A; }
+.carga-tarjeta progressbar trough, .carga-tarjeta progressbar progress { min-height: 8px; }
+.carga-tarjeta progressbar text { font-size: 12px; color: #E4E4E4; }
 /* Inspector minimalista: tarjeta plana con el color de la pista a la izquierda, botones R I M S
    grandes y parejos, barras de volumen y panorama con su lectura. */
 .insp-tarjeta { background: #2A2A2A; border: 1px solid #1A1A1A; border-radius: 3px; box-shadow: none; padding: 10px 12px 12px; }
@@ -2469,7 +2476,35 @@ fn construir(app: &Application) {
             }
         })
     };
-    let ventana = ApplicationWindow::builder().application(app).title("QUANTUM").default_width(1440).default_height(880).child(&raiz).build();
+    // Mientras se abre una canción (en otro hilo): velo con la barra de avance y su porcentaje. El velo
+    // también evita tocar la canción anterior a medio cambiar.
+    let carga = Caja::new(Orientation::Vertical, 0);
+    carga.add_css_class("carga-fondo");
+    carga.set_visible(false);
+    let carga_tarjeta = Caja::new(Orientation::Vertical, 10);
+    carga_tarjeta.add_css_class("carga-tarjeta");
+    carga_tarjeta.set_halign(Align::Center);
+    carga_tarjeta.set_valign(Align::Center);
+    carga_tarjeta.set_vexpand(true);
+    carga_tarjeta.set_size_request(420, -1);
+    let carga_titulo = Label::new(Some("Abriendo la canción"));
+    carga_titulo.add_css_class("carga-titulo");
+    carga_titulo.set_halign(Align::Start);
+    let carga_barra = gtk::ProgressBar::new();
+    carga_barra.set_show_text(true);
+    carga_barra.set_text(Some("0 %"));
+    let carga_paso = Label::new(Some("Leyendo la canción…"));
+    carga_paso.add_css_class("carga-paso");
+    carga_paso.set_halign(Align::Start);
+    carga_paso.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
+    carga_tarjeta.append(&carga_titulo);
+    carga_tarjeta.append(&carga_barra);
+    carga_tarjeta.append(&carga_paso);
+    carga.append(&carga_tarjeta);
+    let capas = gtk::Overlay::new();
+    capas.set_child(Some(&raiz));
+    capas.add_overlay(&carga);
+    let ventana = ApplicationWindow::builder().application(app).title("QUANTUM").default_width(1440).default_height(880).child(&capas).build();
     // Ventanas angostas: la barra de transporte oculta los datos de rendimiento (DSP, kHz y tiempo
     // de grabación libre) para que el transporte, el tempo y el vúmetro sigan enteros.
     {
@@ -3676,7 +3711,32 @@ fn construir(app: &Application) {
         let ultimo_midi = Cell::new(std::time::Instant::now());
         let apagar_en = Cell::new(std::time::Instant::now());
         let titulo_previo = RefCell::new(String::new());
+        // QUANTUM_LATIDOS: escribe cada vez que la interfaz tardó más de 100 ms entre dos cuadros
+        // (para encontrar lo que la traba).
+        let latidos = std::env::var_os("QUANTUM_LATIDOS").is_some();
+        let ultimo_latido = Cell::new(std::time::Instant::now());
+        let (carga, carga_barra, carga_paso) = (carga.clone(), carga_barra.clone(), carga_paso.clone());
         glib::timeout_add_local(std::time::Duration::from_millis(33), move || crate::medir::tiempo("tick del programa", || {
+            // Barra de avance mientras se abre una canción.
+            let abriendo = e.cargando.borrow().is_some();
+            if abriendo {
+                let (f, paso) = nucleo::cancion::progreso::leer();
+                carga_barra.set_fraction(f);
+                carga_barra.set_text(Some(&format!("{:.0} %", f * 100.0)));
+                if carga_paso.text() != paso {
+                    carga_paso.set_text(&paso);
+                }
+            }
+            if carga.is_visible() != abriendo {
+                carga.set_visible(abriendo);
+            }
+            if latidos {
+                let ahora = std::time::Instant::now();
+                let hueco = ahora.duration_since(ultimo_latido.replace(ahora));
+                if hueco.as_millis() > 100 {
+                    println!("latido: {} ms sin cuadros", hueco.as_millis());
+                }
+            }
             // Canción leída en otro hilo: al motor y a la vista.
             let llego = e.cargando.borrow().as_ref().and_then(|rx| rx.try_recv().ok());
             if let Some((dir, r)) = llego {
@@ -3854,6 +3914,36 @@ fn construir(app: &Application) {
                             }
                             e.elegida.set(Some(k));
                             e.reconstruir();
+                        }
+                        // QUANTUM_PRUEBA_PLUGIN=nombre (con QUANTUM_PRUEBA_ROLL): ese plugin de
+                        // instrumento en la pista del roll, como al elegirlo en el inspector (se abre
+                        // en otro hilo si es de Windows y su ventana se abre sola).
+                        if let Ok(nombre) = std::env::var("QUANTUM_PRUEBA_PLUGIN") {
+                            let k = e.pistas.borrow().len().saturating_sub(1);
+                            let sr = e.motor.as_ref().map_or(48_000, |m| m.motor.sample_rate);
+                            let e = e.clone();
+                            // Cuando termina la búsqueda de plugins.
+                            glib::timeout_add_local(std::time::Duration::from_millis(200), move || {
+                            if nucleo::plugins::encontrados().is_none() {
+                                return glib::ControlFlow::Continue;
+                            }
+                            println!("prueba: búsqueda de plugins terminada");
+                            if let Some(ef) = nucleo::efectos::Efecto::todos().into_iter().find(|ef| ef.es_instrumento() && ef.nombre().contains(&nombre)) {
+                                biblioteca::crear_plugin(&e, ef, sr, move |e, r| match r {
+                                    Ok(f) => {
+                                        let clave = f.clave();
+                                        let f = Arc::new(f);
+                                        inspector::poner(e, k, Some(f.clone()), None, clave);
+                                        inspector::abrir_si_tiene_ventana(e, &f);
+                                        println!("prueba: plugin puesto en la pista {k}");
+                                    }
+                                    Err(t) => println!("prueba: no se pudo abrir el plugin: {t}"),
+                                });
+                            } else {
+                                println!("prueba: no hay un instrumento «{nombre}»");
+                            }
+                            glib::ControlFlow::Break
+                            });
                         }
                         mostrar_pistas(&lista, &e);
                         estado_txt.set_text(&if c.avisos.is_empty() { format!("«{}» abierta", c.titulo) } else { format!("«{}» abierta · {}", c.titulo, c.avisos.join(" · ")) });
@@ -4175,6 +4265,18 @@ fn construir(app: &Application) {
             }
         });
         ini.add_controller(teclas);
+        // Al empezar a abrir una canción (desde el inicio o por QUANTUM_ABRIR), el inicio se va y se
+        // ve el DAW con la barra de avance: antes el inicio quedaba quieto hasta que terminaba de
+        // cargar y parecía que no pasaba nada.
+        {
+            let (e, i, o) = (estado.clone(), ini.clone(), ocultar.clone());
+            glib::timeout_add_local(std::time::Duration::from_millis(50), move || {
+                if i.is_visible() && e.cargando.borrow().is_some() {
+                    o();
+                }
+                glib::ControlFlow::Continue
+            });
+        }
         // Mientras el inicio está a la vista, el DAW de atrás no responde a nada (ni atajos).
         let aj = ajustar_inicio.clone();
         ini.connect_visible_notify(move |w| aj(w.is_visible()));
@@ -4290,6 +4392,10 @@ fn registrar_fuente() {
 fn registrar_fuente() {}
 
 fn main() -> glib::ExitCode {
+    // Si este proceso se abrió solo para leer las clases de un plugin (ver `clases_aparte`), las
+    // lee y termina aquí, sin abrir otra ventana de QUANTUM.
+    engine::vst2::atender_escaneo();
+    engine::vst3::atender_escaneo();
     registrar_fuente();
     // Cada vez que se abre QUANTUM arranca de verdad (si no, GTK le pasa el pedido a una ventana
     // vieja que siga abierta, con la versión anterior del programa).
@@ -4298,5 +4404,12 @@ fn main() -> glib::ExitCode {
     app.connect_activate(construir);
     let codigo = app.run();
     // Al cerrar, el proceso termina aunque quede vivo algún hilo (audio, plugins, análisis).
-    std::process::exit(codigo.value())
+    // Sin pasar por los destructores de las bibliotecas: el de yabridge (plugins de Windows) desarma
+    // su puente mientras el hilo de audio todavía lo usa, y la salida terminaba en una violación de
+    // segmento. La canción ya se guardó o se descartó antes de llegar aquí.
+    use std::io::Write;
+    let _ = std::io::stdout().flush();
+    let _ = std::io::stderr().flush();
+    // SAFETY: `_exit` termina el proceso al instante; no queda nada de Rust que dependa de seguir.
+    unsafe { libc::_exit(codigo.value()) }
 }

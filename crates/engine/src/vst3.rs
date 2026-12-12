@@ -641,8 +641,18 @@ mod pruebas {
     #[test]
     #[ignore]
     fn decent_sampler_con_ventana_y_audio() {
-        let Some(ds) = catalogo().iter().find(|i| i.nombre.contains("Decent")).cloned() else { return };
-        let inst = Arc::new(Instancia::nueva(&ds, 48_000).unwrap());
+        // QDAW_VST3: parte del nombre de otro plugin (por ejemplo «Kontakt») en vez de Decent Sampler.
+        let nombre = std::env::var("QDAW_VST3").unwrap_or_else(|_| "Decent".into());
+        let Some(ds) = catalogo().iter().find(|i| i.nombre.contains(&nombre)).cloned() else { return };
+        let t = std::time::Instant::now();
+        // QDAW_HILO: se abre en otro hilo, como la interfaz abre los plugins de Windows (yabridge).
+        let inst = if std::env::var_os("QDAW_HILO").is_some() {
+            let d = ds.clone();
+            Arc::new(std::thread::spawn(move || Instancia::nueva(&d, 48_000).unwrap()).join().unwrap())
+        } else {
+            Arc::new(Instancia::nueva(&ds, 48_000).unwrap())
+        };
+        println!("{} abierto en {:?}", ds.nombre, t.elapsed());
         // QDAW_PRESET: un .dspreset que se carga como estado (el XML del preset, como lo guarda DS).
         if let Ok(ruta) = std::env::var("QDAW_PRESET") {
             let esc = |s: &str| s.replace('&', "&amp;").replace('"', "&quot;");
@@ -657,7 +667,9 @@ mod pruebas {
             println!("preset cargado: {}", inst.cargar_estado(&blob));
         }
         let mut ventana = PluginWindow::new(inst.plugin.clone());
+        let t = std::time::Instant::now();
         ventana.open().unwrap();
+        println!("ventana abierta en {:?}", t.elapsed());
         let fin = std::time::Instant::now() + std::time::Duration::from_secs(std::env::var("QDAW_SEGUNDOS").ok().and_then(|s| s.parse().ok()).unwrap_or(20));
         let audio = {
             let inst = inst.clone();
@@ -707,7 +719,9 @@ mod pruebas {
             println!("estado cargado: {}", inst.cargar_estado(&std::fs::read(ruta).unwrap()));
         }
         let mut ventana = PluginWindow::new(inst.plugin.clone());
+        let t = std::time::Instant::now();
         ventana.open().unwrap();
+        println!("ventana abierta en {:?}", t.elapsed());
         let fin = std::time::Instant::now() + std::time::Duration::from_secs(std::env::var("QDAW_SEGUNDOS").ok().and_then(|s| s.parse().ok()).unwrap_or(40));
         let audio = {
             let inst = inst.clone();

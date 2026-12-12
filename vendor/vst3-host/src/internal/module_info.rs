@@ -297,10 +297,14 @@ pub(crate) fn read_factory_compatibility(
             &mut compatibility_ptr as *mut _ as *mut _,
         );
         if (result != kResultOk && result != kResultTrue) || compatibility_ptr.is_null() {
-            return Err(Error::PluginLoadFailed(format!(
+            // yabridge (Windows plugins on Linux) lists the class but does not bridge
+            // IPluginCompatibility (kNoInterface). Like a missing JSON below, the plugin still
+            // loads by its own class id.
+            log::warn!(
                 "could not instantiate Plugin Compatibility Class as IPluginCompatibility: \
-                 {result:#x}"
-            )));
+                 {result:#x}; loading without compatibility mappings"
+            );
+            return Ok(Vec::new());
         }
         let compatibility = ComPtr::<IPluginCompatibility>::from_raw(compatibility_ptr)
             .ok_or_else(|| {

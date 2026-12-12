@@ -158,6 +158,17 @@ impl Efecto {
         catalogo(crate::plugins::encontrados().is_some())
     }
 
+    /// Plugin de Windows que corre por yabridge: al abrirse arranca Wine (varios segundos la primera
+    /// vez), así que conviene abrirlo fuera del hilo de la interfaz.
+    pub fn puenteado(&self) -> bool {
+        let ruta = match self {
+            Self::Vst3(i) => &i.ruta,
+            Self::Vst2(i) => &i.ruta,
+            _ => return false,
+        };
+        ruta.join("Contents/x86_64-win").exists() || ruta.components().any(|c| c.as_os_str() == "yabridge")
+    }
+
     pub fn crear(&self, sr: u32) -> Result<Fx, String> {
         match self {
             Self::Interno(k) => Ok(Fx::new(*k, sr)),

@@ -713,9 +713,7 @@ fn instrumento(e: &Rc<App>, k: usize, caja: &Caja) {
         let v = Button::with_label("Ventana");
         v.add_css_class("chico");
         let e = e.clone();
-        v.connect_clicked(move |_| {
-            let _ = e.ventanas.borrow_mut().abrir(&f);
-        });
+        v.connect_clicked(move |_| abrir_ventana(&e, &f));
         botones.append(&v);
     }
     let synth = Button::with_label("Sintetizador");
@@ -776,17 +774,35 @@ fn instrumento(e: &Rc<App>, k: usize, caja: &Caja) {
         let i = d.selected() as usize;
         let Some(ef) = i.checked_sub(1).and_then(|i| plugins.get(i)) else { return };
         let sr = e.motor.as_ref().map_or(48_000, |m| m.motor.sample_rate);
-        match ef.crear(sr) {
+        let (c, titulo) = (c.clone(), ef.nombre());
+        crate::biblioteca::crear_plugin(&e, ef.clone(), sr, move |e, r| match r {
             Ok(f) => {
                 e.paso(false);
                 let clave = f.clave();
-                poner(&e, k, Some(std::sync::Arc::new(f)), None, clave);
-                refrescar(&e, k, &c);
+                let f = std::sync::Arc::new(f);
+                poner(e, k, Some(f.clone()), None, clave);
+                refrescar(e, k, &c);
+                abrir_si_tiene_ventana(e, &f);
             }
-            Err(t) => eprintln!("{t}"),
-        }
+            Err(t) => *e.aviso.borrow_mut() = Some(format!("No se pudo abrir «{titulo}»: {t}")),
+        });
     });
     caja.append(&lista);
+}
+
+/// Abre la ventana propia del plugin; si no se puede, lo dice en la barra de estado.
+pub fn abrir_ventana(e: &Rc<App>, f: &engine::Fx) {
+    if let Err(t) = e.ventanas.borrow_mut().abrir(f) {
+        eprintln!("{t}");
+        *e.aviso.borrow_mut() = Some(t);
+    }
+}
+
+/// Al poner un instrumento con interfaz propia (Kontakt, Decent Sampler…), su ventana se abre sola.
+pub fn abrir_si_tiene_ventana(e: &Rc<App>, f: &engine::Fx) {
+    if nucleo::plugins::tiene_ventana(f) {
+        abrir_ventana(e, f);
+    }
 }
 
 /// Cambia el instrumento de la pista `k` (lo anota también en cómo se guarda).

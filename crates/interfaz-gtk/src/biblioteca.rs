@@ -776,6 +776,24 @@ fn avisar(e: &App, t: String) {
     *e.aviso.borrow_mut() = Some(t);
 }
 
+/// Abre el efecto o instrumento y llama a `listo` con el resultado. Los plugins de Windows (por
+/// yabridge) se abren en otro hilo: arrancar Wine tarda varios segundos y la ventana se quedaba
+/// congelada («no responde»). Los demás se abren aquí mismo, porque varios plugins de Linux (los
+/// hechos con JUCE, por ejemplo) tienen que crearse en el hilo de la interfaz.
+pub fn crear_plugin(e: &Rc<App>, ef: nucleo::efectos::Efecto, sr: u32, listo: impl FnOnce(&Rc<App>, Result<engine::Fx, String>) + 'static) {
+    if !ef.puenteado() {
+        let r = ef.crear(sr);
+        listo(e, r);
+        return;
+    }
+    avisar(e, format!("Abriendo «{}»…", ef.nombre()));
+    let e = e.clone();
+    glib::spawn_future_local(async move {
+        let r = gio::spawn_blocking(move || ef.crear(sr)).await.unwrap_or_else(|_| Err("el plugin se cerró al abrirse".into()));
+        listo(&e, r);
+    });
+}
+
 fn cambio(e: &App) {
     e.cambios.set(true);
     let f = e.al_cambiar.borrow().clone();
@@ -802,16 +820,22 @@ pub fn soltar(e: &Rc<App>, dato: &str, k: Option<usize>) -> bool {
         "efecto" => {
             let Some(k) = k.filter(|&k| k < e.pistas.borrow().len()) else { return soltar_master(e, dato) };
             let Some(ef) = nucleo::efectos::Efecto::todos().into_iter().nth(n) else { return false };
-            let Ok(nuevo) = ef.crear(sr) else {
-                avisar(e, format!("No se pudo abrir «{}»", ef.nombre()));
-                return false;
-            };
-            e.paso(false);
-            crate::efectos_ui::cambiar(e, Cadena::Pista(k), |fx| fx.push(Arc::new(nuevo)));
-            e.elegida.set(Some(k));
-            cambio(e);
-            let nombre = e.pistas.borrow()[k].nombre.clone();
-            avisar(e, format!("«{}» agregado a «{nombre}»", ef.nombre()));
+            let titulo = ef.nombre();
+            crear_plugin(e, ef, sr, move |e, r| {
+                let Ok(nuevo) = r else {
+                    avisar(e, format!("No se pudo abrir «{titulo}»"));
+                    return;
+                };
+                if k >= e.pistas.borrow().len() {
+                    return;
+                }
+                e.paso(false);
+                crate::efectos_ui::cambiar(e, Cadena::Pista(k), |fx| fx.push(Arc::new(nuevo)));
+                e.elegida.set(Some(k));
+                cambio(e);
+                let nombre = e.pistas.borrow()[k].nombre.clone();
+                avisar(e, format!("«{titulo}» agregado a «{nombre}»"));
+            });
             true
         }
         "instrumento" => {
@@ -835,22 +859,22 @@ pub fn soltar(e: &Rc<App>, dato: &str, k: Option<usize>) -> bool {
                 return true;
             }
             let Some(ef) = nucleo::efectos::Efecto::todos().into_iter().filter(|ef| ef.es_instrumento()).nth(n - 1) else { return false };
-            match ef.crear(sr) {
+            let titulo = ef.nombre();
+            crear_plugin(e, ef, sr, move |e, r| match r {
                 Ok(f) => {
                     let clave = f.clave();
                     e.paso(false);
                     if let Some(p) = e.pistas.borrow_mut().get_mut(k) {
-                        p.nombre = ef.nombre();
+                        p.nombre = titulo.clone();
                     }
-                    crate::inspector::poner(e, k, Some(Arc::new(f)), None, clave);
-                    avisar(e, format!("«{}» en la pista", ef.nombre()));
-                    true
+                    let f = Arc::new(f);
+                    crate::inspector::poner(e, k, Some(f.clone()), None, clave);
+                    avisar(e, format!("«{titulo}» en la pista"));
+                    crate::inspector::abrir_si_tiene_ventana(e, &f);
                 }
-                Err(t) => {
-                    avisar(e, format!("No se pudo abrir el instrumento: {t}"));
-                    false
-                }
-            }
+                Err(t) => avisar(e, format!("No se pudo abrir el instrumento: {t}")),
+            });
+            true
         }
         _ => false,
     }
@@ -865,11 +889,17 @@ pub fn soltar_master(e: &Rc<App>, dato: &str) -> bool {
     let Some(n) = dato.strip_prefix("efecto:").and_then(|n| n.parse::<usize>().ok()) else { return false };
     let sr = e.motor.as_ref().map_or(48_000, |m| m.motor.sample_rate);
     let Some(ef) = nucleo::efectos::Efecto::todos().into_iter().nth(n) else { return false };
-    let Ok(nuevo) = ef.crear(sr) else { return false };
-    e.paso(false);
-    crate::efectos_ui::cambiar(e, Cadena::Master, |fx| fx.push(Arc::new(nuevo)));
-    cambio(e);
-    avisar(e, format!("«{}» agregado al Master", ef.nombre()));
+    let titulo = ef.nombre();
+    crear_plugin(e, ef, sr, move |e, r| {
+        let Ok(nuevo) = r else {
+            avisar(e, format!("No se pudo abrir «{titulo}»"));
+            return;
+        };
+        e.paso(false);
+        crate::efectos_ui::cambiar(e, Cadena::Master, |fx| fx.push(Arc::new(nuevo)));
+        cambio(e);
+        avisar(e, format!("«{titulo}» agregado al Master"));
+    });
     true
 }
 

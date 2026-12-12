@@ -285,11 +285,14 @@ fn llenar(e: &Rc<App>, k: Cadena, contenido: &Caja) {
         b.set_tooltip_text(Some(&ef.descripcion()));
         let (e, c) = (e.clone(), contenido.clone());
         b.connect_clicked(move |_| {
-            let Ok(nuevo) = ef.crear(sr) else { return };
-            e.paso(false);
-            cambiar(&e, k, |fx| fx.push(Arc::new(nuevo)));
-            avisar_cambio(&e);
-            llenar(&e, k, &c);
+            let c = c.clone();
+            crate::biblioteca::crear_plugin(&e, ef.clone(), sr, move |e, r| {
+                let Ok(nuevo) = r else { return };
+                e.paso(false);
+                cambiar(e, k, |fx| fx.push(Arc::new(nuevo)));
+                avisar_cambio(e);
+                llenar(e, k, &c);
+            });
         });
         lista.append(&b);
         botones.push((nombre_busqueda, b));

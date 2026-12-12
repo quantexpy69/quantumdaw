@@ -544,10 +544,11 @@ pub fn selector_efectos(e: &Rc<App>, c: Cadena, pos: Option<usize>) -> gtk::Popo
         let Some(i) = f.widget_name().split('|').next().and_then(|n| n.parse::<usize>().ok()) else { return };
         let Some(ef) = nucleo::efectos::Efecto::todos().into_iter().nth(i) else { return };
         let sr = e.motor.as_ref().map_or(48_000, |m| m.motor.sample_rate);
-        match ef.crear(sr) {
+        let titulo = ef.nombre();
+        crate::biblioteca::crear_plugin(&e, ef, sr, move |e, r| match r {
             Ok(nuevo) => {
                 e.paso(false);
-                crate::efectos_ui::cambiar(&e, c, |v| match pos {
+                crate::efectos_ui::cambiar(e, c, |v| match pos {
                     Some(p) if p < v.len() => v.insert(p, Arc::new(nuevo)),
                     _ => v.push(Arc::new(nuevo)),
                 });
@@ -557,8 +558,8 @@ pub fn selector_efectos(e: &Rc<App>, c: Cadena, pos: Option<usize>) -> gtk::Popo
                     f();
                 }
             }
-            Err(t) => *e.aviso.borrow_mut() = Some(format!("No se pudo abrir «{}»: {t}", ef.nombre())),
-        }
+            Err(t) => *e.aviso.borrow_mut() = Some(format!("No se pudo abrir «{titulo}»: {t}")),
+        });
         pop2.popdown();
     });
     pop
