@@ -225,6 +225,34 @@ fn limpiar(a: &mut Analisis) {
             a.tono[i] = None;
         }
     }
+    // Huecos cortos dentro de una nota sostenida (hasta 15 ms, la voz igual de fuerte, el mismo tono
+    // a los dos lados): el análisis a veces pierde el tono un instante. Sin tono ahí, la síntesis
+    // volvía al tono original por unos milisegundos en medio de la nota editada y se oía un
+    // «punto». Se completan uniendo los dos lados. Una consonante o un corte de verdad baja la
+    // energía y queda como está.
+    let mut i = 1;
+    while i < n {
+        if a.tono[i].is_some() || a.tono[i - 1].is_none() {
+            i += 1;
+            continue;
+        }
+        let ini = i;
+        while i < n && a.tono[i].is_none() {
+            i += 1;
+        }
+        if i >= n || i - ini > 3 {
+            continue;
+        }
+        let (Some(l), Some(r)) = (a.tono[ini - 1], a.tono[i]) else { continue };
+        let lados = a.energia[ini - 1].min(a.energia[i]);
+        let hueco = a.energia[ini..i].iter().cloned().fold(f32::MAX, f32::min);
+        if (l - r).abs() < 1.0 && hueco > lados * 0.8 {
+            let largo = (i - ini + 1) as f32;
+            for (j, t) in a.tono[ini..i].iter_mut().enumerate() {
+                *t = Some(l + (r - l) * (j + 1) as f32 / largo);
+            }
+        }
+    }
 }
 
 /// Saltos de octava del análisis (lee el segundo armónico y queda una octava arriba, o abajo, por
@@ -912,12 +940,45 @@ fn psola(audio: &[[f32; 2]], sr: f32, razon_en: &dyn Fn(f32) -> Option<(f32, f32
         }
         t_salida += nuevo;
     }
+    // Huecos de la síntesis (para las pruebas): dónde la suma de ventanas queda baja con voz.
+    let huecos: Vec<(usize, usize)> = if std::env::var_os("DEPURAR_PESOS").is_some() {
+        let mut v = vec![];
+        let mut i = 0;
+        while i < n {
+            if pesos[i] < 0.6 && audio[i][0].abs() > 0.01 {
+                let j0 = i;
+                while i < n && pesos[i] < 0.6 {
+                    i += 1;
+                }
+                v.push((j0, i));
+            }
+            i += 1;
+        }
+        v
+    } else {
+        vec![]
+    };
     // Normalización por la suma de las ventanas (sin huecos ni subidas de volumen). Donde casi no
-    // hay granos no se divide por un número chico (eso subía el ruido).
-    for (s, p) in salida.iter_mut().zip(&pesos) {
-        let p = p.max(0.5);
-        s[0] /= p;
-        s[1] /= p;
+    // hay granos no se divide por un número chico (eso subía el ruido): lo que falta se completa con
+    // el original, que en esos lugares (el paso de la voz a una consonante o un silencio, al final
+    // y al comienzo de cada frase) está en su lugar. Antes ahí el volumen caía de golpe uno a tres
+    // milisegundos y se oía un «punto», un pop al terminar la frase.
+    for ((s, p), o) in salida.iter_mut().zip(&pesos).zip(audio) {
+        if *p >= 0.5 {
+            s[0] /= p;
+            s[1] /= p;
+        } else {
+            let falta = 1.0 - *p / 0.5;
+            s[0] = s[0] / 0.5 + o[0] * falta;
+            s[1] = s[1] / 0.5 + o[1] * falta;
+        }
+    }
+    for (j0, j1) in huecos {
+        let e = |x: &[[f32; 2]]| x[j0..j1].iter().map(|f| f[0] * f[0]).sum::<f32>();
+        let r = (e(&salida) / e(audio).max(1e-12)).sqrt();
+        if r < 0.6 {
+            eprintln!("hueco {:.4}–{:.4} s: queda {:.0} % del volumen", j0 as f32 / sr, j1 as f32 / sr, r * 100.0);
+        }
     }
     salida
 }

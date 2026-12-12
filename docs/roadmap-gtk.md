@@ -1667,3 +1667,10 @@ Probado por el usuario; arreglos y pedidos de esa prueba:
 - **Tempo con clic:** un clic (izquierdo, doble o derecho) en el tempo abre un recuadro para
   escribirlo, con −10, −1, +1, +10 y «Tap» (tocar al ritmo: el tempo sale del promedio de los
   toques). Arrastrar arriba o abajo también lo cambia; la rueda sigue igual. Probado con clics.
+
+### Avance: Matizar sin el pop al final de la frase (11-12-2026)
+
+- **El pop o el «punto» al terminar una frase:** en el paso de la voz a una consonante o a un silencio (al final y al comienzo de cada frase), quedaban de 1 a 3 ms donde casi ningún grano de la síntesis cubría el audio, y el volumen caía de golpe. Ahora lo que falta ahí se completa con el original, que en ese lugar está en su sitio. En la voz de Elsa los huecos bajaron de 42 a 7 (todas las notas +1) y de 48 a 6 (todas al semitono). Los que quedan duran menos de 1 ms.
+- **Saltitos dentro de una nota sostenida:** a veces el análisis pierde el tono unos milisegundos con la voz igual de fuerte, y en ese instante la nota editada volvía a su tono original. Los huecos de hasta 15 ms con el mismo tono a los dos lados se unen. En la voz de Guido el temblor bajó de 8,1 a 7,5 centésimas.
+- No aparecen clics nuevos (la misma cuenta que antes en `matizar_clics`), y lo que queda detrás de las notas movidas sale idéntico al original.
+- Nueva prueba: `cargo run --release -p engine --example matizar_pops -- voz.wav (semitonos | sem | N:st) [salida.wav]`. Con `DEPURAR_PESOS=1`, lista los huecos de la síntesis.
