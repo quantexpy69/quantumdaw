@@ -1674,3 +1674,79 @@ Probado por el usuario; arreglos y pedidos de esa prueba:
 - **Saltitos dentro de una nota sostenida:** a veces el análisis pierde el tono unos milisegundos con la voz igual de fuerte, y en ese instante la nota editada volvía a su tono original. Los huecos de hasta 15 ms con el mismo tono a los dos lados se unen. En la voz de Guido el temblor bajó de 8,1 a 7,5 centésimas.
 - No aparecen clics nuevos (la misma cuenta que antes en `matizar_clics`), y lo que queda detrás de las notas movidas sale idéntico al original.
 - Nueva prueba: `cargo run --release -p engine --example matizar_pops -- voz.wav (semitonos | sem | N:st) [salida.wav]`. Con `DEPURAR_PESOS=1`, lista los huecos de la síntesis.
+
+### Avance: etapa Q0 de la interfaz en Qt + QML (11-12-2026)
+
+Empieza el cambio de GTK a **Qt 6 + QML + Rust** (cxx-qt 0.10, Qt 6.10). El plan completo, con las etapas y la lista de funciones, está en `docs/migracion-qt.md`. El crate nuevo es `crates/interfaz-qt` (binario `quantum`, instalado como `~/.local/bin/quantum-qt`).
+
+- **Estado sin interfaz** (`estado.rs`): motor de audio, búsqueda de plugins, abrir la canción en otro hilo, crear, guardar (con master, acordes, grupos, marcadores y sus colores, carpetas) y pasar las pistas al motor.
+- **`Motor` para QML**: reproducir o pausar, parar (dos veces: al inicio), bucle, metrónomo, tempo con Tap, compás, ir al inicio o al final; la posición en compases y en reloj, el tiempo del compás que suena, el nivel del master y la carga del audio. Se refresca en cada cuadro de la pantalla y avisa solo lo que cambió.
+- **`Cancion` para QML**: abrir, crear, guardar, recientes, cambios sin guardar y avisos.
+- **QML**:
+  - El tema (grises, naranja, radio 3), botones cuadrados con íconos propios dibujados a mano y un vúmetro.
+  - La barra superior con el transporte, la cuenta de tiempos, el tempo (clic para escribirlo, ±1/±10, Tap, arrastrar, rueda) y el compás.
+  - La página de inicio (recientes y canción nueva) y la barra de estado.
+  - Los atajos Espacio, Ctrl+S, Ctrl+O, Inicio, Fin, L y K.
+- **Pruebas**: `QUANTUM_ABRIR`, `QUANTUM_REPRODUCIR=1` y `QUANTUM_CAPTURA=<png>`. Probado con Campo Abierto: abre (7 pistas, 110 bpm, 2/4), suena, la posición avanza bien y el vúmetro se mueve. Capturas: `capturas-qt/01-inicio.png` y `capturas-qt/02-sonando.png`.
+- **Pendiente para Q1**: grabar (necesita las pistas armadas del arreglo).
+
+### Avance: etapa Q1a, el arreglo en Qt (11-12-2026)
+
+- **Pintor propio** (`pintor.h/.cpp` y `pintor.rs`): el arreglo se dibuja desde Rust con QPainter. Hay rellenos, bordes redondeados, círculos, arcos, polígonos, texto que se corta con «…» e imágenes; el pintor de cxx-qt-lib no traía rellenos.
+- **Arreglo** (`arreglo.rs`, un QQuickPaintedItem): la regla con números de compás que no se enciman, la franja del bucle y los marcadores con su color.
+- **Cabeceras de pista**:
+  - el color, el nombre, los botones redondos (grabar, entrada, mute, solo) que funcionan, el fader con sus dB (Mayús: fino; Ctrl+clic: 0 dB) y el medidor;
+  - en las pistas bajas va todo en una fila;
+  - la pista elegida se tiñe y las marcadas (Ctrl/Mayús+clic) llevan borde naranja;
+  - las filas de las carpetas.
+- **Carriles**: la rejilla (paso, tiempo y compás, cada una solo si queda separada) y las regiones con su nombre, la onda (un polígono por región con el pico de cada columna), las notas MIDI y los fundidos.
+- **El cursor** es un rectángulo de QML que solo se mueve: seguir la reproducción no vuelve a pintar todo. La vista pasa de página al llegar al borde. Sonando, solo las cabeceras se repintan, unas 20 veces por segundo, para los medidores.
+- **Mouse**:
+  - clic en la regla: lleva el cursor;
+  - clic en un carril: elige la pista y la región, y con la canción parada mueve el cursor (sonando no se mueve);
+  - arrastrar una región la mueve pegada a la rejilla (Mayús: libre);
+  - rueda: pistas; Mayús+rueda: tiempo; Ctrl+rueda: zoom alrededor del mouse;
+  - las barras de desplazamiento y la ayuda de cada botón.
+- **Guion de prueba** `QUANTUM_GUION=<archivo>` (presionar, arrastrar, soltar, rueda, esperar, captura, salir). Con él se probaron el mute, la entrada, el fader, mover una región, el zoom y la regla. Capturas: `capturas-qt/03-arreglo.png` y `capturas-qt/04-arreglo-clics.png`.
+- **Falta en Q1**: grabar, cortar, recortar los bordes, fundidos y estirar con las manijas, tomas, editar marcadores, grupos con su etiqueta, menú de región, agregar, borrar y reordenar pistas, alto de pistas, arrastrar el bucle, barra de herramientas, deshacer.
+
+### Avance: etapa Q1b, edición en el arreglo de Qt (11-12-2026)
+
+- **Deshacer y rehacer** (hasta 100 pasos, en `estado.rs`): Ctrl+Z, Ctrl+Mayús+Z o Ctrl+Y, y dos botones en la barra.
+- **Barra de herramientas del arreglo**: deshacer y rehacer, puntero (1), cuchilla (2), goma (3), imán, paso de la rejilla (de 1 compás a 1/32) y agregar una pista de audio (Ctrl+T) o de instrumento (Ctrl+Mayús+T). A la derecha va la ayuda de lo que hay bajo el mouse, y el puntero cambia de forma según lo que se puede hacer.
+- **Regiones**:
+  - mover (también a otra pista del mismo tipo) y recortar los bordes;
+  - fundidos desde las manijas de arriba;
+  - estirar sin cambiar el tono desde la esquina, procesado en otro hilo al soltar;
+  - la línea de ganancia (Mayús: fino);
+  - borrar las elegidas con Supr.
+- **Menú de región**: cortar en el cursor, duplicar, borrar, normalizar a −1 dB, ganancia a 0 dB, quitar los fundidos, invertir, bucle en la región.
+- **Regla**: un clic lleva el cursor y arrastrar marca el bucle. En la fila de marcadores, doble clic agrega uno; se arrastran (el color va con el marcador) y con clic derecho se renombran, se les cambia el color o se borran.
+- **Pistas**:
+  - arrastrar la cabecera las reordena, con una línea naranja que muestra dónde caen;
+  - el borde de abajo cambia el alto;
+  - clic derecho: renombrar, color, alto (de Micro a Extremo), agregar o eliminar.
+- **Grabar** (R o Ctrl+R): graba en las pistas armadas y, con el bucle puesto, cada vuelta es una toma. Espacio, ■ o R otra vez terminan y colocan la toma. Los teclados MIDI se conectan al iniciar.
+- **Guion de prueba**: suma `doble`, `accion`, `herramienta`, `deshacer` y `grabar`, y espera a que la canción esté abierta. Se probaron la cuchilla, el fundido, el recorte, la ganancia, el marcador y su color, el bucle, el reordenar, el deshacer y una grabación en una copia de «nuevo test». Capturas: `capturas-qt/05-edicion.png` y `capturas-qt/06-grabacion.png`.
+- **Falta en Q1**: los carriles de tomas, los grupos con su etiqueta y las carpetas (plegar, renombrar), la barra de herramientas movible, punch y cuenta previa, automatización, acordes, copiar y pegar, fundido cruzado y elegir un rango.
+
+### Avance: etapa Q1c, tomas, grupos, carpetas y automatización en Qt (11-12-2026)
+
+- **Copiar, cortar y pegar regiones** (Ctrl+C, Ctrl+X, Ctrl+V): se pega en el cursor desde la pista elegida hacia abajo, solo en pistas del mismo tipo.
+- **Grupos**:
+  - Ctrl+G agrupa las pistas marcadas y Ctrl+Mayús+G las desagrupa;
+  - la primera pista del grupo lleva una línea de su color y la etiqueta «▣ NOMBRE»;
+  - un clic en la etiqueta abre su menú (renombrar, desagrupar).
+- **Carpetas**: Ctrl+Mayús+F pone las pistas marcadas en una carpeta. Un clic en su fila la pliega o despliega; con clic derecho se renombra o se quita.
+- **Tomas**:
+  - el botón «▸ n» de la cabecera muestra u oculta los carriles de tomas;
+  - un clic en una región de una toma la usa en ese tramo, con un fundido de 5 ms;
+  - clic derecho: usar la toma entera o borrarla.
+- **Automatización**:
+  - el botón A (violeta) muestra la curva de volumen sobre el carril y la etiqueta cambia entre volumen y paneo;
+  - clic agrega un punto y arrastrarlo lo mueve (con imán);
+  - clic derecho o la goma lo borran.
+- **Punch y cuenta previa** en la barra de arriba: con punch, R graba solo dentro del bucle (empieza 2 s antes y termina sola si no hay bucle); la cuenta previa es de 0, 1, 2 o 4 compases.
+- **Barra de herramientas movible**: el agarre (los puntitos) la lleva arriba del arreglo o a una columna a la izquierda, y se recuerda en los ajustes. Suma un botón de carpeta con agrupar, desagrupar y poner en una carpeta.
+- Probado con guiones en Campo Abierto (sin guardar): agrupar, automatización con dos puntos, copiar y pegar, carpeta, columna a la izquierda, abrir las tomas y usar la Toma 1. Capturas: `capturas-qt/07-grupos-auto.png` y `capturas-qt/08-tomas.png`.
+- **Falta en Q1** (para cerrarla): pista de acordes y cambios de tempo, fundido cruzado entre regiones, elegir un rango de tiempo, automatización de parámetros de efectos y pistas de video.

@@ -1,0 +1,22 @@
+[package]
+name = "interfaz-qt"
+version = "0.62.5"
+edition = "2024"
+license-file = "../../LICENSE"
+description = "QUANTUM DAW: la interfaz en Qt 6 + QML, unida a Rust con cxx-qt."
+
+[[bin]]
+name = "quantum"
+path = "src/main.rs"
+
+[dependencies]
+# Qt 6 (LGPL, enlazado de forma dinámica) desde Rust: cxx-qt y cxx-qt-lib son MIT / Apache-2.0.
+cxx = "1"
+cxx-qt = "0.10"
+cxx-qt-lib = { version = "0.10", features = ["qt_full"] }
+nucleo = { version = "0.62.5", path = "../nucleo" }
+engine = { version = "0.62.5", path = "../engine" }
+project = { version = "0.62.5", path = "../project" }
+
+[build-dependencies]
+cxx-qt-build = { version = "0.10", features = ["link_qt_object_files"] }
