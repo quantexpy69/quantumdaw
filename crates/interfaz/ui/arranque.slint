@@ -1,0 +1,154 @@
+// Pantalla de carga: se ve mientras arranca QUANTUM (motor de audio, plugins, interfaz). El logo y
+// el nombre arriba, una onda que se va iluminando con la carga (con su cursor, como al reproducir)
+// y la barra de progreso con lo que se está haciendo.
+import { Tema, Iconos } from "tema.slint";
+
+export component Arranque inherits Window {
+    in property <string> version;
+    // De 0 a 1.
+    in property <float> progreso;
+    in property <string> estado: "Abriendo el motor de audio…";
+    // Trazo de la onda en píxeles del recuadro de la onda (lo arma `arranque.rs`).
+    in property <string> onda;
+    property <length> ancho-onda: 560px;
+    property <length> alto-onda: 120px;
+    title: "QUANTUM";
+    icon: Iconos.logo;
+    no-frame: true;
+    always-on-top: true;
+    width: 640px;
+    height: 400px;
+    background: transparent;
+
+    Rectangle {
+        border-radius: 14px;
+        clip: true;
+        background: @linear-gradient(160deg, #141a24 0%, #0d1118 55%, #0a0d13 100%);
+        border-width: 1px;
+        border-color: #ffffff1c;
+
+        // Marca de agua: la Q de QUANTUM, enorme y muy tenue, abajo a la derecha.
+        Image {
+            x: parent.width - 300px;
+            y: 40px;
+            width: 380px;
+            height: 400px;
+            source: Iconos.marca;
+            colorize: #ffffff;
+            opacity: 0.035;
+        }
+        // Filo de luz arriba.
+        Rectangle { y: 0; height: 1px; background: @linear-gradient(90deg, #ffffff00 0%, #ffffff30 50%, #ffffff00 100%); }
+
+        // Logo, nombre y versión.
+        Image { x: 40px; y: 38px; width: 46px; height: 46px; source: Iconos.logo; }
+        Text {
+            x: 100px;
+            y: 36px;
+            text: "QUANTUM";
+            font-size: 30px;
+            font-weight: 800;
+            letter-spacing: 4px;
+            color: Tema.texto;
+        }
+        Text {
+            x: 102px;
+            y: 72px;
+            text: "Estación de audio digital · v" + version;
+            font-size: 12px;
+            letter-spacing: 0.5px;
+            color: #8b95a7;
+        }
+
+        // La onda: apagada entera y, encima, la parte ya cargada encendida.
+        Rectangle {
+            x: (parent.width - ancho-onda) / 2;
+            y: 128px;
+            width: ancho-onda;
+            height: alto-onda;
+            Rectangle { y: parent.height / 2; height: 1px; background: #ffffff10; }
+            Path {
+                x: 0;
+                y: 0;
+                width: ancho-onda;
+                height: alto-onda;
+                viewbox-width: ancho-onda / 1px;
+                viewbox-height: alto-onda / 1px;
+                commands: onda;
+                fill: #ffffff14;
+            }
+            Rectangle {
+                x: 0;
+                width: ancho-onda * progreso;
+                clip: true;
+                Path {
+                    x: 0;
+                    y: 0;
+                    width: ancho-onda;
+                    height: alto-onda;
+                    viewbox-width: ancho-onda / 1px;
+                    viewbox-height: alto-onda / 1px;
+                    commands: onda;
+                    fill: @linear-gradient(90deg, #3d63d9 0%, #5a85ff 70%, #8fb0ff 100%);
+                }
+            }
+            // Cursor de reproducción.
+            Rectangle {
+                x: ancho-onda * progreso - 1px;
+                width: 2px;
+                y: -6px;
+                height: parent.height + 12px;
+                border-radius: 1px;
+                background: #ffffff;
+                opacity: progreso > 0 && progreso < 1 ? 0.9 : 0;
+            }
+        }
+
+        // Texto y barra de carga.
+        Text {
+            x: 40px;
+            y: parent.height - 92px;
+            text: "Cargando el mejor DAW…";
+            font-size: 15px;
+            font-weight: 600;
+            color: Tema.texto;
+        }
+        Text {
+            x: 40px;
+            y: parent.height - 68px;
+            width: parent.width - 140px;
+            text: estado;
+            font-size: 11px;
+            color: #8b95a7;
+            overflow: elide;
+        }
+        Text {
+            x: parent.width - 40px - self.width;
+            y: parent.height - 68px;
+            text: Math.round(progreso * 100) + " %";
+            font-size: 11px;
+            color: #8b95a7;
+        }
+        Rectangle {
+            x: 40px;
+            y: parent.height - 44px;
+            width: parent.width - 80px;
+            height: 4px;
+            border-radius: 2px;
+            background: #ffffff12;
+            Rectangle {
+                x: 0;
+                width: parent.width * progreso;
+                border-radius: 2px;
+                background: @linear-gradient(90deg, #3d63d9 0%, #6a92ff 100%);
+            }
+        }
+        Text {
+            x: parent.width - 40px - self.width;
+            y: parent.height - 30px;
+            text: "© QUANTEX";
+            font-size: 10px;
+            color: #5c6576;
+        }
+    }
+}

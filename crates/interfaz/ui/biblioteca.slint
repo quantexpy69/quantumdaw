@@ -1,0 +1,618 @@
+// Biblioteca: carpetas y archivos de audio. Doble clic en una carpeta la abre; en un archivo, lo
+// agrega como pista nueva.
+import { Tema, Vidrio, Iconos, Arrastre } from "tema.slint";
+import { Entrada, Libreria, TipoEfecto, Dispositivo } from "tipos.slint";
+import { Tarjeta } from "dispositivos.slint";
+import { Pestana } from "controles.slint";
+
+// Fila que se puede arrastrar hasta una pista (un efecto o una librería): al soltarla se avisa con
+// `soltar` (el destino queda en `Arrastre.destino`).
+component ZonaArrastre inherits TouchArea {
+    in property <int> tipo;
+    in property <int> indice;
+    in property <string> nombre;
+    in property <string> ruta;
+    callback soltar();
+    mouse-cursor: Arrastre.activo ? MouseCursor.copy : MouseCursor.pointer;
+    moved => {
+        if self.pressed && tipo > 0 && !Arrastre.activo && abs(self.mouse-x - self.pressed-x) + abs(self.mouse-y - self.pressed-y) > 8px {
+            Arrastre.tipo = tipo;
+            Arrastre.indice = indice;
+            Arrastre.nombre = nombre;
+            Arrastre.ruta = ruta;
+            Arrastre.destino = -1;
+            Arrastre.activo = true;
+        }
+        if Arrastre.activo {
+            Arrastre.x = self.absolute-position.x + self.mouse-x;
+            Arrastre.y = self.absolute-position.y + self.mouse-y;
+        }
+    }
+    pointer-event(e) => {
+        if e.kind == PointerEventKind.up && Arrastre.activo {
+            soltar();
+            Arrastre.activo = false;
+            Arrastre.destino = -1;
+        }
+    }
+}
+
+// Archivo o carpeta. Clic: elegirlo (y escucharlo si «Auto»); doble clic: abrir la carpeta o una
+// pista nueva con el archivo; arrastrarlo a una pista: ahí, donde se suelte.
+component Fila inherits Rectangle {
+    in property <Entrada> entrada;
+    in property <bool> elegida;
+    in property <bool> sonando;
+    callback elegir();
+    callback abrir();
+    callback escuchar();
+    callback soltar();
+    height: entrada.detalle != "" ? 38px : 30px;
+    border-radius: Tema.r-chico;
+    background: elegida ? Tema.superficie-acento : (zona.has-hover ? Tema.elevado : transparent);
+    zona := ZonaArrastre {
+        tipo: entrada.carpeta ? 0 : 3;
+        nombre: entrada.nombre;
+        ruta: entrada.ruta;
+        clicked => { elegir(); }
+        double-clicked => { abrir(); }
+        soltar => { root.soltar(); }
+    }
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 6px;
+        spacing: 9px;
+        // Icono: carpeta o forma de onda.
+        Image {
+            width: 16px;
+            height: 16px;
+            y: (parent.height - 16px) / 2;
+            source: entrada.carpeta ? Iconos.carpeta : Iconos.onda;
+            colorize: elegida ? white : (entrada.carpeta ? Tema.mute : Tema.solo.brighter(0.2));
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Text {
+                text: entrada.nombre;
+                font-size: Tema.texto-normal;
+                font-weight: elegida ? 700 : 500;
+                color: elegida ? white : Tema.texto;
+                overflow: elide;
+            }
+            if entrada.detalle != "": Text {
+                text: entrada.detalle;
+                font-size: 9.5px;
+                color: elegida ? #ffffffbb : Tema.apagado;
+                overflow: elide;
+            }
+        }
+        // Escuchar (los archivos, al pasar por encima o si suena).
+        if !entrada.carpeta && (zona.has-hover || elegida || sonando): Rectangle {
+            width: 24px;
+            height: 24px;
+            y: (parent.height - 24px) / 2;
+            border-radius: 12px;
+            background: sonando ? Tema.play : (zona-oir.has-hover ? Tema.acento : #ffffff1a);
+            Text { text: sonando ? "■" : "▶"; font-size: 10px; color: white; horizontal-alignment: center; vertical-alignment: center; }
+            zona-oir := TouchArea { mouse-cursor: pointer; clicked => { escuchar(); } }
+        }
+    }
+}
+
+// Una librería: icono, nombre, detalle (categoría, tamaño, licencia) y su botón.
+component FilaLibreria inherits Rectangle {
+    in property <Libreria> libreria;
+    in property <int> indice;
+    callback accion();
+    callback soltar();
+    height: libreria.credito != "" ? 52px : 42px;
+    border-radius: Tema.r-chico;
+    background: zona.has-hover ? Tema.elevado : transparent;
+    // Doble clic: pista nueva con la librería; arrastrarla a una pista: la toca esa pista.
+    zona := ZonaArrastre {
+        tipo: 2;
+        indice: indice;
+        nombre: libreria.nombre;
+        double-clicked => { accion(); }
+        soltar => { root.soltar(); }
+    }
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 6px;
+        spacing: 9px;
+        Image {
+            width: 16px;
+            height: 16px;
+            y: (parent.height - 16px) / 2;
+            source: Iconos.instrumento;
+            colorize: libreria.estado == 2 ? Tema.play : Tema.tenue;
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            spacing: 1px;
+            Text { text: libreria.nombre; font-size: Tema.texto-normal; font-weight: 600; color: Tema.texto; overflow: elide; }
+            Text { text: libreria.detalle; font-size: 9.5px; color: Tema.apagado; overflow: elide; }
+            if libreria.credito != "": Text { text: libreria.credito; font-size: 9px; color: Tema.apagado; overflow: elide; }
+        }
+        // Botón: Descargar, progreso o Usar.
+        Rectangle {
+            width: 66px;
+            height: 24px;
+            y: (parent.height - 24px) / 2;
+            border-radius: Tema.r-chico;
+            background: libreria.estado == 2 ? (zona-boton.has-hover ? Tema.acento : Tema.superficie-acento) : (libreria.estado == 1 ? Tema.hondo : (zona-boton.has-hover ? Tema.elevado-hover : Tema.superficie-elevada));
+            border-width: 1px;
+            border-color: libreria.estado == 2 ? Tema.acento-2 : (libreria.estado == 3 ? Tema.grabar : Tema.borde);
+            clip: true;
+            if libreria.estado == 1: Rectangle {
+                x: 0;
+                width: parent.width * libreria.progreso;
+                background: Tema.acento.with-alpha(0.45);
+            }
+            Text {
+                text: libreria.estado == 2 ? "Usar" : (libreria.estado == 1 ? round(libreria.progreso * 100) + " %" : (libreria.estado == 3 ? "Reintentar" : "Descargar"));
+                font-size: Tema.texto-chico;
+                font-weight: 700;
+                color: libreria.estado == 2 ? white : Tema.texto;
+            }
+            zona-boton := TouchArea {
+                enabled: libreria.estado != 1;
+                mouse-cursor: pointer;
+                clicked => { accion(); }
+            }
+        }
+    }
+}
+
+export component Biblioteca inherits Vidrio {
+    in property <[Entrada]> entradas;
+    in property <string> carpeta;
+    in property <[Libreria]> librerias;
+    in-out property <int> elegida: -1;
+    // Pestaña: 0 archivos, 1 librerías de instrumentos.
+    in-out property <int> pestana: 0;
+    callback abrir-carpeta(string);
+    callback subir();
+    callback agregar(string);
+    callback libreria(int);
+    // Se soltó un efecto o una librería arrastrada (lo que es y dónde, en `Arrastre`).
+    callback soltar-arrastre();
+    // Perillas y presets de la vista previa del efecto elegido.
+    callback previa-parametro(int, float);
+    callback previa-reiniciar(int);
+    callback previa-accion(string);
+    // Descargar todas las que faltan, y el resumen («12 de 51 instaladas · 3 descargando»).
+    callback descargar-todas();
+    // Pestaña Efectos: lista (filtrada por la búsqueda), el elegido y su vista previa.
+    in property <[TipoEfecto]> tipos;
+    in property <string> pista;
+    in property <int> efecto-elegido: -1;
+    in property <Dispositivo> vista-efecto;
+    in property <string> descripcion-efecto;
+    in property <string> buscando;
+    callback buscar(string);
+    callback ver-efecto(int);
+    // Destino: «pista», «master» o «nueva».
+    callback agregar-efecto(int, string);
+    in property <string> resumen-librerias;
+    in property <bool> faltan-librerias;
+    // Navegador de archivos: lugares (las favoritas con detalle «★»), si la carpeta es favorita,
+    // búsqueda y la escucha previa.
+    in property <[Entrada]> lugares;
+    in property <bool> carpeta-favorita;
+    in-out property <bool> previa-auto: true;
+    in property <string> previa-nombre;
+    in property <string> previa-info;
+    in property <bool> previa-sonando;
+    in property <float> previa-progreso;
+    property <string> texto-busqueda;
+    callback alternar-favorita(string);
+    callback buscar-archivos(string);
+    callback escuchar-archivo(string);
+    callback previa-auto-cambio(bool);
+    callback previa-ir(float);
+
+    lista-lugares := PopupWindow {
+        x: 10px;
+        y: 104px;
+        width: root.width - 20px;
+        close-policy: close-on-click-outside;
+        Rectangle {
+            background: Tema.emergente;
+            border-radius: Tema.r-medio;
+            border-width: 1px;
+            border-color: Tema.borde;
+            drop-shadow-blur: 16px;
+            drop-shadow-offset-y: 5px;
+            drop-shadow-color: #00000090;
+            VerticalLayout {
+                padding: 6px;
+                spacing: 1px;
+                for l[k] in lugares: Rectangle {
+                    height: 30px;
+                    border-radius: Tema.r-chico;
+                    background: zona-lugar.has-hover ? Tema.superficie-elevada : transparent;
+                    // Separa las favoritas de los lugares fijos.
+                    if l.detalle == "★" && (k == 0 || lugares[k - 1].detalle != "★"): Rectangle { y: 0; height: 1px; background: Tema.separador; }
+                    zona-lugar := TouchArea { mouse-cursor: pointer; clicked => { abrir-carpeta(l.ruta); lista-lugares.close(); } }
+                    HorizontalLayout {
+                        padding-left: 8px;
+                        padding-right: 4px;
+                        spacing: 8px;
+                        if l.detalle == "★": Text { text: "★"; font-size: 12px; color: Tema.mute; vertical-alignment: center; width: 16px; }
+                        if l.detalle != "★": Image { width: 15px; height: 15px; y: 7px; source: Iconos.carpeta; colorize: Tema.mute; }
+                        Text { text: l.nombre; font-size: Tema.texto-normal; color: Tema.texto; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                        if l.detalle == "★": Rectangle {
+                            width: 22px;
+                            height: 22px;
+                            y: 4px;
+                            border-radius: 11px;
+                            background: zona-quitar.has-hover ? Tema.grabar.with-alpha(0.5) : transparent;
+                            Text { text: "✕"; font-size: 10px; color: Tema.tenue; }
+                            zona-quitar := TouchArea { mouse-cursor: pointer; clicked => { alternar-favorita(l.ruta); } }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    VerticalLayout {
+        padding: 10px;
+        spacing: 8px;
+        HorizontalLayout {
+            spacing: 2px;
+            alignment: start;
+            Pestana { texto: "Archivos"; activa: pestana == 0; clic => { pestana = 0; } }
+            Pestana { texto: "Librerías"; activa: pestana == 1; clic => { pestana = 1; } }
+            Pestana { texto: "Efectos"; activa: pestana == 2; clic => { pestana = 2; buscar(""); } }
+        }
+        if pestana == 1: HorizontalLayout {
+            spacing: 8px;
+            Text {
+                text: resumen-librerias;
+                font-size: Tema.texto-chico;
+                color: Tema.tenue;
+                wrap: word-wrap;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+            if faltan-librerias: Rectangle {
+                width: 112px;
+                height: 28px;
+                border-radius: Tema.r-chico;
+                background: zona-todas.has-hover ? Tema.acento : Tema.superficie-acento;
+                Text { text: "Descargar todas"; font-size: Tema.texto-chico; font-weight: 700; color: white; }
+                zona-todas := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { descargar-todas(); }
+                }
+            }
+        }
+        if pestana == 1: Flickable {
+            // Sin arrastrar para desplazar: las filas se arrastran a las pistas (la rueda desplaza).
+            interactive: false;
+            vertical-stretch: 1;
+            VerticalLayout {
+            alignment: start;
+            for l[k] in librerias: VerticalLayout {
+                // Título de categoría al empezar cada grupo.
+                if k == 0 || librerias[k - 1].categoria != l.categoria: Text {
+                    height: 26px;
+                    text: l.categoria;
+                    font-size: 9.5px;
+                    font-weight: 700;
+                    letter-spacing: 1px;
+                    color: Tema.apagado;
+                    vertical-alignment: bottom;
+                }
+                FilaLibreria {
+                    libreria: l;
+                    indice: k;
+                    accion => { root.libreria(k); }
+                    soltar => { root.soltar-arrastre(); }
+                }
+            }
+            }
+        }
+        // Carpeta actual con el botón para subir.
+        // ── Efectos ──
+        if pestana == 2: Rectangle {
+            height: 30px;
+            border-radius: Tema.r-chico;
+            background: Tema.hondo;
+            border-width: 1px;
+            border-color: busca.has-focus ? Tema.seleccion-borde : Tema.separador;
+            if busca.text == "": Text { x: 10px; text: "Buscar: reverb, compresor, VST3…"; font-size: Tema.texto-normal; color: Tema.apagado; vertical-alignment: center; }
+            busca := TextInput {
+                x: 10px;
+                width: parent.width - 20px;
+                font-size: Tema.texto-normal;
+                color: Tema.texto;
+                vertical-alignment: center;
+                single-line: true;
+                edited => { buscar(self.text); }
+            }
+        }
+        if pestana == 2 && buscando != "": Text { text: buscando; font-size: Tema.texto-chico; color: Tema.tenue; }
+        if pestana == 2: Flickable {
+            // Sin arrastrar para desplazar: los efectos se arrastran a las pistas (la rueda desplaza).
+            interactive: false;
+            vertical-stretch: 1;
+            content-height: tipos.length * 40px;
+            for t[i] in tipos: Rectangle {
+                y: i * 40px;
+                height: 40px;
+                border-radius: Tema.r-chico;
+                background: t.indice == efecto-elegido ? Tema.seleccion : (zona-ef.has-hover ? Tema.superficie-elevada : transparent);
+                border-width: t.indice == efecto-elegido ? 1px : 0px;
+                border-color: Tema.seleccion-borde;
+                VerticalLayout {
+                    padding-left: 8px;
+                    padding-right: 8px;
+                    padding-top: 4px;
+                    padding-bottom: 4px;
+                    Text { text: t.nombre; font-size: Tema.texto-normal; font-weight: 600; color: Tema.texto; overflow: elide; }
+                    Text { text: t.categoria; font-size: Tema.texto-chico; color: Tema.tenue; overflow: elide; }
+                }
+                // Clic: verlo; doble clic: a la pista elegida; arrastrarlo: a la pista donde se suelte.
+                zona-ef := ZonaArrastre {
+                    tipo: 1;
+                    indice: t.indice;
+                    nombre: t.nombre;
+                    clicked => { ver-efecto(t.indice); }
+                    double-clicked => { agregar-efecto(t.indice, "pista"); }
+                    soltar => { root.soltar-arrastre(); }
+                }
+                ContextMenuArea {
+                    Menu {
+                        MenuItem { title: "Agregar a «" + pista + "»"; activated => { ver-efecto(t.indice); agregar-efecto(t.indice, "pista"); } }
+                        MenuItem { title: "Agregar al master"; activated => { ver-efecto(t.indice); agregar-efecto(t.indice, "master"); } }
+                        MenuItem { title: "Agregar a una pista nueva"; activated => { ver-efecto(t.indice); agregar-efecto(t.indice, "nueva"); } }
+                    }
+                }
+            }
+        }
+        // Vista previa del elegido: su tarjeta (como queda en la cadena), qué hace y «Agregar».
+        if pestana == 2 && efecto-elegido >= 0: Rectangle {
+            height: 350px;
+            border-radius: Tema.r-medio;
+            background: Tema.hondo;
+            border-width: 1px;
+            border-color: Tema.separador;
+            clip: true;
+            VerticalLayout {
+                padding: 8px;
+                spacing: 6px;
+                // Herramienta con ventana propia (QUANTUM Sync): un dibujo de lo que hace.
+                if vista-efecto.formato == "ventana": Rectangle {
+                    vertical-stretch: 1;
+                    border-radius: Tema.r-chico;
+                    background: #00000040;
+                    VerticalLayout {
+                        padding: 10px;
+                        spacing: 6px;
+                        Text { text: "QUANTUM Sync"; font-size: 15px; font-weight: 800; color: Tema.texto; }
+                        for c[k] in ["GUÍA", "ANTES", "IGUALADO"]: Rectangle {
+                            border-radius: 4px;
+                            background: #00000040;
+                            Path {
+                                x: k == 1 ? 14px : 0px;
+                                width: parent.width - 14px;
+                                height: 100%;
+                                viewbox-width: 100;
+                                viewbox-height: 20;
+                                fill: k == 0 ? #e8ecf2c0 : (k == 1 ? #ff6b6bb0 : #e0a020d0);
+                                commands: "M 4 10 L 8 3 L 30 4 L 34 10 L 36 5 L 52 4 L 56 10 L 62 2 L 88 3 L 92 10 L 88 17 L 62 18 L 56 10 L 52 16 L 36 15 L 34 10 L 30 16 L 8 17 Z";
+                            }
+                            Text { x: 4px; y: 2px; text: c; font-size: 7.5px; font-weight: 800; color: Tema.tenue; }
+                        }
+                    }
+                }
+                if vista-efecto.formato != "ventana": Rectangle {
+                    vertical-stretch: 1;
+                    clip: true;
+                    Tarjeta {
+                        x: Math.max(0px, (parent.width - self.width) / 2);
+                        y: 0;
+                        height: parent.height;
+                        dispositivo: vista-efecto;
+                        compacta: true;
+                        numero: 1;
+                        primero: true;
+                        ultimo: true;
+                        // Se puede probar antes de agregarlo: lo que se ajuste aquí es lo que se agrega.
+                        parametro(k, v) => { previa-parametro(k, v); }
+                        reiniciar(k) => { previa-reiniciar(k); }
+                        restablecer => { previa-accion("preset:0"); }
+                        accion(id) => { previa-accion(id); }
+                    }
+                }
+                Text {
+                    text: descripcion-efecto;
+                    font-size: Tema.texto-chico;
+                    color: Tema.tenue;
+                    wrap: word-wrap;
+                }
+                Rectangle {
+                    height: 28px;
+                    border-radius: Tema.r-chico;
+                    background: zona-agregar.has-hover ? Tema.acento : Tema.superficie-acento;
+                    Text { text: vista-efecto.formato == "ventana" ? "Abrir QUANTUM Sync" : "Agregar a «" + pista + "»"; font-size: Tema.texto-normal; font-weight: 700; color: white; overflow: elide; }
+                    zona-agregar := TouchArea { mouse-cursor: pointer; clicked => { agregar-efecto(efecto-elegido, "pista"); } }
+                }
+            }
+        }
+        // ── Archivos ──
+        // Subir, la carpeta, favorita y lugares.
+        if pestana == 0: HorizontalLayout {
+            spacing: 4px;
+            Rectangle {
+                width: 28px;
+                height: 28px;
+                border-radius: Tema.r-chico;
+                background: zona-subir.has-hover ? Tema.elevado-hover : Tema.superficie-elevada;
+                border-width: 1px;
+                border-color: Tema.borde;
+                Image { width: 14px; height: 14px; source: Iconos.subir; colorize: Tema.texto; }
+                zona-subir := TouchArea { mouse-cursor: pointer; clicked => { elegida = -1; subir(); } }
+            }
+            Rectangle {
+                height: 28px;
+                horizontal-stretch: 1;
+                border-radius: Tema.r-chico;
+                background: Tema.hondo;
+                border-width: 1px;
+                border-color: Tema.borde-suave;
+                Text { x: 8px; width: parent.width - 16px; text: carpeta; font-size: Tema.texto-chico; color: Tema.tenue; vertical-alignment: center; overflow: elide; }
+            }
+            Rectangle {
+                width: 28px;
+                height: 28px;
+                border-radius: Tema.r-chico;
+                background: zona-fav.has-hover ? Tema.elevado-hover : Tema.superficie-elevada;
+                border-width: 1px;
+                border-color: carpeta-favorita ? Tema.mute : Tema.borde;
+                Text { text: carpeta-favorita ? "★" : "☆"; font-size: 14px; color: carpeta-favorita ? Tema.mute : Tema.tenue; }
+                zona-fav := TouchArea { mouse-cursor: pointer; clicked => { alternar-favorita(""); } }
+            }
+            Rectangle {
+                width: 76px;
+                height: 28px;
+                border-radius: Tema.r-chico;
+                background: zona-lugares.has-hover ? Tema.elevado-hover : Tema.superficie-elevada;
+                border-width: 1px;
+                border-color: Tema.borde;
+                Text { text: "Lugares ▾"; font-size: Tema.texto-chico; font-weight: 600; color: Tema.texto; }
+                zona-lugares := TouchArea { mouse-cursor: pointer; clicked => { lista-lugares.show(); } }
+            }
+        }
+        // Buscar aquí y en las subcarpetas.
+        if pestana == 0: Rectangle {
+            height: 28px;
+            border-radius: Tema.r-chico;
+            background: Tema.hondo;
+            border-width: 1px;
+            border-color: busca-archivos.has-focus ? Tema.seleccion-borde : Tema.separador;
+            if busca-archivos.text == "": Text { x: 10px; text: "Buscar aquí y en las subcarpetas…"; font-size: Tema.texto-normal; color: Tema.apagado; vertical-alignment: center; }
+            busca-archivos := TextInput {
+                x: 10px;
+                width: parent.width - 36px;
+                text <=> texto-busqueda;
+                font-size: Tema.texto-normal;
+                color: Tema.texto;
+                vertical-alignment: center;
+                single-line: true;
+                edited => { elegida = -1; buscar-archivos(self.text); }
+            }
+            if texto-busqueda != "": Rectangle {
+                x: parent.width - 26px;
+                width: 20px;
+                height: 20px;
+                y: 4px;
+                border-radius: 10px;
+                background: zona-limpiar.has-hover ? Tema.superficie-elevada : transparent;
+                Text { text: "✕"; font-size: 10px; color: Tema.tenue; }
+                zona-limpiar := TouchArea { mouse-cursor: pointer; clicked => { texto-busqueda = ""; elegida = -1; buscar-archivos(""); } }
+            }
+        }
+        if pestana == 0: Flickable {
+            // Sin arrastrar para desplazar: los archivos se arrastran a las pistas (la rueda desplaza).
+            interactive: false;
+            vertical-stretch: 1;
+            VerticalLayout {
+                alignment: start;
+                for e[i] in entradas: Fila {
+                    entrada: e;
+                    elegida: i == elegida;
+                    sonando: previa-sonando && previa-nombre != "" && e.nombre == previa-nombre;
+                    elegir => {
+                        elegida = i;
+                        if previa-auto && !e.carpeta { escuchar-archivo(e.ruta); }
+                    }
+                    escuchar => { elegida = i; escuchar-archivo(e.ruta); }
+                    abrir => {
+                        if e.carpeta {
+                            elegida = -1;
+                            texto-busqueda = "";
+                            abrir-carpeta(e.ruta);
+                        } else {
+                            agregar(e.ruta);
+                        }
+                    }
+                    soltar => { root.soltar-arrastre(); }
+                }
+            }
+        }
+        if pestana == 0 && entradas.length == 0: Text {
+            text: texto-busqueda != "" ? "Nada con «" + texto-busqueda + "» aquí ni en las subcarpetas" : "No hay carpetas ni archivos de audio aquí";
+            font-size: Tema.texto-chico;
+            color: Tema.apagado;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+        // Escucha previa: tocar o parar, qué es, «Auto» (escuchar al elegir) y por dónde va.
+        if pestana == 0: Rectangle {
+            height: 62px;
+            border-radius: Tema.r-medio;
+            background: Tema.hondo;
+            border-width: 1px;
+            border-color: previa-sonando ? Tema.play.with-alpha(0.6) : Tema.separador;
+            VerticalLayout {
+                padding: 7px;
+                spacing: 6px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    Rectangle {
+                        width: 28px;
+                        height: 28px;
+                        border-radius: 14px;
+                        background: previa-sonando ? Tema.play : (zona-tocar.has-hover ? Tema.acento : Tema.superficie-acento);
+                        Text { text: previa-sonando ? "■" : "▶"; font-size: 11px; color: white; }
+                        zona-tocar := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                if previa-sonando { escuchar-archivo(""); }
+                                else if elegida >= 0 && elegida < entradas.length && !entradas[elegida].carpeta { escuchar-archivo(entradas[elegida].ruta); }
+                            }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        horizontal-stretch: 1;
+                        Text { text: previa-nombre != "" ? previa-nombre : "Elige un archivo para escucharlo"; font-size: Tema.texto-normal; font-weight: 600; color: previa-nombre != "" ? Tema.texto : Tema.apagado; overflow: elide; }
+                        if previa-info != "": Text { text: previa-info; font-size: 9.5px; color: Tema.tenue; overflow: elide; }
+                    }
+                    Rectangle {
+                        width: 46px;
+                        height: 22px;
+                        y: 3px;
+                        border-radius: Tema.r-chico;
+                        background: previa-auto ? Tema.superficie-acento : (zona-auto.has-hover ? Tema.superficie-elevada : transparent);
+                        border-width: 1px;
+                        border-color: previa-auto ? Tema.seleccion-borde : Tema.separador;
+                        Text { text: "Auto"; font-size: Tema.texto-chico; font-weight: 700; color: previa-auto ? white : Tema.tenue; }
+                        zona-auto := TouchArea { mouse-cursor: pointer; clicked => { previa-auto = !previa-auto; previa-auto-cambio(previa-auto); } }
+                    }
+                }
+                // Por dónde va (clic: saltar ahí).
+                Rectangle {
+                    height: 6px;
+                    border-radius: 3px;
+                    background: #ffffff14;
+                    Rectangle { x: 0; width: parent.width * previa-progreso; border-radius: 3px; background: previa-sonando ? Tema.play : Tema.tenue; }
+                    TouchArea { mouse-cursor: pointer; clicked => { previa-ir(self.mouse-x / self.width); } }
+                }
+            }
+        }
+        if pestana == 0: Text {
+            text: "Clic: escuchar · doble clic: pista nueva · arrastrar: a una pista, donde lo sueltes";
+            font-size: Tema.texto-chico;
+            color: Tema.apagado;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+    }
+}

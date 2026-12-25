@@ -1,0 +1,573 @@
+// Mixer de QUANTUM: tiras de canal con el master fijo a la derecha.
+import { Tema, Escala, ZonaSoltar } from "tema.slint";
+import { Canal, Medicion, BusVista, InsertMixer, Parametro } from "tipos.slint";
+import { BotonEstado, Perilla, Fader, Ranura, Lectura } from "controles.slint";
+
+// Gris de un canal en mute o que no suena por un solo: así se ve de lejos qué está callado.
+export global Callado {
+    out property <color> tono: #5d6676;
+}
+
+// Un efecto en la tira, como las micro vistas de Studio Pro: ▸ lo abre y muestra sus parámetros
+// como barras que se arrastran (Ctrl: fino); el punto lo enciende o apaga; el nombre abre su panel.
+component MicroInsert inherits VerticalLayout {
+    in property <InsertMixer> ins;
+    in property <bool> abierto-global;
+    in property <color> tono;
+    property <bool> abierto: abierto-global;
+    changed abierto-global => { abierto = abierto-global; }
+    callback cambiar(int, float);
+    callback alternar();
+    callback abrir();
+    callback aprender(int);
+    callback olvidar(int);
+    spacing: 2px;
+    Rectangle {
+        height: 19px;
+        border-radius: Tema.r-chico;
+        background: zona-nombre.has-hover ? Tema.superficie-elevada : (abierto ? #ffffff10 : Tema.hondo);
+        border-width: 1px;
+        border-color: ins.activo ? tono.with-alpha(0.55) : Tema.separador;
+        zona-nombre := TouchArea { x: 26px; width: parent.width - 26px; mouse-cursor: pointer; clicked => { abrir(); } }
+        HorizontalLayout {
+            padding-left: 2px;
+            padding-right: 4px;
+            spacing: 3px;
+            Rectangle {
+                width: 12px;
+                Text { text: abierto ? "▾" : "▸"; font-size: 9px; color: Tema.tenue; }
+                TouchArea { mouse-cursor: pointer; clicked => { abierto = !abierto; } }
+            }
+            Rectangle {
+                width: 9px;
+                Rectangle { width: 7px; height: 7px; border-radius: 3.5px; background: ins.activo ? Tema.play : Tema.apagado; }
+                TouchArea { mouse-cursor: pointer; clicked => { alternar(); } }
+            }
+            Text { text: ins.nombre; font-size: 9.5px; font-weight: 600; color: ins.activo ? Tema.texto : Tema.apagado; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+        }
+    }
+    if abierto: VerticalLayout {
+        spacing: 2px;
+        padding-left: 2px;
+        for p[k] in ins.params: Rectangle {
+            visible: k < 12;
+            height: k < 12 ? 15px : 0px;
+            border-radius: 2px;
+            background: #ffffff0c;
+            clip: true;
+            property <float> al-tocar;
+            property <bool> fino;
+            // La barra: desde el medio si el parámetro es centrado (dB con signo, panorama…).
+            Rectangle {
+                x: p.centrado ? parent.width * Math.min(0.5, p.valor) : 0;
+                width: p.centrado ? parent.width * abs(p.valor - 0.5) : parent.width * p.valor;
+                background: zona-barra.pressed ? tono : tono.with-alpha(0.55);
+                opacity: ins.activo ? 1 : 0.45;
+            }
+            if p.centrado: Rectangle { x: parent.width / 2; width: 1px; background: #ffffff40; }
+            Text { x: 3px; width: parent.width * 0.55; text: p.nombre; font-size: 8.5px; color: #ffffffd0; vertical-alignment: center; overflow: elide; }
+            Text { x: parent.width * 0.5; width: parent.width * 0.5 - 3px; text: p.texto; font-size: 8.5px; font-weight: 700; color: white; horizontal-alignment: right; vertical-alignment: center; overflow: elide; }
+            zona-barra := TouchArea {
+                mouse-cursor: ew-resize;
+                pointer-event(e) => { if e.kind == PointerEventKind.down { al-tocar = p.valor; fino = e.modifiers.control; } }
+                moved => { if self.pressed { cambiar(k, Math.clamp(al-tocar + (self.mouse-x - self.pressed-x) / self.width * (fino ? 0.2 : 1), 0, 1)); } }
+                scroll-event(e) => { cambiar(k, Math.clamp(p.valor + (e.delta-y > 0 ? 0.02 : -0.02), 0, 1)); return accept; }
+            }
+            ContextMenuArea {
+                Menu {
+                    MenuItem { title: "Aprender control MIDI para «" + p.nombre + "»"; activated => { aprender(k); } }
+                    MenuItem { title: "Olvidar su control MIDI"; activated => { olvidar(k); } }
+                }
+            }
+        }
+        if ins.params.length > 12: Text { text: "+" + (ins.params.length - 12) + " más (clic en el nombre)"; font-size: 8px; color: Tema.apagado; }
+    }
+}
+
+component Tira inherits Rectangle {
+    in property <Canal> canal;
+    in property <Medicion> medida;
+    in property <bool> es-master;
+    in property <bool> elegida;
+    // Número de la pista (-3 el master) para soltar efectos o librerías arrastradas.
+    in property <int> indice: -1;
+    // Buses (destinos de envíos y salida), envíos («agregar» al bus k, -1 uno nuevo; «nivel» del
+    // envío k; «quitar») y salida (bus, o -1 el master).
+    in property <[BusVista]> buses;
+    callback envio(string, int, float);
+    callback salida(int);
+    callback fader(float);
+    callback pan(float);
+    callback boton(string);
+    callback reiniciar-pico();
+    callback elegir();
+    callback pedir-efecto();
+    callback ver-efectos();
+    callback borrar();
+    callback accion(string);
+    // Efectos abiertos en la tira (micro vistas) y lo que se les hace: («param», efecto, parámetro,
+    // valor) o («bypass», efecto, 0, 0).
+    in property <bool> micro;
+    callback insert(string, int, int, float);
+    property <bool> editando;
+    // Apagada: en mute, o callada por el solo de otra pista.
+    property <bool> apagada: !es-master && (canal.mute || !canal.audible);
+    property <color> tono: apagada ? Callado.tono : canal.color;
+    width: micro ? 150px : (es-master ? 100px : 96px);
+    border-radius: Tema.r-chico;
+    background: apagada ? Tema.tira-callada : (elegida ? Tema.tira-elegida : (fondo.has-hover ? Tema.tira-hover : Tema.tira));
+    border-width: 1px;
+    border-color: elegida ? Tema.seleccion-borde : Tema.separador;
+    animate background, border-color { duration: 100ms; }
+
+    ZonaSoltar { z: 100; destino: indice; }
+    // Clic en cualquier parte libre de la tira la elige (los controles van encima).
+    fondo := TouchArea {
+        clicked => { elegir(); }
+    }
+    ContextMenuArea {
+        Menu {
+            if !es-master: MenuItem { title: "Cambiar nombre…"; activated => { elegir(); editando = true; } }
+            MenuItem { title: "Agregar efecto…"; activated => { elegir(); pedir-efecto(); } }
+            MenuItem { title: "Copiar cadena de efectos"; activated => { accion("copiar-cadena"); } }
+            MenuItem { title: "Pegar cadena de efectos"; activated => { accion("pegar-cadena"); } }
+            MenuSeparator { }
+            MenuItem { title: "Volumen a 0 dB"; activated => { fader(Escala.pos-de-db(0)); } }
+            MenuItem { title: "Aprender control MIDI → volumen (mueve una perilla)"; activated => { elegir(); accion("aprender-vol"); } }
+            MenuItem { title: "Aprender control MIDI → panorama"; activated => { elegir(); accion("aprender-pan"); } }
+            MenuItem { title: "Olvidar los controles MIDI"; activated => { elegir(); accion("olvidar-controles"); } }
+            MenuItem { title: "Panorama al centro"; activated => { pan(0); } }
+            if !es-master: MenuSeparator { }
+            if !es-master: MenuItem { title: canal.mute ? "Quitar mute" : "Mute"; activated => { boton("mute"); } }
+            if !es-master: MenuItem { title: canal.solo ? "Quitar solo" : "Solo"; activated => { boton("solo"); } }
+            if !es-master: MenuSeparator { }
+            if !es-master: MenuItem { title: "Eliminar pista"; activated => { borrar(); } }
+        }
+    }
+    menu-envio := PopupWindow {
+        x: 4px;
+        y: 120px;
+        width: root.width + 60px;
+        close-policy: close-on-click-outside;
+        Rectangle {
+            background: Tema.emergente;
+            border-radius: Tema.r-medio;
+            border-width: 1px;
+            border-color: Tema.borde;
+            drop-shadow-blur: 14px;
+            drop-shadow-color: #000000a0;
+            VerticalLayout {
+                padding: 5px;
+                spacing: 1px;
+                Text { height: 20px; text: "Enviar a"; font-size: 9.5px; font-weight: 700; color: Tema.tenue; vertical-alignment: center; }
+                for b in buses: Rectangle {
+                    visible: b.indice != indice;
+                    height: b.indice != indice ? 24px : 0px;
+                    border-radius: Tema.r-chico;
+                    background: zona-b.has-hover ? Tema.superficie-acento : transparent;
+                    Text { x: 8px; text: b.nombre; font-size: Tema.texto-normal; color: Tema.texto; vertical-alignment: center; }
+                    zona-b := TouchArea { mouse-cursor: pointer; clicked => { envio("agregar", b.indice, 0); menu-envio.close(); } }
+                }
+                Rectangle {
+                    height: 24px;
+                    border-radius: Tema.r-chico;
+                    background: zona-nb.has-hover ? Tema.superficie-acento : transparent;
+                    Text { x: 8px; text: "+ Bus nuevo"; font-size: Tema.texto-normal; font-weight: 600; color: Tema.acento.brighter(0.3); vertical-alignment: center; }
+                    zona-nb := TouchArea { mouse-cursor: pointer; clicked => { envio("agregar", -1, 0); menu-envio.close(); } }
+                }
+            }
+        }
+    }
+    menu-salida := PopupWindow {
+        x: 4px;
+        y: root.height - 160px;
+        width: root.width + 60px;
+        close-policy: close-on-click-outside;
+        Rectangle {
+            background: Tema.emergente;
+            border-radius: Tema.r-medio;
+            border-width: 1px;
+            border-color: Tema.borde;
+            drop-shadow-blur: 14px;
+            drop-shadow-color: #000000a0;
+            VerticalLayout {
+                padding: 5px;
+                spacing: 1px;
+                Text { height: 20px; text: "Salida"; font-size: 9.5px; font-weight: 700; color: Tema.tenue; vertical-alignment: center; }
+                Rectangle {
+                    height: 24px;
+                    border-radius: Tema.r-chico;
+                    background: zona-m.has-hover ? Tema.superficie-acento : (canal.salida == "Master" ? Tema.seleccion : transparent);
+                    Text { x: 8px; text: "Master"; font-size: Tema.texto-normal; color: Tema.texto; vertical-alignment: center; }
+                    zona-m := TouchArea { mouse-cursor: pointer; clicked => { salida(-1); menu-salida.close(); } }
+                }
+                for b in buses: Rectangle {
+                    visible: b.indice != indice;
+                    height: b.indice != indice ? 24px : 0px;
+                    border-radius: Tema.r-chico;
+                    background: zona-s.has-hover ? Tema.superficie-acento : (canal.salida == b.nombre ? Tema.seleccion : transparent);
+                    Text { x: 8px; text: b.nombre; font-size: Tema.texto-normal; color: Tema.texto; vertical-alignment: center; }
+                    zona-s := TouchArea { mouse-cursor: pointer; clicked => { salida(b.indice); menu-salida.close(); } }
+                }
+            }
+        }
+    }
+    // Filo de luz a la izquierda, como el borde de un módulo de consola.
+    Rectangle {
+        x: 1px;
+        width: 1px;
+        background: Tema.filo;
+    }
+    // Elegida: una franja del acento arriba, además del borde.
+    if elegida: Rectangle {
+        y: 0;
+        height: 2px;
+        background: Tema.seleccion-borde;
+    }
+    VerticalLayout {
+        padding: 8px;
+        padding-top: 10px;
+        spacing: 6px;
+        // Barra del color de la pista (un bus lo dice).
+        Rectangle {
+            height: 3px;
+            background: tono;
+        }
+        // Un bus no tiene entrada: en su lugar, su marca (mismo alto, todo queda alineado).
+        if canal.es-bus: Rectangle {
+            height: 18px;
+            border-radius: Tema.r-chico;
+            background: tono.with-alpha(0.85);
+            Text { text: "BUS"; font-size: 9px; font-weight: 800; letter-spacing: 1px; color: #101114; horizontal-alignment: center; vertical-alignment: center; }
+        }
+        // Entrada que graba y escucha (o el teclado MIDI); clic: elegirla.
+        if !es-master && !canal.es-bus && canal.entrada != "": Rectangle {
+            height: 18px;
+            border-radius: Tema.r-chico;
+            background: zona-entrada.has-hover ? Tema.superficie-elevada : Tema.hondo;
+            border-width: 1px;
+            border-color: zona-entrada.has-hover ? Tema.seleccion-borde : Tema.separador;
+            HorizontalLayout {
+                padding-left: 5px;
+                padding-right: 5px;
+                spacing: 4px;
+                // Flecha de entrada.
+                Path {
+                    width: 9px;
+                    height: 9px;
+                    y: 4px;
+                    viewbox-width: 9;
+                    viewbox-height: 9;
+                    stroke: Tema.tenue;
+                    stroke-width: 1.3px;
+                    commands: "M 0.5 4.5 L 6.5 4.5 M 4 2 L 6.5 4.5 L 4 7 M 8.5 0.5 L 8.5 8.5";
+                }
+                Text { text: canal.entrada-corta; font-size: 9.5px; font-weight: 600; color: Tema.texto; vertical-alignment: center; overflow: elide; }
+            }
+            zona-entrada := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { accion("elegir-entrada"); }
+            }
+            }
+        Rectangle {
+            vertical-stretch: 0;
+            opacity: apagada ? 0.45 : 1;
+            animate opacity { duration: 140ms; }
+            VerticalLayout {
+                spacing: 6px;
+                // Inserciones: alto fijo de tres ranuras (todas las tiras quedan alineadas); con más
+                // efectos, la lista se desplaza.
+                Flickable {
+                    // Sin arrastrar para desplazar: el arrastre es de los controles (la rueda desplaza).
+                    interactive: false;
+                    height: micro ? 230px : 64px;
+                    content-height: lista-inserts.preferred-height;
+                    lista-inserts := VerticalLayout {
+                        spacing: 3px;
+                        alignment: start;
+                        for ins[f] in canal.inserts: MicroInsert {
+                            ins: ins;
+                            tono: es-master ? Tema.acento : tono;
+                            abierto-global: micro;
+                            cambiar(k, v) => { insert("param", f, k, v); }
+                            aprender(k) => { insert("aprender", f, k, 0); }
+                            olvidar(k) => { insert("olvidar", f, k, 0); }
+                            alternar => { insert("bypass", f, 0, 0); }
+                            abrir => { elegir(); ver-efectos(); }
+                        }
+                        Ranura {
+                            texto: "+ Efecto";
+                            clic => { elegir(); pedir-efecto(); }
+                        }
+                    }
+                }
+                // Envíos: alto fijo para que todas las tiras queden alineadas.
+                if !es-master: Flickable {
+                    interactive: false;
+                    height: 39px;
+                    content-height: (canal.envios.length + 1) * 21px;
+                    VerticalLayout {
+                        spacing: 3px;
+                        alignment: start;
+                        for env[k] in canal.envios: Rectangle {
+                            height: 18px;
+                            border-radius: Tema.r-chico;
+                            background: Tema.hondo;
+                            border-width: 1px;
+                            border-color: zona-env.has-hover ? Tema.seleccion-borde : Tema.separador;
+                            clip: true;
+                            property <float> al-tocar;
+                            Rectangle { x: 0; width: parent.width * env.nivel; background: tono.with-alpha(0.35); }
+                            Text { x: 5px; width: parent.width - 40px; text: env.destino; font-size: 9px; font-weight: 600; color: Tema.texto; vertical-alignment: center; overflow: elide; }
+                            Text { x: parent.width - 36px; width: 32px; text: env.db; font-size: 9px; color: Tema.tenue; vertical-alignment: center; horizontal-alignment: right; }
+                            zona-env := TouchArea {
+                                mouse-cursor: ew-resize;
+                                pointer-event(e) => { if e.kind == PointerEventKind.down { al-tocar = env.nivel; } }
+                                moved => { if self.pressed { envio("nivel", k, Math.clamp(al-tocar + (self.mouse-x - self.pressed-x) / self.width, 0, 1)); } }
+                                double-clicked => { envio("nivel", k, Escala.pos-de-db(0)); }
+                            }
+                            ContextMenuArea {
+                                Menu {
+                                    MenuItem { title: "Envío a 0 dB"; activated => { envio("nivel", k, Escala.pos-de-db(0)); } }
+                                    MenuItem { title: "Quitar el envío"; activated => { envio("quitar", k, 0); } }
+                                }
+                            }
+                        }
+                        Ranura {
+                            texto: "+ Envío";
+                            clic => { elegir(); menu-envio.show(); }
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    Perilla {
+                        valor: canal.pan;
+                        cambio(v) => { pan(v); }
+                    }
+                }
+                Text {
+                    text: abs(canal.pan) < 0.01 ? "C" : (canal.pan < 0 ? "L " + round(-canal.pan * 100) : "R " + round(canal.pan * 100));
+                    font-family: Tema.fuente;
+                    font-size: Tema.texto-chico;
+                    color: Tema.tenue;
+                    horizontal-alignment: center;
+                }
+            }
+        }
+        // Los botones quedan siempre a todo color (son los que dicen por qué está callada).
+        if !es-master: HorizontalLayout {
+            alignment: center;
+            spacing: 2px;
+            BotonEstado { ancho: 18px; texto: "M"; activo: canal.mute; color-activo: Tema.mute; color-activo-2: Tema.mute-2; clic => { boton("mute"); } }
+            BotonEstado { ancho: 18px; texto: "S"; activo: canal.solo; color-activo: Tema.solo; color-activo-2: Tema.solo-2; clic => { boton("solo"); } }
+            BotonEstado { ancho: 18px; texto: "I"; activo: canal.monitor; color-activo: Tema.play; color-activo-2: Tema.play-2; clic => { boton("monitor"); } }
+            BotonEstado { ancho: 18px; texto: "●"; activo: canal.grabar; color-activo: Tema.grabar; color-activo-2: Tema.grabar-2; clic => { boton("grabar"); } }
+        }
+        // Valor del fader y pico retenido (clic en el pico: reiniciarlo).
+        HorizontalLayout {
+            spacing: 3px;
+            Lectura { texto: canal.db; tinta: apagada ? Tema.apagado : Tema.texto; }
+            Lectura {
+                texto: medida.pico-db;
+                tinta: medida.saturado ? Tema.medidor-rojo : Tema.tenue;
+                clic => { reiniciar-pico(); }
+            }
+        }
+        Rectangle {
+            vertical-stretch: 1;
+            min-height: 90px;
+            opacity: apagada ? 0.5 : 1;
+            animate opacity { duration: 140ms; }
+            HorizontalLayout {
+                alignment: center;
+                Fader {
+                    valor: canal.fader;
+                    nivel: medida.nivel;
+                    pico: medida.pico;
+                    cambio(v) => { fader(v); }
+                }
+            }
+        }
+        // Salida: al master o a un bus.
+        if !es-master: Rectangle {
+            height: 18px;
+            border-radius: Tema.r-chico;
+            background: zona-salida.has-hover ? Tema.superficie-elevada : Tema.hondo;
+            border-width: 1px;
+            border-color: canal.salida != "Master" ? Tema.acento : Tema.separador;
+            Text { x: 5px; width: parent.width - 10px; text: "→ " + canal.salida; font-size: 9.5px; font-weight: 600; color: Tema.texto; vertical-alignment: center; overflow: elide; }
+            zona-salida := TouchArea { mouse-cursor: pointer; clicked => { elegir(); menu-salida.show(); } }
+        }
+        // Nombre en la cinta de rotulación: oscura, con el color de la pista a la izquierda.
+        Rectangle {
+            height: 24px;
+            border-radius: Tema.r-chico;
+            background: Tema.hondo;
+            border-width: 1px;
+            border-color: elegida ? Tema.seleccion-borde.with-alpha(0.7) : Tema.separador;
+            Rectangle {
+                x: 0;
+                width: 3px;
+                background: es-master ? Tema.acento : tono;
+            }
+            if !editando: Text {
+                x: 8px;
+                text: canal.nombre;
+                font-family: Tema.fuente;
+                font-size: Tema.texto-normal;
+                font-weight: 600;
+                color: apagada ? Tema.apagado : Tema.texto;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                overflow: elide;
+                width: parent.width - 12px;
+                // Doble clic: cambiar el nombre (el master no).
+                TouchArea {
+                    clicked => { elegir(); }
+                    double-clicked => { if !es-master { editando = true; } }
+                }
+            }
+            if editando: TextInput {
+                x: 8px;
+                width: parent.width - 12px;
+                text: canal.nombre;
+                font-size: Tema.texto-normal;
+                font-weight: 600;
+                color: Tema.texto;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                single-line: true;
+                init => { self.focus(); self.select-all(); }
+                accepted => { accion("renombrar:" + self.text); editando = false; }
+                key-pressed(ev) => {
+                    if ev.text == Key.Escape { editando = false; return accept; }
+                    return reject;
+                }
+                changed has-focus => { if !self.has-focus && editando { accion("renombrar:" + self.text); editando = false; } }
+            }
+        }
+    }
+}
+
+export component VistaMixer inherits Rectangle {
+    in property <[Canal]> canales;
+    in property <Canal> master;
+    in property <[Medicion]> medidas;
+    in property <Medicion> medida-master;
+    // Canal elegido (-1 = master), compartido con el arreglo.
+    in-out property <int> elegido;
+    callback fader(int, float);
+    callback pan(int, float);
+    callback boton(int, string);
+    callback reiniciar-pico(int);
+    callback tomar-foco();
+    callback pedir-efecto(int);
+    callback ver-efectos(int);
+    callback accion-pista(int, string);
+    in property <[BusVista]> buses;
+    callback envio(int, string, int, float);
+    callback salida(int, int);
+    // Efectos abiertos en todas las tiras, Dim Solo y sus acciones; cambios a los efectos.
+    in-out property <bool> micro;
+    in property <bool> dim-solo;
+    in property <float> dim-db: -20;
+    callback accion-mixer(string);
+    callback insert(int, string, int, int, float);
+    background: Tema.superficie-fondo;
+
+    VerticalLayout {
+    // Barra del mixer: ver los efectos abiertos y el Dim Solo.
+    HorizontalLayout {
+        height: 30px;
+        padding-left: 14px;
+        padding-right: 14px;
+        padding-top: 6px;
+        spacing: 6px;
+        alignment: start;
+        for b[k] in [{ t: "Efectos abiertos", on: micro }, { t: "Dim Solo", on: dim-solo }]: Rectangle {
+            width: k == 0 ? 116px : 76px;
+            border-radius: Tema.r-chico;
+            background: b.on ? (k == 0 ? Tema.superficie-acento : Tema.solo.with-alpha(0.8)) : (zona-barra-mixer.has-hover ? Tema.superficie-elevada : Tema.hondo);
+            border-width: 1px;
+            border-color: b.on ? (k == 0 ? Tema.acento : Tema.solo) : Tema.separador;
+            Text { text: b.t; font-size: Tema.texto-chico; font-weight: 700; color: b.on ? white : Tema.texto; }
+            zona-barra-mixer := TouchArea { mouse-cursor: pointer; clicked => { if k == 0 { micro = !micro; } else { accion-mixer("dim-solo"); } } }
+        }
+        for d in [10, 20, 30]: Rectangle {
+            visible: dim-solo;
+            width: dim-solo ? 50px : 0px;
+            border-radius: Tema.r-chico;
+            property <bool> on: abs(-dim-db - d) < 5;
+            background: on ? Tema.solo.with-alpha(0.35) : (zona-dim.has-hover ? Tema.superficie-elevada : transparent);
+            border-width: 1px;
+            border-color: on ? Tema.solo : Tema.separador;
+            Text { text: "−" + d + " dB"; font-size: Tema.texto-chico; color: Tema.texto; }
+            zona-dim := TouchArea { mouse-cursor: pointer; clicked => { accion-mixer("dim-" + d); } }
+        }
+        Text { text: dim-solo ? "Con una pista en solo, las demás se oyen más bajo (las silenciadas siguen calladas)" : ""; font-size: Tema.texto-chico; color: Tema.apagado; vertical-alignment: center; }
+    }
+    HorizontalLayout {
+        vertical-stretch: 1;
+        padding: 10px;
+        spacing: 10px;
+        desliza := Flickable {
+            // Sin arrastrar para desplazar: el arrastre es de los controles (la rueda desplaza).
+            interactive: false;
+            horizontal-stretch: 1;
+            content-width: Math.max(self.width, canales.length * (micro ? 152px : 98px) + 12px);
+            // Las tiras ocupan el alto del panel; si es muy bajo, se desplazan en vertical.
+            content-height: Math.max(self.height, 250px);
+            HorizontalLayout {
+                height: desliza.content-height;
+                padding: 6px;
+                spacing: 2px;
+                alignment: start;
+                for c[i] in canales: Tira {
+                    canal: c;
+                    indice: i;
+                    buses: buses;
+                    envio(q, k, v) => { root.envio(i, q, k, v); }
+                    salida(b) => { root.salida(i, b); }
+                    medida: i < medidas.length ? medidas[i] : { pico-db: "-∞" };
+                    elegida: i == elegido;
+                    elegir => { elegido = i; tomar-foco(); }
+                    fader(v) => { root.fader(i, v); }
+                    pan(v) => { root.pan(i, v); }
+                    boton(b) => { root.boton(i, b); }
+                    reiniciar-pico => { root.reiniciar-pico(i); }
+                    pedir-efecto => { root.pedir-efecto(i); }
+                    ver-efectos => { root.ver-efectos(i); }
+                    borrar => { root.accion-pista(i, "borrar-pista"); }
+                    accion(id) => { root.accion-pista(i, id); }
+                    micro: micro;
+                    insert(q, f, k, v) => { root.insert(i, q, f, k, v); }
+                }
+            }
+        }
+        Rectangle {
+            width: 1px;
+            background: Tema.borde-suave;
+        }
+        HorizontalLayout {
+            padding: 6px;
+            Tira {
+                canal: master;
+                indice: -3;
+                medida: medida-master;
+                es-master: true;
+                elegida: elegido < 0;
+                elegir => { elegido = -1; tomar-foco(); }
+                fader(v) => { root.fader(-1, v); }
+                pan(v) => { root.pan(-1, v); }
+                reiniciar-pico => { root.reiniciar-pico(-1); }
+                pedir-efecto => { root.pedir-efecto(-1); }
+                ver-efectos => { root.ver-efectos(-1); }
+                accion(id) => { root.accion-pista(-1, id); }
+                micro: micro;
+                insert(q, f, k, v) => { root.insert(-1, q, f, k, v); }
+            }
+        }
+    }
+    }
+}

@@ -1,0 +1,220 @@
+// Editor espectral: el espectrograma de la región elegida (tiempo a lo ancho, frecuencia
+// logarítmica a lo alto). Arrastrar marca una zona; con la zona marcada: bajarla, borrarla o
+// repararla (rellenarla con lo que suena antes y después). Clic: desde dónde se escucha; Espacio o
+// «Escuchar» toca la región sola. Ctrl+rueda acerca o aleja.
+import { Tema } from "tema.slint";
+import { ZonaEspectro } from "tipos.slint";
+
+component Boton inherits Rectangle {
+    in property <string> texto;
+    in property <bool> fuerte;
+    in property <bool> activo: true;
+    in property <color> tono: Tema.acento;
+    callback clic();
+    width: etiqueta.preferred-width + 20px;
+    height: 24px;
+    border-radius: Tema.r-chico;
+    opacity: activo ? 1 : 0.4;
+    background: fuerte ? (zona.has-hover && activo ? tono : tono.with-alpha(0.7)) : (zona.has-hover && activo ? Tema.superficie-elevada : Tema.hondo);
+    border-width: 1px;
+    border-color: fuerte ? tono : Tema.separador;
+    etiqueta := Text { text: texto; font-size: Tema.texto-normal; font-weight: fuerte ? 700 : 500; color: fuerte ? white : Tema.texto; horizontal-alignment: center; vertical-alignment: center; }
+    zona := TouchArea { enabled: activo; mouse-cursor: pointer; clicked => { clic(); } }
+}
+
+export component EditorEspectro inherits Rectangle {
+    in property <bool> activo;
+    in property <image> imagen;
+    in property <float> largo;
+    in property <float> fmax: 24000;
+    in property <float> px-seg: 120;
+    in property <[ZonaEspectro]> zonas;
+    in property <string> estado;
+    in property <float> cursor: -1;
+    in property <float> posicion;
+    // Zona marcada (en segundos y 0..1 de arriba abajo) y cuánto se baja con «Bajar».
+    property <bool> hay-marca;
+    property <float> mt0;
+    property <float> mt1;
+    property <float> my0;
+    property <float> my1;
+    property <float> db: -18;
+    property <length> x-al-tocar;
+    property <length> y-al-tocar;
+    property <bool> marcando;
+    callback zona(float, float, float, float, string, float);
+    callback deshacer();
+    callback restablecer();
+    callback escuchar(float, float);
+    callback cambiar-posicion(float);
+    callback zoom(float);
+    property <length> barra: 34px;
+    property <length> ancho-frec: 52px;
+    property <length> ancho-contenido: Math.max(area.width, largo * px-seg * 1px);
+    // y (0..1) de una frecuencia.
+    pure function y-de(f: float) -> float { return 1 - Math.log(f / 20, 10) / Math.log(fmax / 20, 10); }
+    background: transparent;
+
+    if !activo: Text {
+        text: estado != "" ? estado : "Elige una región de audio (clic derecho → «Reparar el espectro…») para ver su espectrograma y quitar ruidos, golpes o chirridos";
+        font-size: Tema.texto-titulo;
+        color: Tema.tenue;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        wrap: word-wrap;
+    }
+
+    if activo: Rectangle {
+        x: 0;
+        y: 0;
+        height: barra;
+        HorizontalLayout {
+            padding-left: 8px;
+            padding-right: 8px;
+            spacing: 6px;
+            alignment: start;
+            Boton { y: 5px; texto: "Bajar " + Math.round(db) + " dB"; fuerte: true; activo: hay-marca; clic => { zona(mt0, mt1, my0, my1, "bajar", db); hay-marca = false; } }
+            // Cuánto baja «Bajar» (arrastrar; rueda).
+            Rectangle {
+                width: 110px;
+                property <float> al-tocar;
+                Rectangle { y: (parent.height - 4px) / 2; height: 4px; border-radius: 2px; background: Tema.hondo; }
+                Rectangle { x: 0; y: (parent.height - 4px) / 2; width: parent.width * (db + 60) / 60; height: 4px; border-radius: 2px; background: Tema.acento; }
+                Rectangle { x: parent.width * (db + 60) / 60 - 6px; y: (parent.height - 12px) / 2; width: 12px; height: 12px; border-radius: 6px; background: white; }
+                TouchArea {
+                    mouse-cursor: ew-resize;
+                    pointer-event(e) => { if e.kind == PointerEventKind.down { db = Math.round(Math.clamp(self.mouse-x / self.width, 0, 1) * 60 - 60); } }
+                    moved => { if self.pressed { db = Math.round(Math.clamp(self.mouse-x / self.width, 0, 1) * 60 - 60); } }
+                    scroll-event(e) => { db = Math.clamp(db + (e.delta-y > 0 ? 1 : -1), -60, 0); return accept; }
+                }
+            }
+            Boton { y: 5px; texto: "Borrar"; fuerte: true; tono: Tema.grabar; activo: hay-marca; clic => { zona(mt0, mt1, my0, my1, "borrar", 0); hay-marca = false; } }
+            Boton { y: 5px; texto: "Reparar"; fuerte: true; tono: Tema.play; activo: hay-marca; clic => { zona(mt0, mt1, my0, my1, "reparar", 0); hay-marca = false; } }
+            Boton { y: 5px; texto: "Escuchar la zona"; activo: hay-marca; clic => { escuchar(mt0, mt1); } }
+            Rectangle { width: 1px; background: Tema.separador; }
+            Boton { y: 5px; texto: cursor >= 0 ? "■  Parar" : "▶  Escuchar (Espacio)"; clic => { escuchar(cursor >= 0 ? -2 : -1, -1); } }
+            Boton { y: 5px; texto: "Deshacer zona"; activo: zonas.length > 0; clic => { deshacer(); } }
+            Boton { y: 5px; texto: "Quitar todas"; activo: zonas.length > 0; clic => { restablecer(); } }
+            Text { text: estado; font-size: Tema.texto-chico; color: Tema.tenue; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+        }
+        Rectangle { y: parent.height - 1px; height: 1px; background: Tema.separador; }
+    }
+
+    // Frecuencias a la izquierda.
+    if activo: Rectangle {
+        x: 0;
+        y: barra;
+        width: ancho-frec;
+        height: parent.height - barra;
+        background: Tema.superficie-barra;
+        for f[k] in [50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000]: Text {
+            visible: f < fmax;
+            x: 4px;
+            y: y-de(f) * parent.height - 6px;
+            text: ["50", "100", "200", "500", "1k", "2k", "5k", "10k", "20k"][k];
+            font-size: 9px;
+            color: Tema.tenue;
+        }
+    }
+
+    area := Flickable {
+        // Sin arrastrar para desplazar: el arrastre marca zonas (la rueda desplaza).
+        interactive: false;
+        x: ancho-frec;
+        y: barra;
+        width: parent.width - ancho-frec;
+        height: parent.height - barra;
+        visible: activo;
+        content-width: ancho-contenido;
+        content-height: self.height;
+        Image {
+            x: 0;
+            y: 0;
+            width: largo * px-seg * 1px;
+            height: area.height;
+            source: imagen;
+            image-fit: fill;
+        }
+        // Rejilla de frecuencias.
+        for f in [100, 1000, 10000]: Rectangle {
+            visible: f < fmax;
+            y: y-de(f) * area.height;
+            height: 1px;
+            width: ancho-contenido;
+            background: #ffffff20;
+        }
+        // Segundos.
+        for s in Math.ceil(largo): Rectangle {
+            x: s * px-seg * 1px;
+            width: 1px;
+            height: area.height;
+            background: #ffffff14;
+            Text { x: 3px; y: 2px; text: s + " s"; font-size: 9px; color: #ffffff90; }
+        }
+        TouchArea {
+            width: ancho-contenido;
+            height: area.height;
+            mouse-cursor: MouseCursor.crosshair;
+            pointer-event(e) => {
+                if e.button == PointerEventButton.left && e.kind == PointerEventKind.down {
+                    x-al-tocar = self.mouse-x;
+                    y-al-tocar = self.mouse-y;
+                    marcando = false;
+                }
+                if e.button == PointerEventButton.left && e.kind == PointerEventKind.up {
+                    if !marcando {
+                        hay-marca = false;
+                        cambiar-posicion(self.mouse-x / 1px / px-seg);
+                    }
+                    marcando = false;
+                }
+            }
+            moved => {
+                if self.pressed {
+                    if !marcando && abs(self.mouse-x - x-al-tocar) + abs(self.mouse-y - y-al-tocar) > 5px {
+                        marcando = true;
+                        hay-marca = true;
+                    }
+                    if marcando {
+                        mt0 = Math.max(0, Math.min(x-al-tocar, self.mouse-x) / 1px / px-seg);
+                        mt1 = Math.min(largo, Math.max(x-al-tocar, self.mouse-x) / 1px / px-seg);
+                        my0 = Math.clamp(Math.min(y-al-tocar, self.mouse-y) / self.height, 0, 1);
+                        my1 = Math.clamp(Math.max(y-al-tocar, self.mouse-y) / self.height, 0, 1);
+                    }
+                }
+            }
+            double-clicked => { cambiar-posicion(self.mouse-x / 1px / px-seg); escuchar(-1, -1); }
+            scroll-event(e) => {
+                if e.modifiers.control || e.modifiers.shift {
+                    zoom(e.delta-y > 0 ? px-seg * 1.25 : px-seg / 1.25);
+                    return accept;
+                }
+                return reject;
+            }
+        }
+        // Zonas aplicadas: naranja (bajada), rojo (borrada), verde (reparada).
+        for z in zonas: Rectangle {
+            x: z.t0 * px-seg * 1px;
+            y: z.y0 * area.height;
+            width: Math.max(2px, (z.t1 - z.t0) * px-seg * 1px);
+            height: Math.max(2px, (z.y1 - z.y0) * area.height);
+            background: transparent;
+            border-width: 1px;
+            border-color: [#ffa040, #ff5060, #50e090][z.tipo];
+            Rectangle { background: [#ffa040, #ff5060, #50e090][z.tipo].with-alpha(0.08); }
+        }
+        // Zona marcada.
+        if hay-marca: Rectangle {
+            x: mt0 * px-seg * 1px;
+            y: my0 * area.height;
+            width: (mt1 - mt0) * px-seg * 1px;
+            height: (my1 - my0) * area.height;
+            background: #ffffff14;
+            border-width: 1.5px;
+            border-color: white;
+        }
+        // Posición y cursor.
+        Rectangle { x: posicion * px-seg * 1px; width: 1px; height: area.height; background: #ffffff80; }
+        if cursor >= 0: Rectangle { x: cursor * px-seg * 1px; width: 2px; height: area.height; background: Tema.play; }
+    }
+}

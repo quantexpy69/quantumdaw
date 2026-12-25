@@ -1,0 +1,2094 @@
+   (vacía)	   (empty)	   (vazia)
++  Nueva pista	+  New track	+  Nova faixa
++ Añadir efecto	+ Add effect	+ Adicionar efeito
++ Añadir envío a…	+ Add send to…	+ Adicionar envio para…
++ Crear pista MIDI	+ Create MIDI track	+ Criar faixa MIDI
++ Nuevo bus con reverb	+ New reverb bus	+ Novo bus com reverb
++ efecto	+ effect	+ efeito
+ANALIZADOR	ANALYZER	ANALISADOR
+AUDIO FX	AUDIO FX	EFEITOS DE ÁUDIO
+Abrir	Open	Abrir
+Abrir en piano roll	Open in piano roll	Abrir no piano roll
+Abrir la demo	Open the demo	Abrir a demo
+Abrir otra carpeta de proyecto…	Open another project folder…	Abrir outra pasta de projeto…
+Abrir proyecto…	Open project…	Abrir projeto…
+Acerca de	About	Sobre
+Acercar	Zoom in	Aproximar
+Acoplar mixer	Dock mixer	Acoplar mixer
+Actualizar discos	Refresh drives	Atualizar discos
+Adaptar el audio y el MIDI de todas las pistas a este tempo	Conform audio and MIDI of all tracks to this tempo	Adaptar o áudio e o MIDI de todas as faixas a este tempo
+Afecta a las pistas seleccionadas (o a todas). También puedes arrastrar el borde inferior de cada cabecera.	Affects the selected tracks (or all). You can also drag the bottom edge of each header.	Afeta as faixas selecionadas (ou todas). Também pode arrastar a borda inferior de cada cabeçalho.
+Afinación	Pitch	Afinação
+Afinación automática o manual de voces	Automatic or manual vocal tuning	Afinação automática ou manual de vozes
+Afinación de voz automática a la tonalidad y escala, o manual a una nota fija.	Automatic vocal tuning to key and scale, or manual to a fixed note.	Afinação de voz automática para tom e escala, ou manual para uma nota fixa.
+Agregar mis efectos…	Add my effects…	Adicionar meus efeitos…
+Agrupar seleccionadas	Group selected	Agrupar selecionadas
+Agudos dB	Treble dB	Agudos dB
+Ajusta el inicio de las notas a la rejilla	Snaps note starts to the grid	Ajusta o início das notas à grade
+Ajustar a la rejilla	Snap to grid	Ajustar à grade
+Ajustar a la rejilla (N)	Snap to grid (N)	Ajustar à grade (N)
+Ajustar a la rejilla de tiempos (N)	Snap to the beat grid (N)	Ajustar à grade de tempos (N)
+Ajustar proyecto a la ventana	Fit project to window	Ajustar projeto à janela
+Al estirar con el ratón:	When stretching with the mouse:	Ao esticar com o mouse:
+Alejar	Zoom out	Afastar
+Altura de las pistas	Track height	Altura das faixas
+Altura de pistas	Track height	Altura das faixas
+Amortiguación	Damping	Amortecimento
+Analizador	Analyzer	Analisador
+Anchura	Width	Largura
+Aplicar	Apply	Aplicar
+Archivo	File	Arquivo
+Arrastra a una pista o canal · doble clic: añadir a la pista seleccionada	Drag onto a track or channel · double-click: add to the selected track	Arraste para uma faixa ou canal · clique duplo: adicionar à faixa selecionada
+Arrastra arriba/abajo (Shift: ajuste fino) · doble clic: valor por defecto	Drag up/down (Shift: fine) · double-click: default value	Arraste para cima/baixo (Shift: ajuste fino) · clique duplo: valor padrão
+Arrastra para mover esta caja (al lado de otra o a otra línea)	Drag to move this box (next to another or to another row)	Arraste para mover esta caixa (ao lado de outra ou para outra linha)
+Arrastra para reordenar · clic: seleccionar · clic derecho: opciones	Drag to reorder · click: select · right-click: options	Arraste para reordenar · clique: selecionar · clique direito: opções
+Artista	Artist	Artista
+Atajos de teclado y ratón	Keyboard and mouse shortcuts	Atalhos de teclado e mouse
+Atajos de teclado y ratón…	Keyboard and mouse shortcuts…	Atalhos de teclado e mouse…
+Atajos: Herramientas → Atajos de teclado y ratón.	Shortcuts: Tools → Keyboard and mouse shortcuts.	Atalhos: Ferramentas → Atalhos de teclado e mouse.
+Ataque	Attack	Ataque
+Ataque ms	Attack ms	Ataque ms
+Automatización	Automation	Automação
+Automatización (A)	Automation (A)	Automação (A)
+Automático	Automatic	Automático
+Automático (según el nombre)	Automatic (from the name)	Automático (pelo nome)
+Añadir a las pistas seleccionadas	Add to selected tracks	Adicionar às faixas selecionadas
+Biblioteca	Library	Biblioteca
+Biblioteca (Y)	Library (Y)	Biblioteca (Y)
+Biblioteca flotante	Floating library	Biblioteca flutuante
+Borrar automatización	Clear automation	Apagar automação
+Buffers pequeños = menos latencia y más CPU. Al aplicar se reinicia el motor de audio.	Small buffers = less latency and more CPU. Applying restarts the audio engine.	Buffers pequenos = menos latência e mais CPU. Ao aplicar, o motor de áudio é reiniciado.
+Cada nota que toques (teclado del PC o teclas de la izquierda) se escribe en el cursor con la duración de la rejilla, y el cursor avanza	Each note you play (PC keyboard or the keys on the left) is written at the cursor with the grid length, and the cursor advances	Cada nota que tocar (teclado do PC ou teclas à esquerda) é escrita no cursor com a duração da grade, e o cursor avança
+Cada pista por separado (stems)	Each track separately (stems)	Cada faixa separada (stems)
+Calidez y distorsión	Warmth and distortion	Calor e distorção
+Cambia el tono sin cambiar la duración (en MIDI mueve las notas).	Changes pitch without changing length (in MIDI it moves the notes).	Muda o tom sem mudar a duração (no MIDI move as notas).
+Cambia la duración de las regiones seleccionadas sin cambiar el tono.	Changes the length of the selected regions without changing pitch.	Muda a duração das regiões selecionadas sem mudar o tom.
+Cambiar…	Change…	Alterar…
+Cancelar	Cancel	Cancelar
+Cancelar / quitar selección	Cancel / clear selection	Cancelar / limpar seleção
+Cantidad	Amount	Quantidade
+Cargando…	Loading…	Carregando…
+Cargarlos en las pistas llega en la próxima versión.	Loading them on tracks arrives in the next version.	Carregá-los nas faixas chega na próxima versão.
+Caída	Decay	Decaimento
+Cerrar	Close	Fechar
+Clic (metrónomo)	Click (metronome)	Clique (metrônomo)
+Clic del metrónomo · sigue el tempo y la métrica · se exporta como stem	Metronome click · follows tempo and meter · exported as a stem	Clique do metrônomo · segue o tempo e a métrica · exportado como stem
+Clic: abrir · arrastra para cambiar el orden de las pestañas	Click: open · drag to reorder the tabs	Clique: abrir · arraste para mudar a ordem das abas
+Clic: escuchar esta toma completa (A/B) · barre en su carril para elegir tramos	Click: listen to this whole take (A/B) · swipe its lane to pick sections	Clique: ouvir este take inteiro (A/B) · arraste na sua faixa para escolher trechos
+Clic: escuchar · doble clic: importar · arrastrar: a una pista o al espacio vacío	Click: listen · double-click: import · drag: onto a track or empty space	Clique: ouvir · clique duplo: importar · arrastar: para uma faixa ou espaço vazio
+Clic: seleccionar (Ctrl: varias) · arrastra para reordenar · clic derecho: opciones	Click: select (Ctrl: several) · drag to reorder · right-click: options	Clique: selecionar (Ctrl: várias) · arraste para reordenar · clique direito: opções
+Clic: usar en la pista MIDI seleccionada (o descargar) · arrastrar: sobre una pista MIDI	Click: use on the selected MIDI track (or download) · drag: onto a MIDI track	Clique: usar na faixa MIDI selecionada (ou baixar) · arrastar: para uma faixa MIDI
+Color	Color	Cor
+Color de la pista	Track color	Cor da faixa
+Color y saturación	Color and saturation	Cor e saturação
+Compacta	Compact	Compacta
+Compresor	Compressor	Compressor
+Configuración de audio y MIDI	Audio and MIDI settings	Configurações de áudio e MIDI
+Configuración de audio…	Audio settings…	Configurações de áudio…
+Consolidar comp (quitar tomas)	Consolidate comp (remove takes)	Consolidar comp (remover takes)
+Continuar con el proyecto	Continue with the project	Continuar com o projeto
+Controla la dinámica	Controls dynamics	Controla a dinâmica
+Controla la dinámica bajando los picos sobre el umbral. Ataque, release, rodilla suave y mezcla paralela.	Controls dynamics by lowering peaks above the threshold. Attack, release, soft knee and parallel mix.	Controla a dinâmica baixando os picos acima do limiar. Ataque, release, joelho suave e mixagem paralela.
+Copiar	Copy	Copiar
+Copiar selección	Copy selection	Copiar seleção
+Copyright ©	Copyright ©	Copyright ©
+Cortar	Cut	Recortar
+Cortar selección	Cut selection	Recortar seleção
+Corte	Cutoff	Corte
+Corte agudos	High cut	Corte de agudos
+Corte graves	Low cut	Corte de graves
+Crear canción	Create song	Criar música
+Cromática	Chromatic	Cromática
+Cuadrada	Square	Quadrada
+Cuantizar	Quantize	Quantizar
+Cuantizar a 1/16	Quantize to 1/16	Quantizar para 1/16
+Cuchilla (B)	Blade (B)	Lâmina (B)
+Datos de la canción	Song details	Dados da música
+Datos de la canción y copyright…	Song details and copyright…	Dados da música e copyright…
+Demo y recursos	Demo and resources	Demo e recursos
+Desafinar	Detune	Desafinar
+Desarrollado por QUANTEX	Developed by QUANTEX	Desenvolvido por QUANTEX
+Deshacer	Undo	Desfazer
+Desinstalado:	Uninstalled:	Desinstalado:
+Desinstalar	Uninstall	Desinstalar
+Desinstalar (mover a la papelera)…	Uninstall (move to trash)…	Desinstalar (mover para a lixeira)…
+Desinstalar…	Uninstall…	Desinstalar…
+Desplazar en el tiempo (horizontal)	Scroll in time (horizontal)	Rolar no tempo (horizontal)
+Desplazar pistas (vertical)	Scroll tracks (vertical)	Rolar faixas (vertical)
+Detener	Stop	Parar
+Dinámica	Dynamics	Dinâmica
+Disolver	Dissolve	Dissolver
+Disolver grupo	Dissolve group	Dissolver grupo
+Dividir en el cursor	Split at cursor	Dividir no cursor
+División	Division	Divisão
+Doble clic para crear una región MIDI	Double-click to create a MIDI region	Clique duplo para criar uma região MIDI
+Drive dB	Drive dB	Drive dB
+Duplicar	Duplicate	Duplicar
+Duplicar pista	Duplicate track	Duplicar faixa
+Duración	Length	Duração
+Duro	Hard	Duro
+EFECTOS DE AUDIO	AUDIO EFFECTS	EFEITOS DE ÁUDIO
+ENVÍOS (post-fader)	SENDS (post-fader)	ENVIOS (pós-fader)
+EQ 3 bandas	3-band EQ	EQ 3 bandas
+EQ y filtros	EQ and filters	EQ e filtros
+Ecos con feedback	Echoes with feedback	Ecos com feedback
+Ecualizador de 3 bandas con frecuencias ajustables: realza o atenúa graves, medios y agudos.	3-band equalizer with adjustable frequencies: boosts or cuts lows, mids and highs.	Equalizador de 3 bandas com frequências ajustáveis: realça ou atenua graves, médios e agudos.
+Edición vinculada	Linked editing	Edição vinculada
+Edición vinculada (seleccionar y mover juntas)	Linked editing (select and move together)	Edição vinculada (selecionar e mover juntas)
+Editar	Edit	Editar
+Editar este tramo…	Edit this section…	Editar este trecho…
+Editar sonido	Edit sound	Editar som
+El cursor está fuera del video	The cursor is outside the video	O cursor está fora do vídeo
+El mixer está en una ventana flotante.	The mixer is in a floating window.	O mixer está em uma janela flutuante.
+Eliminar	Delete	Excluir
+Eliminar pista	Delete track	Excluir faixa
+Eliminar pistas seleccionadas	Delete selected tracks	Excluir faixas selecionadas
+Eliminar selección	Delete selection	Excluir seleção
+Eliminar todas las pistas seleccionadas	Delete all selected tracks	Excluir todas as faixas selecionadas
+Entrada	Input	Entrada
+Entrada MIDI	MIDI input	Entrada MIDI
+Env. filtro	Filter env.	Env. filtro
+Escala	Scale	Escala
+Escuchar	Listen	Ouvir
+Espacio y ambiente	Space and ambience	Espaço e ambiência
+Estación de audio digital escrita en Rust.	Digital audio workstation written in Rust.	Estação de áudio digital escrita em Rust.
+Estirar tiempo	Time stretch	Esticar tempo
+Estirar tiempo (time-stretch)…	Time stretch…	Esticar tempo (time-stretch)…
+Exportar	Export	Exportar
+Exportar…	Export…	Exportar…
+Fin	End	Fim
+Formato	Format	Formato
+Frec. agudos	Treble freq.	Freq. agudos
+Frec. graves	Bass freq.	Freq. graves
+Frec. medios	Mid freq.	Freq. médios
+Frecuencia de muestreo	Sample rate	Taxa de amostragem
+Ganancia dB	Gain dB	Ganho dB
+Ganancia de entrada (doble clic para escribir)	Input gain (double-click to type)	Ganho de entrada (clique duplo para digitar)
+Grabar	Record	Gravar
+Grabar en pistas armadas (Ctrl+R)	Record on armed tracks (Ctrl+R)	Gravar nas faixas armadas (Ctrl+R)
+Grande	Large	Grande
+Graves dB	Bass dB	Graves dB
+Graves, medios y agudos	Lows, mids and highs	Graves, médios e agudos
+Grupo	Group	Grupo
+Grupos	Groups	Grupos
+Grupos…	Groups…	Grupos…
+Guardar	Save	Salvar
+Guardar como	Save as	Salvar como
+Guardar como…	Save as…	Salvar como…
+Guardar datos	Save details	Salvar dados
+Haz clic en un atajo y pulsa la nueva combinación. Esc cancela, Retroceso lo deja vacío.	Click a shortcut and press the new combination. Esc cancels, Backspace clears it.	Clique em um atalho e pressione a nova combinação. Esc cancela, Backspace o deixa vazio.
+Haz doble clic en una región MIDI para editarla, o en un carril MIDI vacío para crear una.	Double-click a MIDI region to edit it, or an empty MIDI lane to create one.	Clique duplo em uma região MIDI para editá-la, ou em uma faixa MIDI vazia para criar uma.
+Herramienta cuchilla	Blade tool	Ferramenta lâmina
+Herramienta lápiz	Pencil tool	Ferramenta lápis
+Herramienta selección	Selection tool	Ferramenta seleção
+Herramientas	Tools	Ferramentas
+INSTRUMENTO	INSTRUMENT	INSTRUMENTO
+INSTRUMENTOS REALES · gratis y libres	REAL INSTRUMENTS · free and open	INSTRUMENTOS REAIS · grátis e livres
+Icono de la pista	Track icon	Ícone da faixa
+Icono de la pista · clic para cambiarlo	Track icon · click to change it	Ícone da faixa · clique para alterá-lo
+Idioma	Language	Idioma
+Importar audio	Import audio	Importar áudio
+Importar audio…	Import audio…	Importar áudio…
+Importar en la pista seleccionada	Import into the selected track	Importar na faixa selecionada
+Importar en una pista nueva (en el cursor)	Import into a new track (at cursor)	Importar em uma nova faixa (no cursor)
+Importar video…	Import video…	Importar vídeo…
+Inicio	Home	Início
+Instalado en el sistema: se desinstala con el gestor de paquetes (dnf).	Installed system-wide: uninstall it with the package manager (dnf).	Instalado no sistema: desinstale com o gerenciador de pacotes (dnf).
+Instrumento	Instrument	Instrumento
+Instrumento y efectos de la pista	Track instrument and effects	Instrumento e efeitos da faixa
+Instrumento y efectos…	Instrument and effects…	Instrumento e efeitos…
+Instrumentos reales gratuitos: en la Biblioteca (Y) → Instrumentos, o desde el piano roll.	Free real instruments: in the Library (Y) → Instruments, or from the piano roll.	Instrumentos reais gratuitos: na Biblioteca (Y) → Instrumentos, ou no piano roll.
+Interfaz redondeada	Rounded interface	Interface arredondada
+Invertir (reverse)	Reverse	Inverter (reverse)
+Ir al final	Go to end	Ir para o fim
+Ir al final (Fin)	Go to end (End)	Ir para o fim (End)
+Ir al inicio	Go to start	Ir para o início
+Ir al inicio (Inicio)	Go to start (Home)	Ir para o início (Home)
+Volver a Pantalla Inicial	Back to Start Screen	Voltar à Tela Inicial
+Liberación	Release	Liberação
+Loop (L) · arrastra en la regla para definir el rango	Loop (L) · drag on the ruler to set the range	Loop (L) · arraste na régua para definir o intervalo
+Loop = selección	Loop = selection	Loop = seleção
+Loop = selección de tiempo	Loop = time selection	Loop = seleção de tempo
+Loop de todo el proyecto	Loop the whole project	Loop do projeto inteiro
+Los fades se ajustan arrastrando los puntos de la barra de título	Fades are set by dragging the points on the title bar	Os fades são ajustados arrastando os pontos da barra de título
+Lápiz de automatización (P)	Automation pencil (P)	Lápis de automação (P)
+Manual	Manual	Manual
+Mayor	Major	Maior
+Medios dB	Mids dB	Médios dB
+Menor	Minor	Menor
+Metrónomo	Metronome	Metrônomo
+Metrónomo (K)	Metronome (K)	Metrônomo (K)
+Metrónomo como audio	Metronome as audio	Metrônomo como áudio
+Mezcla	Mix	Mixagem
+Mezcla completa del proyecto	Full project mix	Mixagem completa do projeto
+Mixer flotante	Floating mixer	Mixer flutuante
+Modo	Mode	Modo
+Mostrar al iniciar	Show at startup	Mostrar ao iniciar
+Mostrar automatización	Show automation	Mostrar automação
+Mostrar biblioteca	Show library	Mostrar biblioteca
+Mostrar carriles de tomas	Show take lanes	Mostrar faixas de takes
+Mostrar mixer	Show mixer	Mostrar mixer
+Mostrar plugins ocultos	Show hidden plugins	Mostrar plugins ocultos
+Mostrar salidas HDMI / DisplayPort	Show HDMI / DisplayPort outputs	Mostrar saídas HDMI / DisplayPort
+Mostrar u ocultar los carriles de tomas (comping)	Show or hide take lanes (comping)	Mostrar ou ocultar as faixas de takes (comping)
+Mover abajo	Move down	Mover para baixo
+Mover arriba	Move up	Mover para cima
+Muy grande	Very large	Muito grande
+Ninguna	None	Nenhuma
+No	Off	Não
+No hay grupos. Selecciona pistas y usa Pista → Agrupar seleccionadas.	No groups. Select tracks and use Track → Group selected.	Não há grupos. Selecione faixas e use Faixa → Agrupar selecionadas.
+No se encontraron plugins VST3/LV2/CLAP. Instala por ejemplo LSP o x42 y pulsa «Volver a buscar».	No VST3/LV2/CLAP plugins found. Install e.g. LSP or x42 and press "Rescan".	Nenhum plugin VST3/LV2/CLAP encontrado. Instale por exemplo LSP ou x42 e clique em «Procurar novamente».
+No se pudo desinstalar	Could not uninstall	Não foi possível desinstalar
+Nombre	Name	Nome
+Nombre de la canción	Song title	Nome da música
+Nombre del grupo	Group name	Nome do grupo
+Normal	Normal	Normal
+Normalizar	Normalize	Normalizar
+Nota manual	Manual note	Nota manual
+Notas	Notes	Notas
+Nueva canción	New song	Nova música
+Nueva pista	New track	Nova faixa
+Nueva pista MIDI con este instrumento	New MIDI track with this instrument	Nova faixa MIDI com este instrumento
+Nueva pista…	New track…	Nova faixa…
+Nueva región MIDI aquí	New MIDI region here	Nova região MIDI aqui
+Nuevas pistas	New tracks	Novas faixas
+Nuevo grupo con las seleccionadas	New group from selected	Novo grupo com as selecionadas
+Nuevo proyecto…	New project…	Novo projeto…
+Ocultar (Y)	Hide (Y)	Ocultar (Y)
+Ocultar de la lista	Hide from the list	Ocultar da lista
+Ocultar panel (X)	Hide panel (X)	Ocultar painel (X)
+Onda	Wave	Onda
+Opcional; se numeran si son varias	Optional; numbered if there are several	Opcional; numeradas se forem várias
+PLANTILLA	TEMPLATE	MODELO
+Panel inferior (X)	Bottom panel (X)	Painel inferior (X)
+Panorama	Pan	Pan
+Panorama · arrastra arriba/abajo · doble clic: centro	Pan · drag up/down · double-click: center	Pan · arraste para cima/baixo · clique duplo: centro
+Pegar en el cursor	Paste at cursor	Colar no cursor
+Pendiente	Slope	Inclinação
+Piano roll	Piano roll	Piano roll
+Pico retenido · clic para reiniciar	Peak hold · click to reset	Pico retido · clique para reiniciar
+Pista	Track	Faixa
+Pistas	Tracks	Faixas
+Plugins VST3 / LV2 / CLAP instalados	Installed VST3 / LV2 / CLAP plugins	Plugins VST3 / LV2 / CLAP instalados
+Por defecto del sistema	System default	Padrão do sistema
+Pre-delay ms	Pre-delay ms	Pré-delay ms
+Proyecto de demostración con batería, bajo y pad para probar el mixer y los efectos.	Demo project with drums, bass and pad to try the mixer and effects.	Projeto de demonstração com bateria, baixo e pad para testar o mixer e os efeitos.
+Proyectos recientes	Recent projects	Projetos recentes
+Q medios	Mid Q	Q médios
+Quitar	Remove	Remover
+Quitar del grupo	Remove from group	Remover do grupo
+Quitar esta marca de tempo	Remove this tempo marker	Remover este marcador de tempo
+Quitar fades	Remove fades	Remover fades
+Qué exportar	What to export	O que exportar
+RECIENTES	RECENT	RECENTES
+Rango	Range	Intervalo
+Rango de loop	Loop range	Intervalo de loop
+Región	Region	Região
+Regla	Ruler	Régua
+Rehacer	Redo	Refazer
+Reiniciar picos	Reset peaks	Reiniciar picos
+Reiniciar picos de todos los canales	Reset peaks on all channels	Reiniciar picos de todos os canais
+Rejilla	Grid	Grade
+Release ms	Release ms	Release ms
+Repeticiones con feedback, ping-pong estéreo, filtros en las repeticiones y sincronía al tempo.	Repeats with feedback, stereo ping-pong, filters on the repeats and tempo sync.	Repetições com feedback, ping-pong estéreo, filtros nas repetições e sincronia com o tempo.
+Reproduce el proyecto para ver el espectro	Play the project to see the spectrum	Reproduza o projeto para ver o espectro
+Reproducir / pausa	Play / pause	Reproduzir / pausar
+Reproducir / pausa (Espacio)	Play / pause (Space)	Reproduzir / pausar (Espaço)
+Resolución	Resolution	Resolução
+Resolución de grabación	Recording resolution	Resolução de gravação
+Resonancia	Resonance	Ressonância
+Restablecer disposición	Reset layout	Restaurar disposição
+Restaurar valores por defecto	Restore defaults	Restaurar padrões
+Retener picos	Hold peaks	Reter picos
+Rodilla dB	Knee dB	Joelho dB
+Rueda del ratón	Mouse wheel	Roda do mouse
+Ruteo (ROUTE)…	Routing (ROUTE)…	Roteamento (ROUTE)…
+Ruteo: salida, envíos y buses	Routing: output, sends and buses	Roteamento: saída, envios e buses
+Salida	Output	Saída
+Salida al master (Stereo Out)	Output to master (Stereo Out)	Saída para o master (Stereo Out)
+Salida dB	Output dB	Saída dB
+Salir	Quit	Sair
+Saturación	Saturation	Saturação
+Saturación analógica suave, dura o de válvula, con control de tono y salida.	Soft, hard or tube analog saturation, with tone and output control.	Saturação analógica suave, dura ou valvulada, com controle de tom e saída.
+Se moverá a la papelera. Las pistas que lo usen quedarán con el QUANTUM Synth.	It will be moved to the trash. Tracks using it will switch to the QUANTUM Synth.	Será movido para a lixeira. As faixas que o usam ficarão com o QUANTUM Synth.
+Seleccionar sus pistas	Select its tracks	Selecionar suas faixas
+Seleccionar todas las pistas	Select all tracks	Selecionar todas as faixas
+Seleccionar todo	Select all	Selecionar tudo
+Seleccionar una región selecciona también las del resto del grupo en ese tiempo	Selecting a region also selects the rest of the group's regions at that time	Selecionar uma região também seleciona as do resto do grupo nesse tempo
+Selección (V)	Selection (V)	Seleção (V)
+Selección (razor)	Selection (razor)	Seleção (razor)
+Selección de tiempo	Time selection	Seleção de tempo
+Seno	Sine	Senoidal
+Si está desactivado, al hacer clic en un audio se escucha al momento	If off, clicking an audio file plays it right away	Se desativado, ao clicar em um áudio ele toca na hora
+Sierra	Saw	Dente de serra
+Simula un espacio: tamaño, amortiguación, pre-delay, corte de graves y anchura estéreo.	Simulates a space: size, damping, pre-delay, low cut and stereo width.	Simula um espaço: tamanho, amortecimento, pré-delay, corte de graves e largura estéreo.
+Sin efectos. Añade uno abajo o arrástralo desde la Biblioteca.	No effects. Add one below or drag it from the Library.	Sem efeitos. Adicione um abaixo ou arraste da Biblioteca.
+Sin envíos. Envía a un bus para compartir efectos (reverb, delay…).	No sends. Send to a bus to share effects (reverb, delay…).	Sem envios. Envie para um bus para compartilhar efeitos (reverb, delay…).
+Sincronía	Sync	Sincronia
+Solo previsualizar con ▶	Preview only with ▶	Pré-visualizar só com ▶
+Solo una pista:	Single track:	Só uma faixa:
+Sostenido	Sustain	Sustentação
+Suave	Soft	Suave
+Suavizado	Smoothing	Suavização
+Subir en la cadena	Move up the chain	Subir na cadeia
+Suelta aquí para crear una línea nueva	Drop here to create a new row	Solte aqui para criar uma nova linha
+Supr	Del	Del
+Sí	On	Sim
+TEMPO	TEMPO	TEMPO
+Tamaño	Size	Tamanho
+Tamaño de buffer	Buffer size	Tamanho do buffer
+Tamaño de la interfaz	Interface size	Tamanho da interface
+También: arrastra la esquina inferior derecha de la región	Also: drag the region's bottom-right corner	Também: arraste o canto inferior direito da região
+Teclado	Keyboard	Teclado
+Tempo	Tempo	Tempo
+Tempo del tramo	Section tempo	Tempo do trecho
+Tempo en la posición del cursor · arrastra o doble clic para escribir	Tempo at the cursor · drag or double-click to type	Tempo na posição do cursor · arraste ou clique duplo para digitar
+Tempo y métrica	Tempo and meter	Tempo e métrica
+Tempo único (quitar todos los cambios)	Single tempo (remove all changes)	Tempo único (remover todas as mudanças)
+Tempo: arrastra para elegir un tramo y cambiar su tempo · clic: editar el tramo · clic derecho en una marca: quitarla	Tempo: drag to pick a section and change its tempo · click: edit the section · right-click a marker: remove it	Tempo: arraste para escolher um trecho e mudar seu tempo · clique: editar o trecho · clique direito em um marcador: removê-lo
+Tiempo ms	Time ms	Tempo ms
+Tiempo y espacio	Time and space	Tempo e espaço
+Toca con A W S E D F T G Y H U J K O L P · Z/X cambian de octava · con R y grabación activa, las notas se escriben en la pista	Play with A W S E D F T G Y H U J K O L P · Z/X change octave · with R and recording on, notes are written to the track	Toque com A W S E D F T G Y H U J K O L P · Z/X mudam a oitava · com R e gravação ativa, as notas são escritas na faixa
+Todo el proyecto	Whole project	Projeto inteiro
+Todos los dispositivos	All devices	Todos os dispositivos
+Tomas (comping)	Takes (comping)	Takes (comping)
+Tonalidad	Key	Tonalidade
+Tono	Tone	Tom
+Transformar	Transform	Transformar
+Transponer	Transpose	Transpor
+Transponer…	Transpose…	Transpor…
+Triángulo	Triangle	Triangular
+Ubicación	Location	Local
+Umbral dB	Threshold dB	Limiar dB
+Usar en la pista MIDI seleccionada	Use on the selected MIDI track	Usar na faixa MIDI selecionada
+Velocidad	Velocity	Velocidade
+Velocidad ms	Speed ms	Velocidade ms
+Ver	View	Exibir
+Video no disponible	Video not available	Vídeo indisponível
+Visor de video	Video viewer	Visualizador de vídeo
+Volumen	Volume	Volume
+Volumen de previsualización	Preview volume	Volume da pré-visualização
+Volumen del fader	Fader volume	Volume do fader
+Volumen · doble clic: 0 dB	Volume · double-click: 0 dB	Volume · clique duplo: 0 dB
+Volver a buscar	Rescan	Procurar novamente
+Válvula	Tube	Válvula
+Zoom de altura de pistas	Track height zoom	Zoom da altura das faixas
+Zoom horizontal	Horizontal zoom	Zoom horizontal
+arrastra para cambiar el tempo de un tramo	drag to change a section's tempo	arraste para mudar o tempo de um trecho
+clic derecho: desinstalar u ocultar	right-click: uninstall or hide	clique direito: desinstalar ou ocultar
+el tramo de tempo está vacío	the tempo section is empty	o trecho de tempo está vazio
+licencia	license	licença
+parámetros	parameters	parâmetros
+selecciona una o más regiones	select one or more regions	selecione uma ou mais regiões
+© 2026 Nombre del titular	© 2026 Rights holder name	© 2026 Nome do titular
+Graves	Bass	Graves
+Medios	Mids	Médios
+Agudos	Treble	Agudos
+Umbral	Threshold	Limiar
+Ganancia	Gain	Ganho
+Rodilla	Knee	Joelho
+Tiempo	Time	Tempo
+Drive	Drive	Drive
+Pre-delay	Pre-delay	Pré-delay
+Cuerdas	Strings	Cordas
+Guitarras	Guitars	Guitarras
+Bajos	Basses	Baixos
+Batería y percusión	Drums and percussion	Bateria e percussão
+Teclados	Keyboards	Teclados
+Instrumentos	Instruments	Instrumentos
+Efectos	Effects	Efeitos
+Archivos	Files	Arquivos
+Plugins	Plugins	Plugins
+Crear pista	Create track	Criar faixa
+Instalado	Installed	Instalado
+COMPÁS	BAR	COMPASSO
+TIEMPO	TIME	TEMPO
+MÉTRICA	METER	MÉTRICA
+Audio mono	Mono audio	Áudio mono
+Audio estéreo	Stereo audio	Áudio estéreo
+Video	Video	Vídeo
+Voz, guitarra o bajo por una entrada	Vocals, guitar or bass on one input	Voz, guitarra ou baixo por uma entrada
+Sintetizadores, loops y pares de micrófonos	Synths, loops and microphone pairs	Sintetizadores, loops e pares de microfones
+MIDI / instrumento	MIDI / instrument	MIDI / instrumento
+Piano roll con instrumentos reales o el QUANTUM Synth	Piano roll with real instruments or the QUANTUM Synth	Piano roll com instrumentos reais ou o QUANTUM Synth
+Pista de clic	Click track	Faixa de clique
+El metrónomo como audio, exportable como stem	The metronome as audio, exportable as a stem	O metrônomo como áudio, exportável como stem
+Mis plugins	My plugins	Meus plugins
+Baterías y percusión	Drums and percussion	Baterias e percussão
+Acortar (dejar solo la selección)	Trim (keep only the selection)	Recortar (manter só a seleção)
+Ajustar el tempo del proyecto a la selección	Set project tempo from the selection	Ajustar o tempo do projeto à seleção
+Ajustar tempo por selección y localizadores	Adjust tempo from selection and locators	Ajustar tempo pela seleção e localizadores
+Análisis	Analysis	Análise
+Aplicar al tempo del proyecto	Apply to project tempo	Aplicar ao tempo do projeto
+Arrastra para seleccionar · clic: mover el cursor	Drag to select · click: move the cursor	Arraste para selecionar · clique: mover o cursor
+Añadir marca aquí	Add marker here	Adicionar marcador aqui
+Buscar picos	Find peaks	Buscar picos
+Buscar silencios	Find silences	Buscar silêncios
+Cambiar ganancia	Change gain	Alterar ganho
+Cerrar el editor	Close the editor	Fechar o editor
+Compases	Bars	Compassos
+Contador de tempo	Tempo counter	Contador de tempo
+Contador de tempo: marca el pulso o detecta el BPM del audio	Tempo counter: tap the beat or detect the audio's BPM	Contador de tempo: marque o pulso ou detecte o BPM do áudio
+Cuarta abajo	Fourth down	Quarta abaixo
+Cuarta justa	Perfect fourth	Quarta justa
+Detectar BPM de la región seleccionada	Detect BPM of the selected region	Detectar BPM da região selecionada
+Doble	Double	Dobro
+Eliminar desplazamiento de CC	Remove DC offset	Remover deslocamento DC
+Estirar la selección a los localizadores (loop)	Stretch the selection to the locators (loop)	Esticar a seleção aos localizadores (loop)
+Fundido de entrada	Fade in	Fade de entrada
+Fundido de salida	Fade out	Fade de saída
+Haz clic (o pulsa T con el ratón encima) al ritmo de la canción	Click (or press T with the mouse over it) to the beat of the song	Clique (ou pressione T com o mouse em cima) no ritmo da música
+Haz doble clic en una región de audio para editarla aquí.	Double-click an audio region to edit it here.	Clique duas vezes em uma região de áudio para editá-la aqui.
+Invertir fase	Invert phase	Inverter fase
+Invertir polaridad (fase) del audio	Invert audio polarity (phase)	Inverter polaridade (fase) do áudio
+Ir a la marca	Go to marker	Ir para o marcador
+La región es demasiado corta para detectar el tempo	The region is too short to detect the tempo	A região é curta demais para detectar o tempo
+La selección dura	The selection lasts	A seleção dura
+Limpiar resultados	Clear results	Limpar resultados
+Marca	Marker	Marcador
+Marcas	Markers	Marcadores
+MARCAS	MARKERS	MARCADORES
+Marcas: doble clic o M para añadir · arrastra para mover · clic derecho: renombrar o quitar	Markers: double-click or M to add · drag to move · right-click: rename or remove	Marcadores: clique duplo ou M para adicionar · arraste para mover · clique direito: renomear ou remover
+Mitad	Half	Metade
+Muestras	Samples	Amostras
+Normalizar audio	Normalize audio	Normalizar áudio
+Octava abajo	Octave down	Oitava abaixo
+Octava arriba	Octave up	Oitava acima
+Previsualizar	Preview	Pré-visualizar
+Procesar	Process	Processar
+Procesar y pegar	Process and paste	Processar e colar
+Proceso aplicado	Process applied	Processo aplicado
+Quinta abajo	Fifth down	Quinta abaixo
+Quinta justa	Perfect fifth	Quinta justa
+Quitar marca	Remove marker	Remover marcador
+Quitar todas las marcas	Remove all markers	Remover todos os marcadores
+Se aplica a la selección o, si no hay, a toda la región.	Applies to the selection or, if none, to the whole region.	Aplica-se à seleção ou, se não houver, à região inteira.
+Se aplica al tramo de tempo donde está el cursor.	Applies to the tempo section at the cursor.	Aplica-se ao trecho de tempo onde está o cursor.
+Selección	Selection	Seleção
+Selección ajustada a los localizadores	Selection fitted to the locators	Seleção ajustada aos localizadores
+Semitono abajo	Semitone down	Semitom abaixo
+Semitono arriba	Semitone up	Semitom acima
+Semitonos / cents	Semitones / cents	Semitons / cents
+Silencio	Silence	Silêncio
+Sin transponer	No transposition	Sem transpor
+Tempo del proyecto:	Project tempo:	Tempo do projeto:
+Tempo destino	Target tempo	Tempo destino
+Tempo original	Original tempo	Tempo original
+Tempo resultante:	Resulting tempo:	Tempo resultante:
+Tercera mayor	Major third	Terça maior
+Tercera menor	Minor third	Terça menor
+Tiempo y tono	Time and pitch	Tempo e tom
+Tono abajo	Whole tone down	Tom abaixo
+Tono arriba	Whole tone up	Tom acima
+Transposición	Transposition	Transposição
+compases	bars	compassos
+doble clic o M: añadir marca	double-click or M: add marker	clique duplo ou M: adicionar marcador
+fade-in	fade in	fade de entrada
+fade-out	fade out	fade de saída
+fase	phase	fase
+ganancia	gain	ganho
+invertido	reversed	invertido
+muestras	samples	amostras
+normalizado	normalized	normalizado
+picos	peaks	picos
+recortado	trimmed	recortado
+silencio	silence	silêncio
+silencios	silences	silêncios
+sin-dc	DC removed	sem DC
+Editor de audio	Audio editor	Editor de áudio
+Añadir marca en el cursor	Add marker at cursor	Adicionar marcador no cursor
+Desactivar loop	Disable loop	Desativar loop
+Activar loop	Enable loop	Ativar loop
+Cerrar editor	Close editor	Fechar editor
+Aceptar	OK	Aceitar
+Acorde	Chord	Acorde
+Acordes	Chords	Acordes
+ACORDES	CHORDS	ACORDES
+Acordes: doble clic para añadir o cambiar · arrastra para mover o estirar por los bordes · clic derecho: opciones	Chords: double-click to add or change · drag to move or stretch by the edges · right-click: options	Acordes: clique duplo para adicionar ou alterar · arraste para mover ou esticar pelas bordas · clique direito: opções
+Arrastra para seleccionar · clic: cursor · rueda: zoom · Shift+rueda: desplazar · Supr, Ctrl+X/C/V	Drag to select · click: cursor · wheel: zoom · Shift+wheel: scroll · Del, Ctrl+X/C/V	Arraste para selecionar · clique: cursor · roda: zoom · Shift+roda: rolar · Del, Ctrl+X/C/V
+Arreglo	Arrangement	Arranjo
+ARREGLO	ARRANGEMENT	ARRANJO
+Arreglo: doble clic para añadir (Coro, Estrofa…) · clic: seleccionar su rango · arrastra para mover o estirar · clic derecho: opciones	Arrangement: double-click to add (Chorus, Verse…) · click: select its range · drag to move or stretch · right-click: options	Arranjo: clique duplo para adicionar (Refrão, Estrofe…) · clique: selecionar seu intervalo · arraste para mover ou esticar · clique direito: opções
+Añadir acorde aquí	Add chord here	Adicionar acorde aqui
+Añadir sección aquí	Add section here	Adicionar seção aqui
+Coro	Chorus	Refrão
+Duplicar a continuación	Duplicate after	Duplicar em seguida
+Edición aplicada	Edit applied	Edição aplicada
+Estrofa	Verse	Estrofe
+Instrumental	Instrumental	Instrumental
+Intro	Intro	Intro
+Ir al final del video	Go to video end	Ir para o fim do vídeo
+Ir al inicio del video	Go to video start	Ir para o início do vídeo
+Loop de esta sección	Loop this section	Loop desta seção
+Nombre de la marca	Marker name	Nome do marcador
+Outro	Outro	Final
+Pista de acordes	Chord track	Faixa de acordes
+Pista de arreglo (Intro, Estrofa, Coro…)	Arrangement track (Intro, Verse, Chorus…)	Faixa de arranjo (Intro, Estrofe, Refrão…)
+Pre coro	Pre-chorus	Pré-refrão
+Puente	Bridge	Ponte
+Quitar todos	Remove all	Remover todos
+Renombrar…	Rename…	Renomear…
+Sección del arreglo	Arrangement section	Seção do arranjo
+Seleccionar su rango	Select its range	Selecionar seu intervalo
+Solo	Solo	Solo
+Tipo	Type	Tipo
+Raíz	Root	Tônica
+doble clic: Intro, Estrofa, Coro…	double-click: Intro, Verse, Chorus…	clique duplo: Intro, Estrofe, Refrão…
+doble clic: añadir acorde	double-click: add chord	clique duplo: adicionar acorde
+Proyecto	Project	Projeto
+Opcional: agrupa varias canciones	Optional: groups several songs	Opcional: agrupa várias músicas
+Elegir	Choose	Escolher
+(sin proyecto)	(no project)	(sem projeto)
+Creado por	Created by	Criado por
+por	by	por
+creada	created	criada
+guardada	saved	salva
+creado	created	criado
+Hz del sistema	system Hz	Hz do sistema
+pistas	tracks	faixas
+canciones	songs	músicas
+Canciones sin proyecto	Songs without a project	Músicas sem projeto
+Arrastra para cambiar el ancho de las pistas	Drag to change the track width	Arraste para mudar a largura das faixas
+arrastra arriba/abajo · doble clic: 0 dB	drag up/down · double-click: 0 dB	arraste para cima/baixo · clique duplo: 0 dB
+Ganancia de entrada	Input gain	Ganho de entrada
+Envíos	Sends	Envios
+Envíos a buses: clic para abrir el ruteo	Sends to buses: click to open routing	Envios para buses: clique para abrir o roteamento
+Mute (silenciar)	Mute	Mudo
+Armar grabación	Arm recording	Armar gravação
+Monitoreo de entrada	Input monitoring	Monitoramento de entrada
+Lee la automatización	Reads the automation	Lê a automação
+Ignora la automatización	Ignores the automation	Ignora a automação
+Escribe mientras mueves el fader o el panorama	Writes while you move the fader or pan	Grava enquanto você move o fader ou o pan
+Escribe desde que tocas un control hasta parar	Writes from the moment you touch a control until stop	Grava desde que você toca um controle até parar
+Escribe siempre mientras se reproduce	Always writes during playback	Grava sempre durante a reprodução
+Lectura	Read	Leitura
+Apagado	Off	Desligado
+Toque	Touch	Toque
+Retención	Latch	Retenção
+Escritura	Write	Gravação
+Trabajar con proxys (ahorra procesador)	Work with proxies (saves CPU)	Trabalhar com proxies (economiza processador)
+Las pistas con instrumento o efectos suenan desde un render previo guardado en Proxies/; al editarlas vuelven a sonar en vivo hasta actualizar	Tracks with an instrument or effects play from a pre-render saved in Proxies/; when edited they play live again until updated	As faixas com instrumento ou efeitos tocam a partir de uma pré-renderização salva em Proxies/; ao editá-las voltam a tocar ao vivo até atualizar
+Actualizar proxys	Update proxies	Atualizar proxies
+proxys generados	proxies generated	proxies gerados
+No se pudieron generar los proxys	Could not generate the proxies	Não foi possível gerar os proxies
+Trabajando con proxys	Working with proxies	Trabalhando com proxies
+Proxys desactivados: todo se procesa en vivo	Proxies off: everything is processed live	Proxies desativados: tudo é processado ao vivo
+Convertir MIDI en audio	Convert MIDI to audio	Converter MIDI em áudio
+Crea una pista de audio con el sonido del instrumento y sus efectos; la pista MIDI queda silenciada	Creates an audio track with the sound of the instrument and its effects; the MIDI track is muted	Cria uma faixa de áudio com o som do instrumento e seus efeitos; a faixa MIDI fica silenciada
+MIDI convertido en audio	MIDI converted to audio	MIDI convertido em áudio
+Suena desde su proxy: el procesador no calcula su instrumento ni sus efectos	Plays from its proxy: the CPU does not compute its instrument or effects	Toca a partir do seu proxy: o processador não calcula seu instrumento nem seus efeitos
+audio	audio	áudio
+Arrastra: frecuencia y ganancia · rueda: ancho (Q) · doble clic: 0 dB	Drag: frequency and gain · wheel: width (Q) · double-click: 0 dB	Arraste: frequência e ganho · roda: largura (Q) · clique duplo: 0 dB
+rojo: resonancias atenuadas	red: attenuated resonances	vermelho: ressonâncias atenuadas
+No se encontraron frecuencias molestas destacadas	No prominent harsh frequencies were found	Não foram encontradas frequências incômodas destacadas
+Frecuencias molestas atenuadas:	Harsh frequencies attenuated:	Frequências incômodas atenuadas:
+Reproduce la canción unos segundos para que Curves escuche la pista	Play the song for a few seconds so Curves can listen to the track	Reproduza a música alguns segundos para o Curves ouvir a faixa
+Preset	Preset	Preset
+Elegir…	Choose…	Escolher…
+Detectar frecuencias	Detect frequencies	Detectar frequências
+Analiza la pista y atenúa las frecuencias que sobresalen (resonancias molestas)	Analyzes the track and attenuates the frequencies that stick out (harsh resonances)	Analisa a faixa e atenua as frequências que se destacam (ressonâncias incômodas)
+espectro, nodos y resonancias en el plugin	spectrum, nodes and resonances in the plugin	espectro, nós e ressonâncias no plugin
+Plano	Flat	Plano
+Batería	Drums	Bateria
+Guitarra acústica	Acoustic guitar	Violão
+Guitarra eléctrica	Electric guitar	Guitarra elétrica
+Guitarra eléctrica ambiente	Ambient electric guitar	Guitarra elétrica ambiente
+Voz principal	Lead vocals	Voz principal
+Synth	Synth	Synth
+Banda 1	Band 1	Banda 1
+Banda 2	Band 2	Banda 2
+Banda 3	Band 3	Banda 3
+Banda 1 Hz	Band 1 Hz	Banda 1 Hz
+Banda 2 Hz	Band 2 Hz	Banda 2 Hz
+Banda 3 Hz	Band 3 Hz	Banda 3 Hz
+Banda 1 Q	Band 1 Q	Banda 1 Q
+Banda 2 Q	Band 2 Q	Banda 2 Q
+Banda 3 Q	Band 3 Q	Banda 3 Q
+Resonancias	Resonances	Ressonâncias
+Sensibilidad	Sensitivity	Sensibilidade
+EQ con analizador y resonancias	EQ with analyzer and resonances	EQ com analisador e ressonâncias
+EQ de 7 bandas con analizador en vivo, detección automática y supresor de resonancias molestas, con presets por instrumento.	7-band EQ with live analyzer, automatic detection and harsh-resonance suppressor, with presets per instrument.	EQ de 7 bandas com analisador ao vivo, detecção automática e supressor de ressonâncias incômodas, com presets por instrumento.
+Acoplar al programa	Dock to the app	Acoplar ao programa
+Vuelve a mostrar esta ventana dentro de QUANTUM	Shows this window inside QUANTUM again	Mostra esta janela de novo dentro do QUANTUM
+Separar ventana	Detach window	Separar janela
+Abre esta ventana fuera del programa (por ejemplo en otro monitor)	Opens this window outside the app (for example on another monitor)	Abre esta janela fora do programa (por exemplo em outro monitor)
+Ventana independiente	Separate window	Janela independente
+Abre la biblioteca fuera del programa (por ejemplo en otro monitor)	Opens the library outside the app (for example on another monitor)	Abre a biblioteca fora do programa (por exemplo em outro monitor)
+Abre el mixer fuera del programa (por ejemplo en otro monitor)	Opens the mixer outside the app (for example on another monitor)	Abre o mixer fora do programa (por exemplo em outro monitor)
+Acoplar	Dock	Acoplar
+Flotar	Float	Flutuar
+Sidechain	Sidechain	Sidechain
+Ninguno	None	Nenhum
+Cuando la pista elegida suena, Curves atenúa esta pista en esas mismas frecuencias para dejarle espacio	When the chosen track plays, Curves attenuates this track at those same frequencies to make room for it	Quando a faixa escolhida toca, o Curves atenua esta faixa nessas mesmas frequências para abrir espaço
+INTENSIDAD	INTENSITY	INTENSIDADE
+Avanzado: todas las bandas	Advanced: all bands	Avançado: todas as bandas
+Ventanas separadas desactivadas: el driver de video nouveau se cuelga con varias ventanas OpenGL. Instala el driver de NVIDIA.	Detached windows disabled: the nouveau video driver freezes with several OpenGL windows. Install the NVIDIA driver.	Janelas separadas desativadas: o driver de vídeo nouveau trava com várias janelas OpenGL. Instale o driver da NVIDIA.
+QUANTUM tuvo un fallo	QUANTUM crashed	O QUANTUM teve uma falha
+QUANTUM dejó de responder	QUANTUM stopped responding	O QUANTUM parou de responder
+Informe de error	Error report	Relatório de erro
+Se guardó un informe con lo que estaba pasando. Enviarlo nos ayuda a encontrar y corregir el problema. Solo se envía este texto (sin tus audios ni proyectos).	A report of what was happening was saved. Sending it helps us find and fix the problem. Only this text is sent (none of your audio or projects).	Foi salvo um relatório do que estava acontecendo. Enviá-lo nos ajuda a encontrar e corrigir o problema. Só este texto é enviado (sem seus áudios nem projetos).
+¿Qué estabas haciendo? (opcional)	What were you doing? (optional)	O que você estava fazendo? (opcional)
+Enviar informe	Send report	Enviar relatório
+No enviar	Don't send	Não enviar
+Enviando…	Sending…	Enviando…
+Informe enviado. ¡Gracias!	Report sent. Thank you!	Relatório enviado. Obrigado!
+No se pudo enviar	Could not send	Não foi possível enviar
+Reintentar	Retry	Tentar de novo
+Abrir carpeta de registros	Open logs folder	Abrir pasta de registros
+Enviar informe de error…	Send error report…	Enviar relatório de erro…
+Informe enviado por el usuario desde el menú	Report sent by the user from the menu	Relatório enviado pelo usuário a partir do menu
+instrumento	instrument	instrumento
+Círculo de quintas y acordes	Circle of fifths and chords	Círculo de quintas e acordes
+Acordes de la tonalidad: clic para escribirlo en el cursor (un compás); el cursor avanza.	Chords in the key: click to write one at the cursor (one bar); the cursor moves on.	Acordes da tonalidade: clique para escrevê-lo no cursor (um compasso); o cursor avança.
+Progresión automática	Automatic progression	Progressão automática
+I – V – vi – IV (pop)	I – V – vi – IV (pop)	I – V – vi – IV (pop)
+I – vi – IV – V (años 50)	I – vi – IV – V (50s)	I – vi – IV – V (anos 50)
+i – VI – III – VII (épica, en menor)	i – VI – III – VII (epic, minor)	i – VI – III – VII (épica, em menor)
+Ritmo	Rhythm	Ritmo
+Bloque	Block	Bloco
+Negras	Quarter notes	Semínimas
+Arpegio	Arpeggio	Arpejo
+Compases por acorde	Bars per chord	Compassos por acorde
+Escribir progresión en el cursor	Write progression at cursor	Escrever progressão no cursor
+Esta pista no tiene instrumento.	This track has no instrument.	Esta faixa não tem instrumento.
+Crear acordes	Create chords	Criar acordes
+Notas sueltas	Single notes	Notas soltas
+Séptima	Seventh	Sétima
+Séptima mayor	Major seventh	Sétima maior
+Menor séptima	Minor seventh	Menor com sétima
+Semidisminuido	Half-diminished	Meio diminuto
+Disminuido	Diminished	Diminuto
+Disminuido séptima	Diminished seventh	Diminuto com sétima
+Aumentado	Augmented	Aumentado
+Sexta	Sixth	Sexta
+Novena	Ninth	Nona
+Fundamental	Root position	Fundamental
+1.ª inversión	1st inversion	1.ª inversão
+2.ª inversión	2nd inversion	2.ª inversão
+3.ª inversión	3rd inversion	3.ª inversão
+Con un tipo elegido, cada nota que crees (doble clic, escribir por pasos) escribe el acorde completo con esa nota como raíz	With a type chosen, every note you create (double click, step input) writes the whole chord with that note as root	Com um tipo escolhido, cada nota que você criar (duplo clique, escrita por passos) escreve o acorde completo com essa nota como fundamental
+Círculo de quintas	Circle of fifths	Círculo de quintas
+Tonalidad, sus acordes y progresiones automáticas	Key, its chords and automatic progressions	Tonalidade, seus acordes e progressões automáticas
+Ver instrumento	Show instrument	Ver instrumento
+Sacar a otra pantalla	Move to another screen	Levar para outra tela
+Abre esta ventana como ventana propia del sistema: puedes llevarla a otro monitor y volver a acoplarla	Opens this window as its own system window: you can move it to another monitor and dock it back	Abre esta janela como janela própria do sistema: você pode levá-la a outro monitor e acoplá-la de volta
+Herramientas MIDI	MIDI tools	Ferramentas MIDI
+Bloquear a la escala	Lock to scale	Travar na escala
+Las notas nuevas y las que muevas caen solo en notas de la escala; las demás filas se oscurecen	New and moved notes land only on scale notes; other rows are darkened	Notas novas e movidas caem só em notas da escala; as outras linhas escurecem
+Arpegiar la selección	Arpeggiate selection	Arpejar a seleção
+Arriba	Up	Para cima
+Abajo	Down	Para baixo
+Arriba y abajo	Up and down	Para cima e para baixo
+Aleatorio	Random	Aleatório
+Arpegiar	Arpeggiate	Arpejar
+Rasgueo (strum)	Strum	Rasgueado (strum)
+Separación	Spacing	Separação
+Hacia abajo (de la nota más aguda a la más grave)	Downwards (highest to lowest note)	Para baixo (da nota mais aguda à mais grave)
+Rasguear	Strum	Rasguear
+Generar melodía en la escala	Generate melody in scale	Gerar melodia na escala
+Tranquila	Calm	Tranquila
+Media	Medium	Média
+Movida	Busy	Agitada
+Generar en el cursor	Generate at cursor	Gerar no cursor
+Cada clic genera una melodía distinta; Ctrl+Z la quita	Each click generates a different melody; Ctrl+Z removes it	Cada clique gera uma melodia diferente; Ctrl+Z a remove
+Selecciona primero las notas (o acordes)	Select the notes (or chords) first	Selecione primeiro as notas (ou acordes)
+Mayor (jónica)	Major (Ionian)	Maior (jônica)
+Menor natural (eólica)	Natural minor (Aeolian)	Menor natural (eólia)
+Menor armónica	Harmonic minor	Menor harmônica
+Menor melódica	Melodic minor	Menor melódica
+Dórica	Dorian	Dórica
+Frigia	Phrygian	Frígia
+Lidia	Lydian	Lídia
+Mixolidia	Mixolydian	Mixolídia
+Locria	Locrian	Lócria
+Pentatónica mayor	Major pentatonic	Pentatônica maior
+Pentatónica menor	Minor pentatonic	Pentatônica menor
+Blues	Blues	Blues
+Blues mayor	Major blues	Blues maior
+Frigia dominante (flamenca)	Phrygian dominant (flamenco)	Frígia dominante (flamenca)
+Húngara menor	Hungarian minor	Húngara menor
+Doble armónica (árabe)	Double harmonic (Arabic)	Dupla harmônica (árabe)
+Hirajoshi	Hirajoshi	Hirajoshi
+In sen	In sen	In sen
+Tonos enteros	Whole tone	Tons inteiros
+Disminuida (tono-semitono)	Diminished (whole-half)	Diminuta (tom-semitom)
+Bebop dominante	Bebop dominant	Bebop dominante
+Lidia dominante	Lydian dominant	Lídia dominante
+Alterada	Altered	Alterada
+Blues de 12 compases (I – IV – V)	12-bar blues (I – IV – V)	Blues de 12 compassos (I – IV – V)
+i – VII – VI – VII (rock, en menor)	i – VII – VI – VII (rock, minor)	i – VII – VI – VII (rock, em menor)
+I – iii – IV – V (balada)	I – iii – IV – V (ballad)	I – iii – IV – V (balada)
+vi – ii – V – I (círculo)	vi – ii – V – I (circle)	vi – ii – V – I (círculo)
+I – IV – I – V (folk)	I – IV – I – V (folk)	I – IV – I – V (folk)
+Tema	Theme	Tema
+Grafito	Graphite	Grafite
+Medianoche	Midnight	Meia-noite
+Carbón	Charcoal	Carvão
+Ciruela	Plum	Ameixa
+Bosque	Forest	Floresta
+Ámbar	Amber	Âmbar
+Comando	Command	Comando
+Buscar una acción… (Esc para cerrar)	Search for an action… (Esc to close)	Buscar uma ação… (Esc para fechar)
+Nada coincide con la búsqueda.	Nothing matches the search.	Nada corresponde à busca.
+Recuperar cambios sin guardar	Recover unsaved changes	Recuperar alterações não salvas
+Este proyecto tiene cambios que no se guardaron, por ejemplo por un cierre inesperado	This project has changes that were not saved, for example after an unexpected shutdown	Este projeto tem alterações que não foram salvas, por exemplo por um fechamento inesperado
+Recuperar	Recover	Recuperar
+Descartar	Discard	Descartar
+Cambios recuperados: guarda el proyecto para conservarlos	Changes recovered: save the project to keep them	Alterações recuperadas: salve o projeto para mantê-las
+pista(s) MIDI importada(s)	MIDI track(s) imported	faixa(s) MIDI importada(s)
+No hay notas MIDI para exportar	There are no MIDI notes to export	Não há notas MIDI para exportar
+Importar MIDI…	Import MIDI…	Importar MIDI…
+Exportar MIDI…	Export MIDI…	Exportar MIDI…
+MIDI importado	MIDI imported	MIDI importado
+Exportar región a MIDI…	Export region to MIDI…	Exportar região para MIDI…
+Limitador	Limiter	Limitador
+Puerta de ruido	Noise gate	Gate de ruído
+Chorus	Chorus	Chorus
+De-esser	De-esser	De-esser
+Techo dB	Ceiling dB	Teto dB
+Anticipación ms	Lookahead ms	Antecipação ms
+Rango dB	Range dB	Faixa dB
+Retención ms	Hold ms	Retenção ms
+Velocidad Hz	Rate Hz	Velocidade Hz
+Profundidad ms	Depth ms	Profundidade ms
+Retardo ms	Delay ms	Atraso ms
+Frecuencia	Frequency	Frequência
+Reducción máx. dB	Max reduction dB	Redução máx. dB
+Escuchar eses	Listen to esses	Ouvir sibilâncias
+Limitador con anticipación: sube el volumen sin pasar del techo. Ideal al final de la cadena del master.	Lookahead limiter: raises the volume without going over the ceiling. Ideal at the end of the master chain.	Limitador com antecipação: aumenta o volume sem passar do teto. Ideal no final da cadeia do master.
+Puerta de ruido: silencia el ruido de fondo entre frases o golpes, con retención y rango.	Noise gate: silences background noise between phrases or hits, with hold and range.	Gate de ruído: silencia o ruído de fundo entre frases ou golpes, com retenção e faixa.
+Duplica la señal con pequeñas variaciones de tiempo para un sonido más ancho y envolvente.	Doubles the signal with small timing variations for a wider, richer sound.	Duplica o sinal com pequenas variações de tempo para um som mais largo e envolvente.
+Baja las eses y sibilancias de las voces: detecta los agudos fuertes y reduce el volumen solo en ese instante.	Tames esses and sibilance in vocals: it detects loud highs and lowers the volume only at that moment.	Reduz os esses e sibilâncias da voz: detecta agudos fortes e baixa o volume só naquele instante.
+Techo y volumen para el master	Ceiling and loudness for the master	Teto e volume para o master
+Quita el ruido de fondo	Removes background noise	Remove o ruído de fundo
+Ancho y movimiento	Width and movement	Largura e movimento
+Controla las eses de la voz	Controls vocal esses	Controla os esses da voz
+Mastering y loudness	Mastering and loudness	Masterização e loudness
+Mastering y loudness…	Mastering and loudness…	Masterização e loudness…
+Integrado	Integrated	Integrado
+Corto plazo (3 s)	Short term (3 s)	Curto prazo (3 s)
+Momentáneo	Momentary	Momentâneo
+True peak máx.	Max true peak	True peak máx.
+Rango (LRA)	Range (LRA)	Faixa (LRA)
+Correlación de fase	Phase correlation	Correlação de fase
+Reiniciar medición	Reset measurement	Reiniciar medição
+Empieza a medir de nuevo el integrado, el rango y el true peak (reproduce la canción entera para medirla)	Starts measuring integrated loudness, range and true peak again (play the whole song to measure it)	Recomeça a medir o integrado, a faixa e o true peak (toque a música inteira para medi-la)
+Mide la salida del master mientras reproduces.	Measures the master output while you play.	Mede a saída do master enquanto você toca.
+Objetivo	Target	Alvo
+Radio y TV (EBU R128)	Radio and TV (EBU R128)	Rádio e TV (EBU R128)
+Máster fuerte (club, CD)	Loud master (club, CD)	Master forte (clube, CD)
+La sonoridad está en el objetivo.	Loudness is on target.	A loudness está no alvo.
+Está	It is	Está
+por encima: la plataforma la bajará; puedes bajar la ganancia del limitador.	above: the platform will turn it down; you can lower the limiter gain.	acima: a plataforma vai baixá-la; você pode baixar o ganho do limitador.
+Faltan	Missing	Faltam
+para el objetivo: sube la ganancia del limitador del master.	to reach the target: raise the master limiter gain.	para o alvo: aumente o ganho do limitador do master.
+El true peak supera	True peak exceeds	O true peak passa de
+baja el techo del limitador.	lower the limiter ceiling.	baixe o teto do limitador.
+Efectos del master	Master effects	Efeitos do master
+Cadena de mastering sugerida	Suggested mastering chain	Cadeia de masterização sugerida
+Curves, compresor suave y limitador a -1 dBTP	Curves, gentle compressor and limiter at -1 dBTP	Curves, compressor suave e limitador a -1 dBTP
+Sin efectos en el master.	No effects on the master.	Sem efeitos no master.
+Activo	Active	Ativo
+Ábrelo en una pista para ver el visor; aquí se ajustan sus perillas.	Open it on a track to see the display; adjust its knobs here.	Abra-o em uma faixa para ver o visor; aqui se ajustam os botões.
+Capturar lo último tocado (grabación retrospectiva)	Capture what you just played (retrospective record)	Capturar o que acabou de tocar (gravação retrospectiva)
+Edición de audio	Audio editing	Edição de áudio
+Quitar silencios	Remove silence	Remover silêncios
+Suave (-50 dB)	Gentle (-50 dB)	Suave (-50 dB)
+Normal (-40 dB)	Normal (-40 dB)	Normal (-40 dB)
+Fuerte (-30 dB)	Strong (-30 dB)	Forte (-30 dB)
+Cerrar huecos	Close gaps	Fechar lacunas
+Junta las regiones seleccionadas de cada pista una detrás de otra	Joins the selected regions of each track one after another	Junta as regiões selecionadas de cada faixa uma após a outra
+Cortar en los transientes	Slice at transients	Cortar nos transientes
+Una región por cada golpe o ataque	One region per hit or attack	Uma região por golpe ou ataque
+Cuantizar audio a la rejilla	Quantize audio to grid	Quantizar áudio na grade
+Corta en los ataques y lleva cada golpe a la semicorchea más cercana	Slices at attacks and moves each hit to the nearest sixteenth	Corta nos ataques e leva cada golpe à semicolcheia mais próxima
+región(es) resultantes	resulting region(s)	região(ões) resultantes
+Arma una pista (botón R) para capturar lo último que tocaste	Arm a track (R button) to capture what you just played	Arme uma faixa (botão R) para capturar o que acabou de tocar
+No hay nada tocado en los últimos 30 segundos	Nothing was played in the last 30 seconds	Nada foi tocado nos últimos 30 segundos
+Capturado lo último que tocaste	Captured what you just played	Capturado o que você acabou de tocar
+Piano	Piano	Piano
+Mix	Mix	Mix
+Audio	Audio	Áudio
+Métrica	Meter	Métrica
+reproducir	play	tocar
+comandos	commands	comandos
+capturar	capture	capturar
+mixer	mixer	mixer
+biblioteca	library	biblioteca
+Pizarra	Slate	Ardósia
+Marino	Navy	Marinho
+PREFERENCIAS	PREFERENCES	PREFERÊNCIAS
+Interfaz	Interface	Interface
+Espacios de trabajo	Workspaces	Espaços de trabalho
+Audio y MIDI	Audio and MIDI	Áudio e MIDI
+Atajos	Shortcuts	Atalhos
+Lo que cambies aquí se guarda al instante.	Whatever you change here is saved instantly.	O que você mudar aqui é salvo na hora.
+Buenos días	Good morning	Bom dia
+Buenas tardes	Good afternoon	Boa tarde
+Buenas noches	Good evening	Boa noite
+Sigue donde lo dejaste o empieza algo nuevo.	Pick up where you left off, or start something new.	Continue de onde parou ou comece algo novo.
+Abrir…	Open…	Abrir…
+CONTINUAR	CONTINUE	CONTINUAR
+CANCIONES DEMO	DEMO SONGS	MÚSICAS DEMO
+Ábrela para escuchar y explorar.	Open it to listen and explore.	Abra para ouvir e explorar.
+Batería, bajo y pad	Drums, bass and pad	Bateria, baixo e pad
+EMPEZAR UN PROYECTO NUEVO	START A NEW PROJECT	COMEÇAR UM PROJETO NOVO
+PISTAS DE INSTRUMENTO	INSTRUMENT TRACKS	FAIXAS DE INSTRUMENTO
+PISTAS DE AUDIO	AUDIO TRACKS	FAIXAS DE ÁUDIO
+TEMPO (BPM)	TEMPO (BPM)	ANDAMENTO (BPM)
+Crear proyecto	Create project	Criar projeto
+Proyecto creado	Project created	Projeto criado
+Mi canción	My song	Minha música
+PROYECTOS RECIENTES	RECENT PROJECTS	PROJETOS RECENTES
+Ver todos…	See all…	Ver todos…
+Todavía no hay proyectos recientes.	No recent projects yet.	Ainda não há projetos recentes.
+ahora	now	agora
+hace	ago	há
+¿CÓMO TRABAJAS HOY?	HOW ARE YOU WORKING TODAY?	COMO VOCÊ TRABALHA HOJE?
+Elige un espacio de trabajo; puedes cambiarlo en Ver.	Pick a workspace; you can change it in View.	Escolha um espaço de trabalho; dá para mudar em Ver.
+AMPLÍA TU ESTUDIO	EXTEND YOUR STUDIO	AMPLIE SEU ESTÚDIO
+Instrumentos reales gratuitos y libres para descargar.	Free and open real instruments to download.	Instrumentos reais gratuitos e livres para baixar.
+Descargar en la biblioteca	Download in the library	Baixar na biblioteca
+Abre este panel cuando quieras con Ctrl+Shift+H o en Archivo > Volver a Pantalla Inicial	Open this panel any time with Ctrl+Shift+H or File > Back to Home Screen	Abra este painel quando quiser com Ctrl+Shift+H ou em Arquivo > Voltar à tela inicial
+TEMA	THEME	TEMA
+TAMAÑO DE LA INTERFAZ	INTERFACE SIZE	TAMANHO DA INTERFACE
+Cada forma de trabajar con los paneles que necesita a mano.	Each way of working with the panels it needs at hand.	Cada forma de trabalhar com os painéis que precisa à mão.
+Espacio de trabajo	Workspace	Espaço de trabalho
+Productor	Producer	Produtor
+Compositor	Composer	Compositor
+Beatmaker	Beatmaker	Beatmaker
+Ingeniero de mezcla	Mix engineer	Engenheiro de mixagem
+Mastering	Mastering	Masterização
+Grabación	Recording	Gravação
+Arreglo con la biblioteca a mano y el mixer abajo	Arrangement with the library at hand and the mixer below	Arranjo com a biblioteca à mão e o mixer embaixo
+Piano roll abajo, acordes y círculo de quintas	Piano roll below, chords and circle of fifths	Piano roll embaixo, acordes e círculo de quintas
+Piano roll y biblioteca de instrumentos y efectos	Piano roll and library of instruments and effects	Piano roll e biblioteca de instrumentos e efeitos
+Mixer grande y automatización visible	Large mixer and visible automation	Mixer grande e automação visível
+Analizador y ventana de loudness del master	Analyzer and master loudness window	Analisador e janela de loudness do master
+Arreglo despejado para grabar tomas	Clean arrangement for recording takes	Arranjo limpo para gravar takes
+Editor de audio abajo para cortar y procesar	Audio editor below to cut and process	Editor de áudio embaixo para cortar e processar
+Pantalla inicial (panel)	Home screen (dashboard)	Tela inicial (painel)
+escucha · PRE	listens · PRE	escuta · PRE
+La pista elegida baja esta pista al sonar (por ejemplo, el bombo agacha el bajo)	The chosen track lowers this one when it plays (for example, the kick ducks the bass)	A faixa escolhida abaixa esta quando toca (por exemplo, o bumbo abaixa o baixo)
+La puerta se abre cuando suena la pista elegida (por ejemplo, un golpe de batería)	The gate opens when the chosen track plays (for example, a drum hit)	O gate abre quando a faixa escolhida toca (por exemplo, um golpe de bateria)
+Metrónomo (K) · clic derecho: volumen y acento	Metronome (K) · right-click: volume and accent	Metrônomo (K) · clique direito: volume e acento
+Volumen del clic	Click volume	Volume do clique
+Acento del primer tiempo	First-beat accent	Acento do primeiro tempo
+Partitura	Score	Partitura
+Todas las pistas MIDI	All MIDI tracks	Todas as faixas MIDI
+Solo las seleccionadas	Selected only	Só as selecionadas
+Imprimir o guardar PDF…	Print or save PDF…	Imprimir ou salvar PDF…
+Partitura abierta en el navegador: imprímela o guárdala como PDF	Score opened in the browser: print it or save it as PDF	Partitura aberta no navegador: imprima ou salve como PDF
+No hay notas MIDI para escribir. Selecciona pistas MIDI con notas.	There are no MIDI notes to write. Select MIDI tracks with notes.	Não há notas MIDI para escrever. Selecione faixas MIDI com notas.
+NOVEDADES	NEWS	NOVIDADES
+Del blog de Quantum DAW.	From the Quantum DAW blog.	Do blog do Quantum DAW.
+(sin conexión: lo último guardado)	(offline: last saved)	(sem conexão: o último salvo)
+Ver todas…	See all…	Ver todas…
+Cargando novedades…	Loading news…	Carregando novidades…
+Todavía no hay novedades publicadas.	No news published yet.	Ainda não há novidades publicadas.
+Leer la noticia	Read the story	Ler a notícia
+TIENDA QUANTUM	QUANTUM STORE	LOJA QUANTUM
+Plugins, instrumentos y sonidos para tu estudio.	Plugins, instruments and sounds for your studio.	Plugins, instrumentos e sons para o seu estúdio.
+Ir a la tienda…	Go to the store…	Ir à loja…
+Cargando la tienda…	Loading the store…	Carregando a loja…
+Muy pronto: plugins, instrumentos y sonidos para Quantum DAW.	Coming soon: plugins, instruments and sounds for Quantum DAW.	Em breve: plugins, instrumentos e sons para o Quantum DAW.
+Gratis	Free	Grátis
+Generar progresión de acordes	Generate chord progression	Gerar progressão de acordes
+Generar…	Generate…	Gerar…
+Generar progresión de acordes por estilo	Generate a chord progression by style	Gerar progressão de acordes por estilo
+Estilo	Style	Estilo
+Cualquiera	Any	Qualquer
+Largo (compases)	Length (bars)	Duração (compassos)
+Velocidad de acordes	Chord speed	Velocidade dos acordes
+Más lento	Slower	Mais lento
+Más rápido	Faster	Mais rápido
+Empieza en el compás	Starts at bar	Começa no compasso
+Variación	Variation	Variação
+Bajo caminante (inversiones)	Walking bass (inversions)	Baixo caminhante (inversões)
+menor	minor	menor
+mayor	major	maior
+Otra	Another one	Outra
+Escribir también las notas en	Also write the notes on	Escrever também as notas em
+Completo	Full	Completo
+Tríada	Triad	Tríade
+Selecciona una pista MIDI para escribir también las notas.	Select a MIDI track to also write the notes.	Selecione uma faixa MIDI para escrever também as notas.
+Progresión aplicada	Progression applied	Progressão aplicada
+Crescendos épicos en menor, acordes prestados y suspensiones (tráiler, banda sonora)	Epic minor-key builds, borrowed chords and suspensions (trailer, score)	Crescendos épicos em menor, acordes emprestados e suspensões (trailer, trilha)
+Acordes abiertos que respiran, sin tensión, con novenas y sus	Open, breathing chords without tension, with ninths and sus	Acordes abertos que respiram, sem tensão, com nonas e sus
+Pop luminoso con vueltas al relativo menor	Bright pop that turns to the relative minor	Pop luminoso com voltas ao relativo menor
+Melancolía con fuerza: menores y cuartos grados que empujan	Melancholy with power: minors and pushing fourth degrees	Melancolia com força: menores e quartos graus que empurram
+Las progresiones de los grandes éxitos	The progressions of the big hits	As progressões dos grandes sucessos
+Séptimas y novenas suaves, giros ii–V con calidez	Soft sevenths and ninths, warm ii–V turns	Sétimas e nonas suaves, giros ii–V calorosos
+ii–V–I, círculos de quintas y dominantes	ii–V–I, circles of fifths and dominants	ii–V–I, círculos de quintas e dominantes
+Cuartos grados con séptima y menor prestado	Fourth degrees with sevenths and borrowed minor	Quartos graus com sétima e menor emprestado
+Quintas y el bVII mixolidio de siempre	Power chords and the classic Mixolydian bVII	Quintas e o bVII mixolídio de sempre
+Menor ochentero con bVI y bVII	Eighties minor with bVI and bVII	Menor anos 80 com bVI e bVII
+Bucles en menor que suben hacia el drop	Minor loops that build to the drop	Loops em menor que sobem para o drop
+Semitono napolitano y dominantes que inquietan	Neapolitan half step and unsettling dominants	Semitom napolitano e dominantes inquietantes
+Mayores sencillos y cálidos	Simple, warm major chords	Maiores simples e calorosos
+Doce compases con séptimas de dominante	Twelve bars with dominant sevenths	Doze compassos com sétimas de dominante
+Fanfarria: bVI y bVII que levantan hacia la tónica	Fanfare: bVI and bVII lifting to the tonic	Fanfarra: bVI e bVII que sobem para a tônica
+Separar	Pop out	Separar
+Buscar efectos	Search effects	Buscar efeitos
+Buscar instrumentos	Search instruments	Buscar instrumentos
+Buscar plugins	Search plugins	Buscar plugins
+Buscar en esta carpeta	Search this folder	Buscar nesta pasta
+Se añade a:	Adds to:	Adiciona a:
+ninguna pista seleccionada	no selected track	nenhuma faixa selecionada
+(o arrástralo a una pista)	(or drag it onto a track)	(ou arraste para uma faixa)
+Inspector	Inspector	Inspetor
+Ocultar (I)	Hide (I)	Ocultar (I)
+Selecciona una pista para ver y cambiar sus ajustes.	Select a track to see and change its settings.	Selecione uma faixa para ver e mudar seus ajustes.
+PISTA	TRACK	FAIXA
+Pista de audio mono	Mono audio track	Faixa de áudio mono
+Pista de audio estéreo	Stereo audio track	Faixa de áudio estéreo
+Pista MIDI	MIDI track	Faixa MIDI
+Pista de video	Video track	Faixa de vídeo
+Señal	Signal	Sinal
+Monitoreo	Monitor	Monitoramento
+Encendido	On	Ligado
+ENVÍOS	SENDS	ENVIOS
+Sin envíos.	No sends.	Sem envios.
+Envío	Send	Envio
+EFECTOS	EFFECTS	EFEITOS
+Sin efectos. Arrastra uno desde la biblioteca.	No effects. Drag one from the library.	Sem efeitos. Arraste um da biblioteca.
+Abrir efectos de la pista…	Open track effects…	Abrir efeitos da faixa…
+Mostrar el inspector	Show inspector	Mostrar o inspetor
+regiones	regions	regiões
+sin video	no video	sem vídeo
+Nombre de la pista (clic para editar)	Track name (click to edit)	Nome da faixa (clique para editar)
+Tomas	Takes	Takes
+REGIÓN MIDI	MIDI CLIP	REGIÃO MIDI
+REGIÓN DE AUDIO	AUDIO CLIP	REGIÃO DE ÁUDIO
+NOTAS	NOTES	NOTAS
+Señala para elegir	Point to choose	Aponte para escolher
+Dividir	Split	Dividir
+Transientes	Transients	Transientes
+Silencios	Silences	Silêncios
+Invertir	Reverse	Inverter
+Más opciones	More options	Mais opções
+Generar acordes	Generate chords	Gerar acordes
+Borrar	Delete	Apagar
+Patrón	Pattern	Padrão
+Secuenciador de patrones	Pattern sequencer	Sequenciador de padrões
+Abre una región MIDI (doble clic) para editarla por pasos, o crea un patrón de batería nuevo.	Open a MIDI region (double click) to edit it by steps, or create a new drum pattern.	Abra uma região MIDI (duplo clique) para editá-la por passos, ou crie um novo padrão de bateria.
++ Crear patrón de batería	+ Create drum pattern	+ Criar padrão de bateria
+LARGO	LENGTH	DURAÇÃO
+pasos	steps	passos
+Colocar en el cursor	Place at cursor	Colocar no cursor
+Pone una copia del patrón donde está el cursor	Places a copy of the pattern at the cursor	Coloca uma cópia do padrão no cursor
+Reproducir en bucle	Play in loop	Tocar em loop
+Llenar	Fill	Preencher
+Euclidiano	Euclid	Euclidiano
+Reparte los golpes lo más parejo posible en el patrón	Spreads the hits as evenly as possible across the pattern	Distribui os golpes da forma mais uniforme possível
+Rotar el carril un paso	Rotate the lane one step	Rotacionar a pista um passo
+Borrar carril	Clear lane	Limpar pista
+Bombo	Kick	Bumbo
+Caja	Snare	Caixa
+Palmas	Clap	Palmas
+Aro	Rim	Aro
+Hi-hat cerrado	Closed hi-hat	Hi-hat fechado
+Hi-hat abierto	Open hi-hat	Hi-hat aberto
+Tom bajo	Low tom	Tom grave
+Tom alto	High tom	Tom agudo
+Crash	Crash	Crash
+Ride	Ride	Ride
+Cencerro	Cowbell	Cowbell
+Vel	Vel	Vel
+Rep	Rep	Rep
+Caja de ritmos	Drum machine	Bateria eletrônica
+Escenario	Clip Stage	Palco
+Escenario de clips: lanza regiones y escenas en bucle	Clip Stage: launch clips and scenes in a loop	Palco de clipes: lança regiões e cenas em loop
+Escena	Scene	Cena
+Clic: lanzar la escena · clic derecho: más opciones	Click: launch the scene · right-click: more options	Clique: lançar a cena · clique direito: mais opções
+Capturar lo que suena en el cursor	Capture what plays at the cursor	Capturar o que toca no cursor
+Pasar la escena al arreglo (en el cursor)	Move the scene to the arrangement (at cursor)	Passar a cena ao arranjo (no cursor)
+Vaciar la escena	Clear the scene	Esvaziar a cena
+sonando desde el escenario	playing from the stage	tocando do palco
+arreglo	arrangement	arranjo
+Detener el escenario en esta pista (vuelve el arreglo)	Stop the stage on this track (back to the arrangement)	Parar o palco nesta faixa (volta o arranjo)
+comp.	bars	comp.
+Copiar aquí la región seleccionada de esta pista	Copy this track's selected region here	Copiar aqui a região selecionada desta faixa
+Nuevo clip MIDI vacío (1 compás)	New empty MIDI clip (1 bar)	Novo clipe MIDI vazio (1 compasso)
+Pasar al arreglo (en el cursor)	Move to the arrangement (at cursor)	Passar ao arranjo (no cursor)
+Vaciar la celda	Clear the slot	Esvaziar a célula
+Detener todo el escenario	Stop the whole stage	Parar todo o palco
+Clic derecho en una escena: capturar lo que suena en el cursor o pasarla al arreglo. Clic derecho en una celda: copiar la región seleccionada.	Right-click a scene: capture what plays at the cursor or move it to the arrangement. Right-click a slot: copy the selected region.	Clique direito numa cena: capturar o que toca no cursor ou passá-la ao arranjo. Clique direito numa célula: copiar a região selecionada.
+Redonda	Whole note	Semibreve
+Blanca	Half note	Mínima
+Negra	Quarter note	Semínima
+Corchea	Eighth note	Colcheia
+Semicorchea	Sixteenth note	Semicolcheia
+Piano / sonido real	Piano / concert pitch	Piano / som real
+Voz	Voice	Voz
+Violín	Violin	Violino
+Viola	Viola	Viola
+Violonchelo	Cello	Violoncelo
+Flauta	Flute	Flauta
+Clarinete en Sib	Clarinet in Bb	Clarinete em Sib
+Trompeta en Sib	Trumpet in Bb	Trompete em Sib
+Saxo alto en Mib	Alto sax in Eb	Sax alto em Mib
+Saxo tenor en Sib	Tenor sax in Bb	Sax tenor em Sib
+Trompa en Fa	Horn in F	Trompa em Fá
+Guitarra (octava baja)	Guitar (octave down)	Violão (oitava abaixo)
+Sol	Treble	Sol
+Fa	Bass	Fá
+Do en 3.ª (alto)	Alto (C 3rd line)	Dó na 3.ª (contralto)
+Do en 4.ª (tenor)	Tenor (C 4th line)	Dó na 4.ª (tenor)
+Sol octava baja	Treble 8vb	Sol oitava abaixo
+Percusión	Percussion	Percussão
+Clave de	Clef:	Clave de
+Título	Title	Título
+Nueva	New	Nova
+Desde pistas MIDI	From MIDI tracks	Das faixas MIDI
+Escribe en la partitura las pistas MIDI del proyecto	Writes the project's MIDI tracks into the score	Escreve na partitura as faixas MIDI do projeto
+A pistas MIDI	To MIDI tracks	Para faixas MIDI
+Crea una pista MIDI por pentagrama con esta música	Creates one MIDI track per staff with this music	Cria uma faixa MIDI por pauta com esta música
+Para abrirla en MuseScore, Sibelius, Finale o Dorico	To open it in MuseScore, Sibelius, Finale or Dorico	Para abri-la no MuseScore, Sibelius, Finale ou Dorico
+MusicXML guardado en	MusicXML saved to	MusicXML salvo em
+Imprimir / PDF…	Print / PDF…	Imprimir / PDF…
+Pentagrama	Staff	Pauta
++ Pentagrama	+ Staff	+ Pauta
+− Quitar	− Remove	− Remover
+Puntillo	Dot	Ponto
+Escribe un silencio en el cursor (0)	Writes a rest at the cursor (0)	Escreve uma pausa no cursor (0)
+Subir un semitono (flecha arriba)	Up a semitone (up arrow)	Subir um semitom (seta para cima)
+Bajar un semitono (flecha abajo)	Down a semitone (down arrow)	Descer um semitom (seta para baixo)
+Borra la nota elegida (Supr)	Deletes the selected note (Del)	Apaga a nota escolhida (Del)
+Escribir tocando:	Write by playing:	Escrever tocando:
+Teclado MIDI	MIDI keyboard	Teclado MIDI
+Audio (una nota a la vez)	Audio (one note at a time)	Áudio (uma nota por vez)
+Detectar el pulso	Detect the beat	Detectar o pulso
+Pulso fijo (metrónomo)	Fixed beat (metronome)	Pulso fixo (metrônomo)
+Terminar	Finish	Terminar
+Grabar tocando	Record by playing	Gravar tocando
+Toca y la partitura se escribe sola; al terminar se agrega al pentagrama elegido	Play and the score writes itself; when you finish it is added to the selected staff	Toque e a partitura se escreve sozinha; ao terminar é adicionada à pauta escolhida
+notas	notes	notas
+pulso	beat	pulso
+No hay pistas MIDI con notas para pasar a la partitura	There are no MIDI tracks with notes to bring into the score	Não há faixas MIDI com notas para passar à partitura
+partitura	score	partitura
+Partitura pasada a pistas MIDI	Score turned into MIDI tracks	Partitura passada para faixas MIDI
+Crea una pista MIDI para escuchar la partitura	Create a MIDI track to hear the score	Crie uma faixa MIDI para ouvir a partitura
+No se detectaron notas	No notes were detected	Nenhuma nota foi detectada
+notas escritas en la partitura	notes written into the score	notas escritas na partitura
+No hay entrada de audio: elígela en la configuración de audio	There is no audio input: choose it in the audio settings	Não há entrada de áudio: escolha-a nas configurações de áudio
+Abrir QUANTUM Partitura	Open QUANTUM Score	Abrir QUANTUM Partitura
+Editor de partituras: escribe, edita, cambia claves y transcribe lo que tocas	Score editor: write, edit, change clefs and transcribe what you play	Editor de partituras: escreva, edite, troque claves e transcreva o que você toca
+Sin conexión con quantumdaw.com por ahora.	No connection to quantumdaw.com right now.	Sem conexão com quantumdaw.com no momento.
+arrastra para mover	drag to move	arraste para mover
+PARTITURA	SCORE	PARTITURA
+CLAVE	CLEF	CLAVE
+ARMADURA	KEY SIGNATURE	ARMADURA
+Subir	Up	Subir
+Bajar	Down	Descer
+Clave	Clef	Clave
+Armadura	Key signature	Armadura
+Teclado: A–G notas, 1–7 figuras, «.» puntillo, 0 silencio, T anotación, flechas mueven, Supr borra	Keys: A–G notes, 1–7 durations, '.' dot, 0 rest, T annotation, arrows move, Del deletes	Teclado: A–G notas, 1–7 figuras, «.» ponto, 0 pausa, T anotação, setas movem, Del apaga
+izq.	LH	esq.
++ Piano	+ Piano	+ Piano
+Anotación	Annotation	Anotação
+Listo	Done	Pronto
+Agrega un sistema de piano: clave de sol y clave de fa unidas por una llave	Adds a piano grand staff: treble and bass clef joined by a brace	Adiciona um sistema de piano: clave de sol e clave de fá unidas por uma chave
+Escribe el texto (p. ej. dolce, rit., D.C., digitación)…	Type the text (e.g. dolce, rit., D.C., fingering)…	Escreva o texto (ex.: dolce, rit., D.C., dedilhado)…
+Arrastra el texto en la partitura para moverlo	Drag the text on the score to move it	Arraste o texto na partitura para movê-lo
+Con esta herramienta, un clic en la partitura pone un texto en ese punto (T). También con clic derecho → Anotación	With this tool, a click on the score places a text at that point (T). Also with right-click → Annotation	Com esta ferramenta, um clique na partitura coloca um texto nesse ponto (T). Também com clique direito → Anotação
+Fusa	32nd note	Fusa
+Semifusa	64th note	Semifusa
+FIGURAS	NOTE VALUES	FIGURAS
+FIGURAS · editando la nota elegida	NOTE VALUES · editing the selected note	FIGURAS · editando a nota escolhida
+Silencio de	Rest:	Pausa de
+Doble puntillo	Double dot	Ponto duplo
+Puntillo (.)	Dot (.)	Ponto (.)
+Borrar la búsqueda	Clear search	Limpar a busca
+Buscar en las carpetas abiertas…	Search the open folders…	Buscar nas pastas abertas…
+Buscar en toda la biblioteca…	Search the whole library…	Buscar em toda a biblioteca…
+Descargar	Download	Baixar
+Doble clic añade a:	Double-click adds to:	Clique duplo adiciona a:
+Favoritos	Favorites	Favoritos
+Instalados	Installed	Instalados
+Marca efectos con la estrella para tenerlos aquí.	Star effects to keep them here.	Marque efeitos com a estrela para tê-los aqui.
+Marca instrumentos con la estrella para tenerlos aquí.	Star instruments to keep them here.	Marque instrumentos com a estrela para tê-los aqui.
+No hay instrumentos en este filtro.	No instruments in this filter.	Não há instrumentos neste filtro.
+Quitar de favoritos	Remove from favorites	Remover dos favoritos
+Agregar a favoritos	Add to favorites	Adicionar aos favoritos
+Selecciona una pista MIDI (o arrastra el instrumento sobre ella)	Select a MIDI track (or drag the instrument onto it)	Selecione uma faixa MIDI (ou arraste o instrumento sobre ela)
+Todos	All	Todos
+o arrastra a una pista	or drag to a track	ou arraste para uma faixa
+INSTRUMENTOS	INSTRUMENTS	INSTRUMENTOS
+PLUGINS	PLUGINS	PLUGINS
+PRESETS	PRESETS	PRESETS
+MODO DEMO	DEMO MODE	MODO DEMO
+Suena completo, con un segundo de silencio cada 45 s; sus ajustes no se guardan en el proyecto.	Full sound, with one second of silence every 45 s; its settings aren't saved in the project.	Som completo, com um segundo de silêncio a cada 45 s; seus ajustes não são salvos no projeto.
+Comprar	Buy	Comprar
+Tengo una clave…	I have a key…	Tenho uma chave…
+VELOCIDAD	SPEED	VELOCIDADE
+CONGELADO	FROZEN	CONGELADO
+DECAIMIENTO	DECAY	DECAIMENTO
+ENTRADA	INPUT	ENTRADA
+REVERB	REVERB	REVERB
+DUCKING	DUCKING	DUCKING
+TIPO	TYPE	TIPO
+SALIDA	OUTPUT	SAÍDA
+GRAVES	LOWS	GRAVES
+MEDIOS	MIDS	MÉDIOS
+AGUDOS	HIGHS	AGUDOS
+Sin objetivo	No target	Sem alvo
+Auto	Auto	Auto
+OBJETIVO	TARGET	ALVO
+B · ORIGINAL (mismo volumen)	B · ORIGINAL (same loudness)	B · ORIGINAL (mesmo volume)
+A · PROCESADO	A · PROCESSED	A · PROCESSADO
+Compara con el original al mismo volumen: escuchas el cambio de sonido, no solo que suena más fuerte	Compare with the original at the same loudness: you hear the change in sound, not just louder	Compare com o original no mesmo volume: você ouve a mudança de som, não só que soa mais alto
+Licencias QUANTUM Pro	QUANTUM Pro licenses	Licenças QUANTUM Pro
+Licencias QUANTUM Pro…	QUANTUM Pro licenses…	Licenças QUANTUM Pro…
+Pega aquí la clave que recibiste al comprar en quantumdaw.com. Se verifica sin conexión.	Paste the key you received when buying at quantumdaw.com. It's verified offline.	Cole aqui a chave que você recebeu ao comprar em quantumdaw.com. É verificada sem conexão.
+Activar	Activate	Ativar
+Activado:	Activated:	Ativado:
+Con licencia	Licensed	Licenciado
+Modo demo	Demo mode	Modo demo
+A nombre de:	Licensed to:	Em nome de:
+Sin licencia, los plugins Pro suenan completos pero hacen un silencio de un segundo cada 45 s, y sus ajustes no se guardan en el proyecto.	Without a license, Pro plugins sound complete but go silent for one second every 45 s, and their settings aren't saved in the project.	Sem licença, os plugins Pro soam completos mas fazem um silêncio de um segundo a cada 45 s, e seus ajustes não são salvos no projeto.
+Usar QUANTUM Master Pro	Use QUANTUM Master Pro	Usar QUANTUM Master Pro
+Demo	Demo	Demo
+CINTA	TAPE	FITA
+VÁLVULA	TUBE	VÁLVULA
+MOVIMIENTO	MOTION	MOVIMENTO
+ESPACIO	SPACE	ESPAÇO
+SHIMMER	SHIMMER	SHIMMER
+ECO	ECHO	ECO
+MEZCLA	MIX	MIXAGEM
+CARÁCTER	CHARACTER	CARÁTER
+LIMPIEZA	CLEANUP	LIMPEZA
+ESES	ESSES	ESSES
+NIVEL	LEVEL	NÍVEL
+COMPRESIÓN	COMPRESSION	COMPRESSÃO
+TONO	TONE	TOM
+AFINACIÓN	TUNING	AFINAÇÃO
+DINÁMICA	DYNAMICS	DINÂMICA
+COLOR	COLOR	COR
+LIMITADOR	LIMITER	LIMITADOR
+Cinta y válvula de estudio	Studio tape and tube	Fita e válvula de estúdio
+Salas, placas y shimmer en 3D	Rooms, plates and shimmer in 3D	Salas, placas e shimmer em 3D
+Tu voz lista para la mezcla, en una pantalla	Your voice mix-ready, on one screen	Sua voz pronta para a mixagem, em uma tela
+Mastering en 3 bandas con loudness a medida	3-band mastering with loudness on target	Masterização em 3 bandas com loudness sob medida
+Sala	Room	Sala
+Placa	Plate	Placa
+Catedral	Cathedral	Catedral
+Shimmer	Shimmer	Shimmer
+Congelar	Freeze	Congelar
+Ganancia automática	Auto gain	Ganho automático
+Cinta limpia	Clean tape	Fita limpa
+Cálida 70s	Warm 70s	Quente anos 70
+Lo-fi	Lo-fi	Lo-fi
+Placa vocal	Vocal plate	Placa vocal
+Sala grande	Large room	Sala grande
+Etéreo	Ethereal	Etéreo
+Eco ambiental	Ambient echo	Eco ambiente
+Natural	Natural	Natural
+Pop	Pop	Pop
+Rap	Rap	Rap
+Podcast	Podcast	Podcast
+Balada	Ballad	Balada
+Equilibrado	Balanced	Equilibrado
+Potente	Punchy	Potente
+Golpe de cabeza	Head bump	Head bump
+Desgaste	Wear	Desgaste
+Wow	Wow	Wow
+Flutter	Flutter	Flutter
+Ruido	Noise	Ruído
+Calibración	Calibration	Calibração
+Decaimiento	Decay	Decaimento
+Modulación	Modulation	Modulação
+Eco	Echo	Eco
+Repeticiones	Repeats	Repetições
+Ducking	Ducking	Ducking
+Puerta	Gate	Gate
+Frec. eses	Ess freq.	Freq. esses
+Eses	Esses	Esses
+Cuerpo	Body	Corpo
+Control	Control	Controle
+Calidez	Warmth	Calor
+Presencia	Presence	Presença
+Aire	Air	Ar
+Nivel objetivo	Target level	Nível alvo
+Nivelador	Leveler	Nivelador
+Reverb	Reverb	Reverb
+Carácter	Character	Caráter
+Umbral graves	Low threshold	Limiar graves
+Umbral medios	Mid threshold	Limiar médios
+Umbral agudos	High threshold	Limiar agudos
+Anchura graves	Low width	Largura graves
+Anchura medios	Mid width	Largura médios
+Anchura agudos	High width	Largura agudos
+Inclinación	Tilt	Inclinação
+Techo	Ceiling	Teto
+Cinta y válvula con VU analógicos	Tape and tube with analog VUs	Fita e válvula com VUs analógicos
+Reverb 3D, shimmer y eco	3D reverb, shimmer and echo	Reverb 3D, shimmer e eco
+Toda la cadena de voz en una pantalla	The whole vocal chain on one screen	Toda a cadeia de voz em uma tela
+Mastering con objetivo de LUFS	Mastering with a LUFS target	Masterização com alvo de LUFS
+QUANTUM Pro	QUANTUM Pro	QUANTUM Pro
+La clave no tiene el formato de QUANTUM (QDAW1.…)	The key isn't in QUANTUM format (QDAW1.…)	A chave não tem o formato QUANTUM (QDAW1.…)
+La clave está incompleta o tiene caracteres de más	The key is incomplete or has extra characters	A chave está incompleta ou tem caracteres a mais
+La firma de la clave está incompleta	The key's signature is incomplete	A assinatura da chave está incompleta
+La clave no es válida (no la firmó quantumdaw.com)	The key isn't valid (not signed by quantumdaw.com)	A chave não é válida (não foi assinada por quantumdaw.com)
+La clave no tiene datos de licencia	The key has no license data	A chave não tem dados de licença
+Código disponible bajo la Business Source License 1.1: úsalo para hacer y vender tu música; los plugins QUANTUM Pro tienen su propia licencia.	Source-available under the Business Source License 1.1: use it to make and sell your music; the QUANTUM Pro plugins have their own license.	Código disponível sob a Business Source License 1.1: use-o para fazer e vender sua música; os plugins QUANTUM Pro têm sua própria licença.
+viene en la versión oficial de quantumdaw.com: esta compilación no lo incluye, así que el sonido pasa sin procesar.	comes in the official build from quantumdaw.com: this build doesn't include it, so the sound passes through unprocessed.	vem na versão oficial de quantumdaw.com: esta compilação não o inclui, então o som passa sem processar.
+Los plugins QUANTUM Pro vienen en la versión oficial de quantumdaw.com.	The QUANTUM Pro plugins come in the official build from quantumdaw.com.	Os plugins QUANTUM Pro vêm na versão oficial de quantumdaw.com.
+Continuar	Continue	Continuar
+NUEVO PROYECTO	NEW PROJECT	NOVO PROJETO
+Tienda	Store	Loja
+Blog	Blog	Blog
+Suelta el efecto sobre una pista o un canal	Drop the effect on a track or channel	Solte o efeito sobre uma faixa ou canal
+Abrir instrumento	Open instrument	Abrir instrumento
+Clic: abrir la ventana del instrumento · clic derecho: más opciones	Click: open the instrument window · right-click: more options	Clique: abrir a janela do instrumento · clique direito: mais opções
+Quitar instrumento (volver al QUANTUM Synth)	Remove instrument (back to QUANTUM Synth)	Remover instrumento (voltar ao QUANTUM Synth)
+Activar o desactivar (bypass)	Enable or disable (bypass)	Ativar ou desativar (bypass)
+Clic: abrir el efecto · clic derecho: más opciones	Click: open the effect · right-click: more options	Clique: abrir o efeito · clique direito: mais opções
+Abrir efecto	Open effect	Abrir efeito
+Desactivar (bypass)	Disable (bypass)	Desativar (bypass)
+Eliminar efecto	Delete effect	Excluir efeito
+Suelta aquí para agregar el efecto	Drop here to add the effect	Solte aqui para adicionar o efeito
+Escribe un nombre para el proyecto	Type a name for the project	Escreva um nome para o projeto
+Ya existe un proyecto llamado	A project already exists named	Já existe um projeto chamado
+¿Deseas guardar este proyecto antes de cerrar?	Save this project before closing?	Deseja salvar este projeto antes de fechar?
+Tiene cambios que todavía no se guardaron.	It has changes that haven't been saved yet.	Tem alterações que ainda não foram salvas.
+Nombre del proyecto	Project name	Nome do projeto
+Se guarda en	Saved in	Salvo em
+Sí, guardar y cerrar	Yes, save and close	Sim, salvar e fechar
+No, cerrar sin guardar	No, close without saving	Não, fechar sem salvar
+QUANTUM Drummer…	QUANTUM Drummer…	QUANTUM Drummer…
+Ritmos con QUANTUM Drummer…	Grooves with QUANTUM Drummer…	Ritmos com QUANTUM Drummer…
+Ritmos por estilo, variaciones y rellenos	Grooves by style, variations and fills	Ritmos por estilo, variações e viradas
+Tu baterista: ritmos por estilo, variaciones y rellenos	Your drummer: grooves by style, variations and fills	Seu baterista: ritmos por estilo, variações e viradas
+Escucha todos los ritmos; al escribir en la pista se escriben solo 4 compases.	Listen to every groove; writing to the track writes only 4 bars.	Ouça todos os ritmos; ao escrever na faixa, só 4 compassos são escritos.
+ESTILOS	STYLES	ESTILOS
+CANCIÓN	SONG	MÚSICA
+Verso	Verse	Verso
+Estribillo	Chorus	Refrão
+Final	Ending	Final
+Sin relleno	No fill	Sem virada
+Toms	Toms	Tons
+Mixto	Mixed	Misto
+▶  Escuchar el ritmo	▶  Play groove	▶  Ouvir o ritmo
+■  Detener	■  Stop	■  Parar
++ Agregar a la canción	+ Add to song	+ Adicionar à música
+Usar tempo sugerido	Use suggested tempo	Usar andamento sugerido
+Intensidad	Intensity	Intensidade
+Complejidad	Complexity	Complexidade
+Humanizar	Humanize	Humanizar
+Estructura típica	Typical structure	Estrutura típica
+Pista de batería	Drum track	Faixa de bateria
+(nueva al escuchar o escribir)	(new when playing or writing)	(nova ao ouvir ou escrever)
+Batería real	Real drum kit	Bateria real
+Desde el compás	From bar	A partir do compasso
+Reemplazar lo que haya	Replace what's there	Substituir o que houver
+Escribir en la pista	Write to track	Escrever na faixa
+▶  Escuchar la canción	▶  Play song	▶  Ouvir a música
+Modo demo: se escribieron los primeros 4 compases. Con la licencia se escribe la canción entera.	Demo mode: the first 4 bars were written. With a license the whole song is written.	Modo demo: foram escritos os 4 primeiros compassos. Com a licença, a música inteira é escrita.
+Arma la canción primero (por ejemplo con «Estructura típica»)	Build the song first (for example with «Typical structure»)	Monte a música primeiro (por exemplo com «Estrutura típica»)
+Crear kit de batería	Create drum kit	Criar kit de bateria
+Crear kit de batería desde una carpeta…	Create drum kit from a folder…	Criar kit de bateria a partir de uma pasta…
++ Crear kit de batería desde una carpeta…	+ Create drum kit from a folder…	+ Criar kit de bateria a partir de uma pasta…
++ Crear kit desde una carpeta…	+ Create kit from a folder…	+ Criar kit a partir de uma pasta…
+MIS KITS	MY KITS	MEUS KITS
+Kit propio	Own kit	Kit próprio
+Kit de batería propio	Own drum kit	Kit de bateria próprio
+Elige una carpeta con tus muestras de batería: QUANTUM reconoce cada pieza por el nombre de la carpeta o del archivo. Las muestras no se copian: el kit las usa desde donde están.	Choose a folder with your drum samples: QUANTUM recognizes each piece by the folder or file name. Samples aren't copied: the kit uses them where they are.	Escolha uma pasta com suas amostras de bateria: o QUANTUM reconhece cada peça pelo nome da pasta ou do arquivo. As amostras não são copiadas: o kit as usa onde estão.
+Elegir carpeta…	Choose folder…	Escolher pasta…
+ninguna carpeta elegida	no folder chosen	nenhuma pasta escolhida
+Carpeta con las muestras de batería	Folder with the drum samples	Pasta com as amostras de bateria
+Nombre del kit	Kit name	Nome do kit
+muestras encontradas	samples found	amostras encontradas
+nota	note	nota
+(sin sonido)	(no sound)	(sem som)
+RECONOCIDAS	RECOGNIZED	RECONHECIDAS
+TODAS	ALL	TODAS
+Guardar y usar en la pista elegida	Save and use on the selected track	Salvar e usar na faixa escolhida
+Guardar y crear una pista	Save and create a track	Salvar e criar uma faixa
+Solo guardar	Save only	Só salvar
+Kit guardado:	Kit saved:	Kit salvo:
+No se encontró el kit	Kit not found	Kit não encontrado
+El kit queda en «Mis kits» (biblioteca y selector de instrumento) y en QUANTUM Drummer. Si mueves la carpeta de las muestras, vuelve a crearlo.	The kit goes to «My kits» (library and instrument selector) and to QUANTUM Drummer. If you move the samples folder, create it again.	O kit fica em «Meus kits» (biblioteca e seletor de instrumento) e no QUANTUM Drummer. Se você mover a pasta das amostras, crie-o de novo.
+No hay audios en esa carpeta (WAV, FLAC, OGG, MP3 o AIFF).	There's no audio in that folder (WAV, FLAC, OGG, MP3 or AIFF).	Não há áudios nessa pasta (WAV, FLAC, OGG, MP3 ou AIFF).
+Mi kit	My kit	Meu kit
+Clic: usar en la pista MIDI seleccionada (o en una nueva) · arrastrar: sobre una pista MIDI	Click: use on the selected MIDI track (or a new one) · drag: onto a MIDI track	Clique: usar na faixa MIDI selecionada (ou numa nova) · arrastar: sobre uma faixa MIDI
+BATERISTA	DRUMMER	BATERISTA
+Clic: abrir con la pista MIDI elegida · arrastrar: sobre una pista (o al espacio vacío para crear una)	Click: open with the selected MIDI track · drag: onto a track (or empty space to create one)	Clique: abrir com a faixa MIDI escolhida · arrastar: sobre uma faixa (ou no espaço vazio para criar uma)
+Clic: usar en la pista MIDI seleccionada (o en una nueva) y abrir QUANTUM Drummer · arrastrar: sobre una pista MIDI	Click: use on the selected MIDI track (or a new one) and open QUANTUM Drummer · drag: onto a MIDI track	Clique: usar na faixa MIDI selecionada (ou numa nova) e abrir o QUANTUM Drummer · arrastar: sobre uma faixa MIDI
+Al escuchar o escribir se crea la pista de batería con el kit elegido abajo.	When playing or writing, the drum track is created with the kit chosen below.	Ao ouvir ou escrever, a faixa de bateria é criada com o kit escolhido abaixo.
+KIT	KIT	KIT
+cargando…	loading…	carregando…
+Cambiar kit	Change kit	Trocar kit
+Editar kit…	Edit kit…	Editar kit…
++ Kit desde una carpeta…	+ Kit from a folder…	+ Kit a partir de uma pasta…
+Clic en una pieza para escucharla	Click a piece to hear it	Clique numa peça para ouvi-la
+Q Drums…	Q Drums…	Q Drums…
+Abrir Q Drums…	Open Q Drums…	Abrir Q Drums…
+Abrir Q Drums	Open Q Drums	Abrir Q Drums
+Ritmos, kit y piezas de la batería	Grooves, kit and drum pieces	Ritmos, kit e peças da bateria
+Q Drums escribió	Q Drums wrote	Q Drums escreveu
+golpes en la pista	hits on the track	batidas na faixa
+Clic: usar en la pista MIDI seleccionada (o en una nueva) y abrir Q Drums · arrastrar: sobre una pista MIDI	Click: use on the selected MIDI track (or a new one) and open Q Drums · drag: onto a MIDI track	Clique: usar na faixa MIDI selecionada (ou numa nova) e abrir o Q Drums · arrastar: sobre uma faixa MIDI
+El kit queda en «Mis kits» (biblioteca y selector de instrumento) y en Q Drums. Si mueves la carpeta de las muestras, vuelve a crearlo.	The kit goes to «My kits» (library and instrument selector) and to Q Drums. If you move the samples folder, create it again.	O kit fica em «Meus kits» (biblioteca e seletor de instrumento) e no Q Drums. Se você mover a pasta das amostras, crie-o de novo.
++ Canción	+ Song	+ Música
++ Variación…	+ Variation…	+ Variação…
+Agrega ritmos con «+ Canción» en Grooves o pulsa «Estructura típica»	Add grooves with «+ Song» in Grooves or press «Typical structure»	Adicione ritmos com «+ Música» em Grooves ou pressione «Estrutura típica»
+Agrega ritmos desde la pestaña Grooves con «+ Canción».	Add grooves from the Grooves tab with «+ Song».	Adicione ritmos pela aba Grooves com «+ Música».
+Agregar la pieza…	Add the piece…	Adicionar a peça…
+Buscar	Search	Buscar
+Canción	Song	Música
+Cargar	Load	Carregar
+Clic en una pieza: suena y se elige	Click a piece: it plays and gets selected	Clique numa peça: ela soa e é selecionada
+Color y calidez	Color and warmth	Cor e calor
+Compresión	Compression	Compressão
+Cuánto se oye la sala (reverb)	How much room you hear (reverb)	Quanto se ouve a sala (reverb)
+Editar muestras del kit…	Edit kit samples…	Editar amostras do kit…
+Elige o crea la pista de batería en la pestaña Batería.	Choose or create the drum track in the Drums tab.	Escolha ou crie a faixa de bateria na aba Bateria.
+Escuchar la canción	Play the song	Ouvir a música
+Esta pieza no tiene sonido en el kit.	This piece has no sound in the kit.	Esta peça não tem som no kit.
+Grooves	Grooves	Grooves
+Guardar sesión	Save session	Salvar sessão
+Intro, verso, estribillo, verso, estribillo, puente, estribillo y final	Intro, verse, chorus, verse, chorus, bridge, chorus and ending	Intro, verso, refrão, verso, refrão, ponte, refrão e final
+KITS	KITS	KITS
+Kit	Kit	Kit
+Los ajustes por pieza (muestras, volumen, afinación, caída…) se hacen en un kit propio. Crea uno desde una carpeta de muestras.	Per-piece settings (samples, volume, tuning, decay…) are made in an own kit. Create one from a samples folder.	Os ajustes por peça (amostras, volume, afinação, decaimento…) são feitos num kit próprio. Crie um a partir de uma pasta de amostras.
+Los canales por pieza son de los kits propios. Con este kit se ajusta el master de la pista.	Per-piece channels belong to own kits. With this kit you adjust the track master.	Os canais por peça são dos kits próprios. Com este kit se ajusta o master da faixa.
+MASTER DE LA BATERÍA	DRUM MASTER	MASTER DA BATERIA
+MUESTRAS	SAMPLES	AMOSTRAS
+Mixer	Mixer	Mixer
+Mover antes	Move earlier	Mover antes
+Mover después	Move later	Mover depois
+Más pegada y cuerpo	More punch and body	Mais pegada e corpo
+Nombre de la sesión	Session name	Nome da sessão
+Nota MIDI	MIDI note	Nota MIDI
+Parar	Stop	Parar
+Relleno	Fill	Virada
+Restablecer	Reset	Restaurar
+Sesiones	Sessions	Sessões
+Sesión cargada	Session loaded	Sessão carregada
+Sesión guardada:	Session saved:	Sessão salva:
+Silenciar la pieza	Mute the piece	Silenciar a peça
+Solo esta pieza	Solo this piece	Só esta peça
+TOCA AQUÍ	TAP HERE	TOQUE AQUI
+Toca un compás del ritmo que tienes en la cabeza (clic en el pad o tecla T) y te propone los grooves más parecidos.	Tap a bar of the rhythm in your head (click the pad or press T) and it suggests the most similar grooves.	Toque um compasso do ritmo que você tem na cabeça (clique no pad ou tecla T) e ele sugere os grooves mais parecidos.
+Tocar con esa fuerza	Play with that strength	Tocar com essa força
+Todavía no hay sesiones guardadas.	No saved sessions yet.	Ainda não há sessões salvas.
+Una sesión guarda el estilo, la canción armada, los controles y el kit de la pista, para volver a ellos en otro proyecto.	A session saves the style, the built song, the controls and the track kit, to come back to them in another project.	Uma sessão guarda o estilo, a música montada, os controles e o kit da faixa, para voltar a eles em outro projeto.
+Vaciar	Clear	Esvaziar
+Ver efectos de la pista…	View track effects…	Ver efeitos da faixa…
+estilo, sección o relleno…	style, section or fill…	estilo, seção ou virada…
+propio	own	próprio
+sin pista	no track	sem faixa
+Caída (0 = natural)	Decay (0 = natural)	Decaimento (0 = natural)
+Q Drums	Q Drums	Q Drums
+voces	voices	vozes
+Panorama master	Master pan	Pan master
+Volumen master de la batería	Drum master volume	Volume master da bateria
+Preset…	Preset…	Preset…
+Guarda sesiones en la pestaña Sesiones	Save sessions in the Sessions tab	Salve sessões na aba Sessões
+Clic: centro fuerte, borde suave	Click: center loud, edge soft	Clique: centro forte, borda suave
+Canal ▶	Channel ▶	Canal ▶
+Plegar el canal	Collapse the channel	Recolher o canal
+Mostrar el canal de la pieza	Show the piece's channel	Mostrar o canal da peça
+Vol	Vol	Vol
+Volumen y panorama por pieza: en un kit propio.	Per-piece volume and pan: in your own kit.	Volume e pan por peça: em um kit próprio.
+ENVÍOS DE LA BATERÍA	DRUM SENDS	ENVIOS DA BATERIA
+Pieza	Piece	Peça
+Curva de velocidad	Velocity curve	Curva de velocidade
+Variaciones	Variations	Variações
+natural	natural	natural
+fuerza del golpe →	hit strength →	força do golpe →
+Arrastra arriba o abajo: cuánto suenan los golpes suaves	Drag up or down: how loud soft hits sound	Arraste para cima ou para baixo: quanto soam os golpes suaves
+Con varias muestras, cada golpe elige una al azar: suena más natural, como un baterista real.	With several samples, each hit picks one at random: it sounds more natural, like a real drummer.	Com várias amostras, cada golpe escolhe uma ao acaso: soa mais natural, como um baterista real.
+Quitar esta variación	Remove this variation	Remover esta variação
+Lineal	Linear	Linear
+Fuerte	Hard	Forte
+Curva S	S-curve	Curva S
+Splash	Splash	Splash
+Crash 2	Crash 2	Crash 2
+China	China	China
+BATERÍA CONGELADA	DRUMS FROZEN	BATERIA CONGELADA
+La pista suena desde su audio y no usa el procesador. Para cambiar el MIDI o el kit, descongélala.	The track plays from its audio and doesn't use the CPU. To change the MIDI or the kit, unfreeze it.	A faixa toca a partir do seu áudio e não usa o processador. Para mudar o MIDI ou o kit, descongele-a.
+Descongelar	Unfreeze	Descongelar
+Grabar en la pista lo que toques en la batería (con el proyecto sonando)	Record what you play on the kit into the track (with the project playing)	Gravar na faixa o que você tocar na bateria (com o projeto tocando)
+Parar (barra espaciadora)	Stop (space bar)	Parar (barra de espaço)
+Escuchar (barra espaciadora): el ritmo elegido o, en Canción, la canción	Listen (space bar): the chosen groove or, in Song, the whole song	Ouvir (barra de espaço): o ritmo escolhido ou, em Música, a música inteira
+Tempo: arrastra o haz doble clic para escribirlo	Tempo: drag, or double-click to type it	Andamento: arraste ou clique duas vezes para digitar
+Según dónde haces clic	Depends on where you click	Conforme onde você clica
+Golpe de esta pieza al hacer clic	Articulation this piece plays on click	Golpe desta peça ao clicar
+Fuerza según el punto	Strength by hit point	Força conforme o ponto
+Fuerza	Strength	Força
+Según el punto (centro fuerte, borde suave)	By hit point (center loud, edge soft)	Conforme o ponto (centro forte, borda suave)
+Borde (rimshot)	Rim (rimshot)	Aro (rimshot)
+Golpe	Articulation	Golpe
+Fuerza del golpe	Hit strength	Força do golpe
+Fija	Fixed	Fixa
+Clic: centro fuerte, borde suave · borde de la caja: rimshot · clic derecho: golpe y fuerza	Click: center loud, edge soft · snare rim: rimshot · right-click: articulation and strength	Clique: centro forte, borda suave · aro da caixa: rimshot · clique direito: golpe e força
+Clic: centro fuerte, borde suave · clic derecho: golpe y fuerza	Click: center loud, edge soft · right-click: articulation and strength	Clique: centro forte, borda suave · clique direito: golpe e força
+CANAL	CHANNEL	CANAL
+Para efectos y envíos por pieza, separa la batería en canales en la pestaña Mixer.	For per-piece effects and sends, split the kit into channels in the Mixer tab.	Para efeitos e envios por peça, separe a bateria em canais na aba Mixer.
+Tocar con fuerza	Play with strength	Tocar com força
+Esta pieza no tiene sonido propio en el kit (suena con la más parecida).	This piece has no sound of its own in the kit (the closest one plays).	Esta peça não tem som próprio no kit (toca a mais parecida).
+Doble clic: valor original	Double-click: original value	Clique duplo: valor original
+Batería separada en canales: cada pieza tiene sus efectos y envíos	Kit split into channels: each piece has its own effects and sends	Bateria separada em canais: cada peça tem seus efeitos e envios
+Mezcla como en un estudio	Mix like in a studio	Mixe como num estúdio
+Separa la batería en canales (bombo, caja, hi-hat, toms, platillos y percusión): cada uno con sus efectos, panorama, volumen y envío a la sala, y un master de la batería. También aparecen en el mixer del proyecto.	Split the kit into channels (kick, snare, hi-hat, toms, cymbals and percussion), each with its own effects, pan, volume and room send, plus a drum master. They also show up in the project mixer.	Separe a bateria em canais (bumbo, caixa, chimbal, tons, pratos e percussão): cada um com seus efeitos, pan, volume e envio para a sala, e um master da bateria. Eles também aparecem no mixer do projeto.
+Separar en canales	Split into channels	Separar em canais
+Clic en un efecto: abrirlo · clic derecho: bypass o quitar · las perillas de envío mandan cada canal a un bus	Click an effect to open it · right-click: bypass or remove · send knobs route each channel to a bus	Clique num efeito para abri-lo · clique direito: bypass ou remover · os botões de envio mandam cada canal para um bus
+Unir en una pista	Merge into one track	Unir em uma faixa
+Quita los canales y los buses de la batería	Removes the kit's channels and buses	Remove os canais e os buses da bateria
+Master	Master	Master
+Panorama · doble clic: centro	Pan · double-click: center	Pan · clique duplo: centro
++ envío	+ send	+ envio
+Clic en un groove para escucharlo · barra espaciadora: escuchar o parar	Click a groove to hear it · space bar: play or stop	Clique num groove para ouvi-lo · barra de espaço: tocar ou parar
+Agrega ritmos desde la pestaña Grooves con «+ Canción» · barra espaciadora: escuchar la canción	Add grooves from the Grooves tab with "+ Song" · space bar: play the song	Adicione ritmos na aba Grooves com «+ Música» · barra de espaço: ouvir a música
+Cada canal pasa a sonar desde su audio (sus efectos siguen en vivo) y el instrumento no se calcula. Se puede descongelar para editar.	Each channel plays from its audio (its effects stay live) and the instrument isn't computed. You can unfreeze it to edit.	Cada canal passa a tocar a partir do seu áudio (os efeitos continuam ao vivo) e o instrumento não é calculado. Dá para descongelar para editar.
+Crea una pista de audio con la batería y silencia la pista MIDI	Creates an audio track with the drums and mutes the MIDI track	Cria uma faixa de áudio com a bateria e silencia a faixa MIDI
+Pasar a audio (ahorra procesador)	Convert to audio (saves CPU)	Passar para áudio (economiza processador)
+Batería pasada a audio	Drums converted to audio	Bateria passada para áudio
+Vista de batería	Drum view	Vista de bateria
+Un carril por pieza (bombo, caja, borde, hi-hat…): clic para dibujar un golpe	One lane per piece (kick, snare, rim, hi-hat…): click to draw a hit	Uma faixa por peça (bumbo, caixa, aro, chimbal…): clique para desenhar um golpe
+Fuerza de los golpes que dibujas (la cambias después en el carril de velocidad)	Strength of the hits you draw (change it later in the velocity lane)	Força dos golpes que você desenha (mude depois na faixa de velocidade)
+Nota	Note	Nota
+CONGELADA	FROZEN	CONGELADA
+Descongelar la batería	Unfreeze the drums	Descongelar a bateria
+Vuelve a tocar el MIDI en vivo para poder editarlo	Plays the MIDI live again so you can edit it	Volta a tocar o MIDI ao vivo para poder editá-lo
+Congelar la batería en audio	Freeze the drums to audio	Congelar a bateria em áudio
+Cada canal suena desde su audio y el instrumento no se calcula: ahorra procesador	Each channel plays from its audio and the instrument isn't computed: saves CPU	Cada canal toca a partir do seu áudio e o instrumento não é calculado: economiza processador
+Batería congelada en audio	Drums frozen to audio	Bateria congelada em áudio
+Caja (borde)	Snare (rim)	Caixa (aro)
+Hi-hat	Hi-hat	Chimbal
+Hi-hat de pie	Hi-hat pedal	Chimbal de pé
+Campana del ride	Ride bell	Cúpula do ride
+Tom medio	Mid tom	Tom médio
+Tom de piso	Floor tom	Surdo
+Centro	Center	Centro
+Aro (cross stick)	Cross stick	Aro (cross stick)
+Cerrado	Closed	Fechado
+Abierto	Open	Aberto
+Con el pie	Pedal	Com o pé
+Arco	Bow	Corpo
+Campana	Bell	Cúpula
+Bombo 2	Kick 2	Bumbo 2
+Platillos	Cymbals	Pratos
+Ride 2	Ride 2	Ride 2
+Tom alto 2	High tom 2	Tom agudo 2
+Tom medio 2	Mid tom 2	Tom médio 2
+Tom de piso 2	Floor tom 2	Surdo 2
+Abrir el instrumento	Open the instrument	Abrir o instrumento
+Sin plugins en esta pista	No plugins on this track	Sem plugins nesta faixa
+Encendido / bypass	On / bypass	Ligado / bypass
+Abrir el plugin	Open the plugin	Abrir o plugin
++ Agregar plugin	+ Add plugin	+ Adicionar plugin
+Botón de instrumento y plugins en las pistas	Instrument and plugin button on tracks	Botão de instrumento e plugins nas faixas
+Activo · clic para bypass	Active · click to bypass	Ativo · clique para bypass
+En bypass · clic para activar	Bypassed · click to activate	Em bypass · clique para ativar
+Relleno: suena en el segundo compás. Para editar el ritmo, elige la sección sin relleno.	Fill: it plays in the second bar. To edit the groove, pick the section without a fill.	Virada: toca no segundo compasso. Para editar o ritmo, escolha a seção sem virada.
+Usar tempo y métrica sugeridos	Use suggested tempo and meter	Usar andamento e métrica sugeridos
+Cambiar esta pieza por otra (por ejemplo el aro por la caja)	Swap this piece for another (for example the cross stick for the snare)	Trocar esta peça por outra (por exemplo o aro pela caixa)
+Quitar esta pieza del groove	Remove this piece from the groove	Remover esta peça do groove
++ Pieza	+ Piece	+ Peça
+Volver al original	Back to the original	Voltar ao original
+Deshace tus cambios en este groove	Undoes your changes to this groove	Desfaz suas mudanças neste groove
+Editado · clic: poner o sacar un golpe · clic derecho: fuerza	Edited · click: add or remove a hit · right-click: strength	Editado · clique: pôr ou tirar um golpe · clique direito: força
+Clic: poner o sacar un golpe · clic derecho: fuerza (fantasma, suave, normal, acento)	Click: add or remove a hit · right-click: strength (ghost, soft, normal, accent)	Clique: pôr ou tirar um golpe · clique direito: força (fantasma, suave, normal, acento)
+Corcheas en el hi-hat, caja en 2 y 4	Eighths on the hi-hat, snare on 2 and 4	Colcheias no chimbal, caixa no 2 e 4
+Bombo bailable y palmas en el estribillo	Danceable kick and claps in the chorus	Bumbo dançante e palmas no refrão
+Semicorcheas, notas fantasma y bombo sincopado	Sixteenths, ghost notes and syncopated kick	Semicolcheias, ghost notes e bumbo sincopado
+Boom bap con swing, bombo pesado	Swung boom bap, heavy kick	Boom bap com swing, bumbo pesado
+Medio tiempo, redobles de hi-hat y 808	Half time, hi-hat rolls and 808	Meio tempo, rolos de chimbal e 808
+Dembow: bombo en negras y caja sincopada	Dembow: four-on-the-floor kick and syncopated snare	Dembow: bumbo em semínimas e caixa sincopada
+Güiro en el hi-hat, llamador a contratiempo y tumbao en los toms	Güiro on the hi-hat, offbeat llamador and tumbao on the toms	Güiro no chimbal, llamador no contratempo e tumbao nos tons
+Aro en clave y bombo suave	Cross stick in clave and soft kick	Aro em clave e bumbo suave
+Ride en swing y hi-hat de pie en 2 y 4	Swung ride and pedal hi-hat on 2 and 4	Ride em swing e chimbal de pé no 2 e 4
+Shuffle en tresillos	Triplet shuffle	Shuffle em tercinas
+Cuatro al piso y hi-hat abierto a contratiempo	Four on the floor and offbeat open hi-hat	Quatro no chão e chimbal aberto no contratempo
+Tranquila, con aro en el verso	Gentle, with cross stick in the verse	Tranquila, com aro no verso
+Doble bombo y caja potente	Double kick and powerful snare	Pedal duplo e caixa potente
+Polca paraguaya	Paraguayan polka	Polca paraguaia
+6/8 ágil: bombo en 1 y 4, caja en 3 y 6 y la hemiola en 3/4	Lively 6/8: kick on 1 and 4, snare on 3 and 6, and the 3/4 hemiola	6/8 ágil: bumbo no 1 e 4, caixa no 3 e 6 e a hemíola em 3/4
+Guarania	Guarania	Guarânia
+3/4 lenta y sentida: bombo en 1 y en el «y» del 2, aro en el 3	Slow, heartfelt 3/4: kick on 1 and the "and" of 2, cross stick on 3	3/4 lenta e sentida: bumbo no 1 e no «e» do 2, aro no 3
+Patrón generado	Pattern generated	Padrão gerado
+Un compás menos	One bar less	Um compasso a menos
+Un compás más	One bar more	Um compasso a mais
+Generar	Generate	Gerar
+Escribe un patrón completo del estilo elegido (reemplaza el actual)	Writes a full pattern in the chosen style (replaces the current one)	Escreve um padrão completo no estilo escolhido (substitui o atual)
+Arrastrar a una pista	Drag to a track	Arrastar para uma faixa
+Arrastra el patrón a la línea de tiempo: se copia en la pista y el compás donde lo sueltes	Drag the pattern to the timeline: it's copied to the track and bar where you drop it	Arraste o padrão para a linha do tempo: ele é copiado na faixa e no compasso onde você soltar
+Colocar en la pista	Place on the track	Colocar na faixa
+Pone una copia del patrón en su pista, donde está el cursor	Places a copy of the pattern on its track, at the cursor	Coloca uma cópia do padrão na sua faixa, no cursor
+■ Detener	■ Stop	■ Parar
+▶ Reproducir en bucle	▶ Loop playback	▶ Tocar em loop
+Clic o arrastre: pintar golpes · clic en el nombre: escuchar · clic derecho: más opciones	Click or drag: paint hits · click the name: listen · right-click: more options	Clique ou arraste: pintar golpes · clique no nome: ouvir · clique direito: mais opções
+Arrastra sobre las barras para dibujar los valores	Drag over the bars to draw the values	Arraste sobre as barras para desenhar os valores
+HERRAMIENTAS DEL CARRIL	LANE TOOLS	FERRAMENTAS DA FAIXA
+golpes	hits	golpes
+Rotar ▶	Rotate ▶	Girar ▶
+◀ Rotar	◀ Rotate	◀ Girar
+CARRIL	LANE	FAIXA
+Patrón colocado	Pattern placed	Padrão colocado
+Loops	Loops	Loops
+Loop insertado en la pista	Loop inserted into the track	Loop inserido na faixa
+Descargando loops…	Downloading loops…	Baixando loops…
+Error	Error	Erro
+Loops de bateristas reales	Loops by real drummers	Loops de bateristas reais
+Más de mil grooves y rellenos tocados por bateristas profesionales: rock, funk, jazz, latino, afrocubano, hip hop, soul y más. Se escuchan con tu kit y se insertan al tempo de tu canción.	Over a thousand grooves and fills played by professional drummers: rock, funk, jazz, Latin, Afro-Cuban, hip hop, soul and more. They play with your kit and are inserted at your song's tempo.	Mais de mil grooves e viradas tocados por bateristas profissionais: rock, funk, jazz, latino, afro-cubano, hip hop, soul e mais. Tocam com seu kit e são inseridos no andamento da sua música.
+Descargar loops (3 MB)	Download loops (3 MB)	Baixar loops (3 MB)
+Rellenos	Fills	Viradas
+buscar: estilo, tempo…	search: style, tempo…	buscar: estilo, andamento…
+loops · clic: escuchar · doble clic: insertar en el cursor	loops · click: listen · double-click: insert at the cursor	loops · clique: ouvir · clique duplo: inserir no cursor
+baterista	drummer	baterista
+Insertar	Insert	Inserir
+Insertar en la pista de batería, en el cursor, al tempo del proyecto	Insert into the drum track, at the cursor, at the project tempo	Inserir na faixa de bateria, no cursor, no andamento do projeto
+Latino	Latin	Latino
+Afrocubano	Afro-Cuban	Afro-cubano
+Medio Oriente	Middle East	Oriente Médio
+Dispositivos	Devices	Dispositivos
+Inst	Inst	Inst
+Puntero	Pointer	Ponteiro
+Lápiz	Pencil	Lápis
+Cuchilla	Blade	Lâmina
+Ventana de plugins	Plugin window	Janela de plugins
+Abre el instrumento y los efectos en una ventana aparte	Opens the instrument and effects in a separate window	Abre o instrumento e os efeitos em uma janela separada
+Selecciona una pista para ver su instrumento y efectos.	Select a track to see its instrument and effects.	Selecione uma faixa para ver seu instrumento e efeitos.
+El mixer está en la vista MIX.	The mixer is in the MIX view.	O mixer está na vista MIX.
+Escuchar la demo	Play the demo	Ouvir a demo
+Las canciones que guardes o abras aparecen aquí.	Songs you save or open appear here.	As músicas que você salvar ou abrir aparecem aqui.
+GRATIS	FREE	GRÁTIS
+Instrumentos reales	Real instruments	Instrumentos reais
+Batería, bajo y pad listos para probar el mixer y los efectos.	Drums, bass and pad ready to try the mixer and effects.	Bateria, baixo e pad prontos para testar o mixer e os efeitos.
+Guitarras, bajos, batería, cuerdas y piano libres, con su licencia.	Free guitars, basses, drums, strings and piano, each with its license.	Guitarras, baixos, bateria, cordas e piano livres, com sua licença.
+Plugins QUANTUM	QUANTUM plugins	Plugins QUANTUM
+Curves, compresor, reverb, delay, saturación, Tune y más.	Curves, compressor, reverb, delay, saturation, Tune and more.	Curves, compressor, reverb, delay, saturação, Tune e mais.
+Abrir y reproducir	Open and play	Abrir e reproduzir
+Incluidos	Included	Incluídos
+DEMO	DEMO	DEMO
+AMPLIAR	EXTEND	AMPLIAR
+AUTOGUARDADO	AUTOSAVE	SALVAMENTO AUTOMÁTICO
+Abrir carpeta	Open folder	Abrir pasta
+Abrir la tienda en el navegador	Open the store in the browser	Abrir a loja no navegador
+Acción o tecla	Action or key	Ação ou tecla
+Actualizar dispositivos	Refresh devices	Atualizar dispositivos
+Actualizar lista	Refresh list	Atualizar lista
+Al abrir el programa se carga el último proyecto; este panel queda encima para elegir otro.	When the app starts it loads the last project; this panel stays on top so you can pick another.	Ao abrir o programa, o último projeto é carregado; este painel fica por cima para escolher outro.
+Al hacer clic en un audio de la biblioteca se escucha al momento; si no, solo con el botón ▶.	Clicking an audio file in the library plays it right away; otherwise only with the ▶ button.	Ao clicar em um áudio da biblioteca ele toca na hora; caso contrário, só com o botão ▶.
+Aplicar y reiniciar audio	Apply and restart audio	Aplicar e reiniciar o áudio
+Atajo repetido en otro comando	Shortcut used by another command	Atalho repetido em outro comando
+Atajos de teclado	Keyboard shortcuts	Atalhos de teclado
+Autoguardado	Autosave	Salvamento automático
+Autoguardado, copias de seguridad y registros	Autosave, backups and logs	Salvamento automático, cópias de segurança e registros
+Autores de la música y la letra	Authors of the music and lyrics	Autores da música e da letra
+Año	Year	Ano
+BIBLIOTECA	LIBRARY	BIBLIOTECA
+BUSCAR	SEARCH	BUSCAR
+Botón de instrumento y efectos	Instrument and effects button	Botão de instrumento e efeitos
+Botón de instrumento y efectos en las pistas	Instrument and effects button on tracks	Botão de instrumento e efeitos nas faixas
+Buscar en las preferencias…	Search preferences…	Buscar nas preferências…
+CANCIÓN ABIERTA	OPEN SONG	MÚSICA ABERTA
+CARPETAS DE PLUGINS	PLUGIN FOLDERS	PASTAS DE PLUGINS
+COMPILACIÓN Y SISTEMA	BUILD AND SYSTEM	COMPILAÇÃO E SISTEMA
+COPIAS DE SEGURIDAD	BACKUPS	CÓPIAS DE SEGURANÇA
+Cada	Every	A cada
+Cada forma de trabajar con los paneles que necesita a mano	Each way of working with the panels it needs at hand	Cada forma de trabalhar com os painéis de que precisa à mão
+Cada minuto	Every minute	A cada minuto
+Cada vez que guardas, la versión anterior queda en la carpeta Backups/ de la canción con su fecha y hora; se conservan las 20 últimas.	Each time you save, the previous version is kept in the song's Backups/ folder with its date and time; the last 20 are kept.	Cada vez que você salva, a versão anterior fica na pasta Backups/ da música com data e hora; as 20 últimas são mantidas.
+Cambia al momento en toda la interfaz.	Changes the whole interface right away.	Muda na hora em toda a interface.
+Carpeta	Folder	Pasta
+Carpeta de proyectos	Projects folder	Pasta de projetos
+Carpeta de registros	Logs folder	Pasta de registros
+Carpetas de plugins	Plugin folders	Pastas de plugins
+Carpetas donde se buscan los plugins VST3, LV2 y CLAP	Folders searched for VST3, LV2 and CLAP plugins	Pastas onde os plugins VST3, LV2 e CLAP são procurados
+Clic para cambiar	Click to change	Clique para mudar
+Comportamiento	Behavior	Comportamento
+Compositor/es	Composer(s)	Compositor(es)
+Copias de esta canción	Backups of this song	Cópias desta música
+Copias de seguridad	Backups	Cópias de segurança
+DATOS Y DERECHOS	DETAILS AND RIGHTS	DADOS E DIREITOS
+DISPOSITIVO	DEVICE	DISPOSITIVO
+DISPOSITIVOS DETECTADOS	DETECTED DEVICES	DISPOSITIVOS DETECTADOS
+Demo abierta	Demo opened	Demo aberta
+Detenido	Stopped	Parado
+Dispositivo de entrada	Input device	Dispositivo de entrada
+Dispositivo de salida	Output device	Dispositivo de saída
+Dispositivos de entrada y salida, frecuencia, búfer y metrónomo	Input and output devices, sample rate, buffer and metronome	Dispositivos de entrada e saída, frequência, buffer e metrônomo
+Donde se crean las canciones nuevas, cada una en su carpeta con su audio y sus copias.	Where new songs are created, each in its own folder with its audio and backups.	Onde as músicas novas são criadas, cada uma em sua pasta com seu áudio e cópias.
+ENTRADA MIDI	MIDI INPUT	ENTRADA MIDI
+ESPACIOS DE TRABAJO	WORKSPACES	ESPAÇOS DE TRABALHO
+ESTADO	STATUS	ESTADO
+Editorial / sello	Publisher / label	Editora / selo
+El botón FX en la cabecera de cada pista abre su instrumento y sus efectos.	The FX button on each track header opens its instrument and effects.	O botão FX no cabeçalho de cada faixa abre seu instrumento e seus efeitos.
+En marcha	Running	Em funcionamento
+Enviar informe de error	Send error report	Enviar relatório de erro
+Esquinas redondeadas en botones, paneles y regiones; sin ella, todo es recto.	Rounded corners on buttons, panels and regions; without it, everything is square.	Cantos arredondados em botões, painéis e regiões; sem ela, tudo fica reto.
+Estación de audio digital escrita en Rust: graba, edita, arregla y mezcla con instrumentos y efectos propios.	Digital audio workstation written in Rust: record, edit, arrange and mix with its own instruments and effects.	Estação de áudio digital escrita em Rust: grave, edite, arranje e mixe com instrumentos e efeitos próprios.
+Estado del motor de audio	Audio engine status	Estado do motor de áudio
+FORMATO Y TEMPO	FORMAT AND TEMPO	FORMATO E ANDAMENTO
+Guarda el trabajo sin guardar en Backups/autoguardado.qproj (no toca el proyecto) para recuperarlo tras un cierre inesperado. Nunca mientras se graba.	Saves unsaved work to Backups/autoguardado.qproj (the project is not touched) to recover it after an unexpected exit. Never while recording.	Salva o trabalho não salvo em Backups/autoguardado.qproj (sem tocar no projeto) para recuperá-lo após um fechamento inesperado. Nunca durante a gravação.
+Guardado	Saving	Salvamento
+Género	Genre	Gênero
+Hay cambios sin aplicar	There are unapplied changes	Há alterações não aplicadas
+Haz clic en un atajo y pulsa la nueva combinación	Click a shortcut and press the new combination	Clique em um atalho e pressione a nova combinação
+IDIOMA	LANGUAGE	IDIOMA
+INICIO	STARTUP	INÍCIO
+Instrumentos, efectos y sonidos de quantumdaw.com	Instruments, effects and sounds from quantumdaw.com	Instrumentos, efeitos e sons de quantumdaw.com
+Intervalo de autoguardado	Autosave interval	Intervalo de salvamento automático
+Intérprete o banda	Performer or band	Intérprete ou banda
+LICENCIAS	LICENSES	LICENÇAS
+Las pistas con instrumento o efectos suenan desde un render previo guardado en Proxies/: ahorra procesador en proyectos grandes.	Tracks with an instrument or effects play from a pre-render saved in Proxies/: saves CPU in large projects.	As faixas com instrumento ou efeitos tocam a partir de um render prévio salvo em Proxies/: economiza processador em projetos grandes.
+Latencia	Latency	Latência
+Latencia del búfer	Buffer latency	Latência do buffer
+Los búferes grandes dan más tiempo al procesamiento; los pequeños responden más rápido al tocar y grabar.	Large buffers give processing more time; small ones respond faster when playing and recording.	Buffers grandes dão mais tempo ao processamento; os pequenos respondem mais rápido ao tocar e gravar.
+Los teclados y controladores conectados tocan la pista armada (o la seleccionada) y graban en ella.	Connected keyboards and controllers play the armed track (or the selected one) and record on it.	Os teclados e controladores conectados tocam a faixa armada (ou a selecionada) e gravam nela.
+METRÓNOMO	METRONOME	METRÔNOMO
+Mantén los modificadores y gira la rueda…	Hold the modifiers and turn the wheel…	Segure os modificadores e gire a roda…
+Mostrar el panel al iniciar	Show the panel at startup	Mostrar o painel ao iniciar
+Mostrar todos	Show all	Mostrar todos
+Motor de audio reiniciado	Audio engine restarted	Motor de áudio reiniciado
+Ninguna opción coincide con la búsqueda.	No option matches the search.	Nenhuma opção corresponde à busca.
+Ningún atajo coincide con la búsqueda.	No shortcut matches the search.	Nenhum atalho corresponde à busca.
+No hay dispositivos MIDI conectados.	No MIDI devices connected.	Não há dispositivos MIDI conectados.
+No hay plugins ocultos. Para ocultar uno, haz clic derecho sobre él en la Biblioteca.	No hidden plugins. To hide one, right-click it in the Library.	Não há plugins ocultos. Para ocultar um, clique com o botão direito nele na Biblioteca.
+No se pudo abrir	Could not open	Não foi possível abrir
+Nombre, formato, tempo y plantilla de la canción	Name, format, tempo and template of the song	Nome, formato, andamento e modelo da música
+OTRA UBICACIÓN	ANOTHER LOCATION	OUTRO LOCAL
+Ocultos en la biblioteca	Hidden in the library	Ocultos na biblioteca
+PISTAS	TRACKS	FAIXAS
+PLUGINS OCULTOS	HIDDEN PLUGINS	PLUGINS OCULTOS
+PROYECTOS	PROJECTS	PROJETOS
+Plantilla de la canción	Song template	Modelo da música
+Plugins ocultos	Hidden plugins	Plugins ocultos
+Por ejemplo: grabar, Ctrl+S…	For example: record, Ctrl+S…	Por exemplo: gravar, Ctrl+S…
+Predeterminado del sistema	System default	Padrão do sistema
+Previsualizar al hacer clic	Preview on click	Pré-escutar ao clicar
+Proyecto abierto	Project opened	Projeto aberto
+Proyectos y canciones de la carpeta de proyectos	Projects and songs in the projects folder	Projetos e músicas da pasta de projetos
+Proyectos, qué se muestra al iniciar, pistas y biblioteca	Projects, what shows at startup, tracks and library	Projetos, o que aparece ao iniciar, faixas e biblioteca
+Pulsa la combinación…	Press the combination…	Pressione a combinação…
+REGISTROS E INFORMES	LOGS AND REPORTS	REGISTROS E RELATÓRIOS
+RESULTADOS	RESULTS	RESULTADOS
+RUEDA DEL RATÓN	MOUSE WHEEL	RODA DO MOUSE
+Restaurar atajos	Reset shortcuts	Restaurar atalhos
+Rueda	Wheel	Roda
+Se buscan plugins en las carpetas estándar de cada formato. Los que encuentra aparecen en la pestaña Plugins de la Biblioteca.	Plugins are searched in each format's standard folders. The ones found appear in the Library's Plugins tab.	Os plugins são procurados nas pastas padrão de cada formato. Os encontrados aparecem na aba Plugins da Biblioteca.
+Se guarda en los datos de cada canción nueva y en el saludo del panel de inicio.	It is saved in each new song's details and in the start panel greeting.	É salvo nos dados de cada música nova e na saudação do painel inicial.
+Si el programa se cierra por un fallo o deja de responder, aquí queda un informe con lo que estaba pasando.	If the program closes because of a failure or stops responding, a report of what was happening is left here.	Se o programa fechar por uma falha ou parar de responder, aqui fica um relatório do que estava acontecendo.
+Sin conexión con quantumdaw.com por ahora. Los instrumentos gratuitos siguen disponibles en la Biblioteca.	No connection to quantumdaw.com for now. The free instruments are still available in the Library.	Sem conexão com quantumdaw.com por enquanto. Os instrumentos gratuitos continuam disponíveis na Biblioteca.
+Sin entrada (solo reproducción). Elige un dispositivo arriba para grabar.	No input (playback only). Choose a device above to record.	Sem entrada (só reprodução). Escolha um dispositivo acima para gravar.
+Sistema	System	Sistema
+Sistema y tarjeta gráfica	System and graphics card	Sistema e placa de vídeo
+TAMAÑO Y FORMA	SIZE AND SHAPE	TAMANHO E FORMA
+TECLADO	KEYBOARD	TECLADO
+TEMA DE COLOR	COLOR THEME	TEMA DE CORES
+Tamaño de búfer	Buffer size	Tamanho do buffer
+Tarjeta gráfica	Graphics card	Placa de vídeo
+Teclados y controladores MIDI	MIDI keyboards and controllers	Teclados e controladores MIDI
+Teclados y controladores MIDI que tocan las pistas	MIDI keyboards and controllers that play the tracks	Teclados e controladores MIDI que tocam as faixas
+Tema de color	Color theme	Tema de cores
+Tema de color, tamaño, idioma y forma de la interfaz	Color theme, size, language and shape of the interface	Tema de cores, tamanho, idioma e forma da interface
+Todavía no hay canciones en la carpeta de proyectos.	There are no songs in the projects folder yet.	Ainda não há músicas na pasta de projetos.
+Todavía no hay productos publicados.	No products published yet.	Ainda não há produtos publicados.
+Trabajar con proxys	Work with proxies	Trabalhar com proxies
+Título, artista y derechos de la canción abierta	Title, artist and rights of the open song	Título, artista e direitos da música aberta
+Versión	Version	Versão
+Versión, sistema, licencias y enlaces	Version, system, licenses and links	Versão, sistema, licenças e links
+Volver a buscar plugins	Rescan plugins	Procurar plugins novamente
+búfer del sistema	system buffer	buffer do sistema
+canales	channels	canais
+la del sistema	the system's	a do sistema
+minutos	minutes	minutos
+no existe	doesn't exist	não existe
+rueda	wheel	roda
+Álbum	Album	Álbum
+Ocultar	Hide	Ocultar
+Editor	Editor	Editor
+Ajustar	Snap	Ajustar
+Panel inferior: mixer, dispositivos, piano roll y editores	Bottom panel: mixer, devices, piano roll and editors	Painel inferior: mixer, dispositivos, piano roll e editores
+Pico del máster · clic para reiniciar	Master peak · click to reset	Pico do master · clique para reiniciar
+Vista Arreglo	Arrange view	Vista Arranjo
+Vista Piano	Piano view	Vista Piano
+Vista Mix	Mix view	Vista Mix
+Vista Inst (instrumento y efectos)	Inst view (instrument and effects)	Vista Inst (instrumento e efeitos)
+Vista Análisis	Analysis view	Vista Análise
+Vista Partitura	Score view	Vista Partitura
+Vista Patrón	Pattern view	Vista Padrão
+Arrastra para mover · doble clic: centro	Drag to move · double-click: center	Arraste para mover · clique duplo: centro
+Ajustar a la rejilla de tiempos	Snap to the time grid	Ajustar à grade de tempo
+Clic añade a:	Click adds to:	Clique adiciona a:
+Selecciona una pista para añadirle el efecto, o arrástralo sobre una	Select a track to add the effect to it, or drag it onto one	Selecione uma faixa para adicionar o efeito, ou arraste-o para uma
+Clic: añadir a la pista seleccionada · arrastrar: a una pista o canal	Click: add to the selected track · drag: onto a track or channel	Clique: adicionar à faixa selecionada · arrastar: para uma faixa ou canal
+Stems por pista	Stems per track	Stems por faixa
+Stems por grupo	Stems per group	Stems por grupo
+La mezcla completa o stems de pistas y grupos, en el rango que elijas	The full mix or stems of tracks and groups, in the range you choose	A mixagem completa ou stems de faixas e grupos, no intervalo que escolher
+QUÉ EXPORTAR	WHAT TO EXPORT	O QUE EXPORTAR
+RANGO	RANGE	INTERVALO
+FORMATO Y OPCIONES	FORMAT AND OPTIONS	FORMATO E OPÇÕES
+Un solo archivo estéreo con todo lo que suena, después del master.	A single stereo file with everything that plays, after the master.	Um único arquivo estéreo com tudo o que soa, depois do master.
+Incluir la mezcla	Include the mix	Incluir a mixagem
+Sección	Section	Seção
+Loop	Loop	Loop
+del	from	de
+al	to	até
+Para Selección marca un tramo en la regla; para Sección crea secciones en el arreglo.	For Selection, mark a span on the ruler; for Section, create arrangement sections.	Para Seleção marque um trecho na régua; para Seção crie seções no arranjo.
+Para Selección marca un tramo en la regla del timeline.	For Selection, mark a span on the timeline ruler.	Para Seleção marque um trecho na régua da linha do tempo.
+Para Sección crea secciones del arreglo en el timeline.	For Section, create arrangement sections on the timeline.	Para Seção crie seções do arranjo na linha do tempo.
+Cola	Tail	Cauda
+Tiempo extra al final para que las reverbs y los delays terminen de sonar.	Extra time at the end so reverbs and delays can ring out.	Tempo extra no final para que reverbs e delays terminem de soar.
+Pasar por el master	Through the master	Passar pelo master
+Con «No» los stems salen sin los efectos ni el volumen del master, listos para mezclar en otro lado.	With “No” the stems skip the master effects and volume, ready to mix elsewhere.	Com «Não» os stems saem sem os efeitos nem o volume do master, prontos para mixar em outro lugar.
+Omitir stems en silencio	Skip silent stems	Omitir stems em silêncio
+Numerar los archivos	Number the files	Numerar os arquivos
+Exportar 1 archivo…	Export 1 file…	Exportar 1 arquivo…
+archivos…	files…	arquivos…
+El rango está vacío	The range is empty	O intervalo está vazio
+Las que suenan	Audible ones	As que soam
+Seleccionadas	Selected	Selecionadas
+Todas	All	Todas
+de	of	de
+Silenciada	Muted	Silenciada
+Clic	Click	Clique
+El proyecto no tiene grupos. Selecciona pistas en el timeline y agrúpalas (Pista → Agrupar seleccionadas) para exportarlas juntas en un stem.	The project has no groups. Select tracks on the timeline and group them (Track → Group selected) to export them together as one stem.	O projeto não tem grupos. Selecione faixas na linha do tempo e agrupe-as (Faixa → Agrupar selecionadas) para exportá-las juntas em um stem.
+Cada grupo sale como un stem con la suma de sus pistas.	Each group becomes one stem with the sum of its tracks.	Cada grupo sai como um stem com a soma das suas faixas.
+Sin pistas	No tracks	Sem faixas
+pista	track	faixa
+Pistas sin grupo	Ungrouped tracks	Faixas sem grupo
+como stems sueltos	as individual stems	como stems individuais
+Exportado:	Exported:	Exportado:
+Carpeta para los stems	Folder for the stems	Pasta para os stems
+en silencio, omitidos	silent, skipped	em silêncio, omitidos
+stems exportados	stems exported	stems exportados
+en	in	em
+añadido a	added to	adicionado a
+una pista nueva	a new track	uma faixa nova
+Agrega carpetas con instrumentos SFZ o Decent Sampler en Preferencias → Plugins.	Add folders with SFZ or Decent Sampler instruments in Preferences → Plugins.	Adicione pastas com instrumentos SFZ ou Decent Sampler em Preferências → Plugins.
+Agregar carpeta…	Add folder…	Adicionar pasta…
+Amplificador	Amplifier	Amplificador
+Amplificador de guitarra a válvulas con pantalla y tono	Tube guitar amplifier with cabinet and tone	Amplificador de guitarra valvulado com gabinete e tom
+Batería acústica real: bombo, caja, toms y platillos	Real acoustic drums: kick, snare, toms and cymbals	Bateria acústica real: bumbo, caixa, tons e pratos
+Buscando los plugins instalados…	Looking for installed plugins…	Procurando os plugins instalados…
+Carpeta con plugins o instrumentos	Folder with plugins or instruments	Pasta com plugins ou instrumentos
+Carpetas donde tienes plugins (LV2, VST3, CLAP) o instrumentos SFZ y Decent Sampler (.dspreset), en cualquier disco. Se buscan también en sus subcarpetas.	Folders with your plugins (LV2, VST3, CLAP) or SFZ and Decent Sampler (.dspreset) instruments, on any drive. Their subfolders are searched too.	Pastas com seus plugins (LV2, VST3, CLAP) ou instrumentos SFZ e Decent Sampler (.dspreset), em qualquer disco. As subpastas também são pesquisadas.
+Clic: añadir a la pista elegida · arrastrar: a una pista o canal	Click: add to the chosen track · drag: onto a track or channel	Clique: adicionar à faixa escolhida · arrastar: para uma faixa ou canal
+Clic: tocar en la pista MIDI elegida (o en una nueva) · arrastrar: sobre una pista MIDI	Click: play on the chosen MIDI track (or a new one) · drag: onto a MIDI track	Clique: tocar na faixa MIDI escolhida (ou numa nova) · arrastar: sobre uma faixa MIDI
+Compresor profesional con sidechain, rodilla y medidores	Professional compressor with sidechain, knee and meters	Compressor profissional com sidechain, joelho e medidores
+controles	controls	controles
+Delay de cinta con repeticiones sincronizadas al tempo	Tape delay with tempo-synced repeats	Delay de fita com repetições sincronizadas ao andamento
+Distorsión	Distortion	Distorção
+EQ paramétrico de 6 bandas con filtros de corte y analizador	6-band parametric EQ with cut filters and analyzer	EQ paramétrico de 6 bandas com filtros de corte e analisador
+Encontrados en tu equipo. Cargarlos en las pistas llega en la próxima versión; por ahora usa sus versiones LV2 si las tienen.	Found on your computer. Loading them on tracks comes in the next version; for now use their LV2 versions if they have them.	Encontrados no seu computador. Carregá-los nas faixas chega na próxima versão; por enquanto use as versões LV2, se houver.
+Los demás plugins instalados están en Efectos e Instrumentos, agrupados por marca.	The other installed plugins are in Effects and Instruments, grouped by brand.	Os demais plugins instalados estão em Efeitos e Instrumentos, agrupados por marca.
+MIS CARPETAS	MY FOLDERS	MINHAS PASTAS
+MIS LIBRERÍAS	MY LIBRARIES	MINHAS BIBLIOTECAS
+Más controles	More controls	Mais controles
+No se encontraron plugins LV2. Instala por ejemplo LSP, Calf o ZynAddSubFX y vuelve a abrir el programa.	No LV2 plugins found. Install for example LSP, Calf or ZynAddSubFX and reopen the program.	Nenhum plugin LV2 encontrado. Instale, por exemplo, LSP, Calf ou ZynAddSubFX e abra o programa de novo.
+No se pudo abrir el plugin	Could not open the plugin	Não foi possível abrir o plugin
+Órgano	Organ	Órgão
+Órgano Hammond de ruedas fónicas con Leslie	Tonewheel Hammond organ with Leslie	Órgão Hammond de rodas fônicas com Leslie
+Plugin LV2	LV2 plugin	Plugin LV2
+Plugin LV2 instalado en el sistema.	LV2 plugin installed on the system.	Plugin LV2 instalado no sistema.
+Plugins LV2 instalados, en la biblioteca	Installed LV2 plugins, in the library	Plugins LV2 instalados, na biblioteca
+Recomendados	Recommended	Recomendados
+Reverb de sala de conciertos, natural y envolvente	Natural, enveloping concert hall reverb	Reverb de sala de concerto, natural e envolvente
+Sintetizador	Synthesizer	Sintetizador
+Sintetizador analógico de dos osciladores, filtros y efectos	Two-oscillator analog synthesizer with filters and effects	Sintetizador analógico de dois osciladores, filtros e efeitos
+Sintetizador completo: pads, bajos, leads y cientos de sonidos	Full synthesizer: pads, basses, leads and hundreds of sounds	Sintetizador completo: pads, baixos, leads e centenas de sons
+Sintetizador monofónico para bajos y solos	Monophonic synthesizer for basses and leads	Sintetizador monofônico para baixos e solos
+Suelta el instrumento sobre una pista MIDI	Drop the instrument on a MIDI track	Solte o instrumento sobre uma faixa MIDI
+Todavía no agregaste carpetas propias.	You haven't added your own folders yet.	Você ainda não adicionou pastas próprias.
+Todos los plugins…	All plugins…	Todos os plugins…
+Utilidad	Utility	Utilitário
+suena en	plays on	toca em
+Volumen de la pista elegida	Volume of the chosen track	Volume da faixa escolhida
+Panorama de la pista elegida	Pan of the chosen track	Pan da faixa escolhida
+Volumen del master	Master volume	Volume do master
+Reproducir / parar	Play / stop	Reproduzir / parar
+control	control	controle
+Aprender	Learn	Aprender
+pista borrada	deleted track	faixa apagada
+Control MIDI:	MIDI control:	Controle MIDI:
+Cancelar aprendizaje MIDI	Cancel MIDI learn	Cancelar aprendizado MIDI
+Aprender MIDI…	MIDI learn…	Aprender MIDI…
+Después mueve una perilla, botón o pedal del teclado	Then move a knob, button or pedal on the keyboard	Depois mova um botão giratório, botão ou pedal do teclado
+Quitar control MIDI	Remove MIDI control	Remover controle MIDI
+Esa perilla no se puede asignar a un control MIDI	That knob can't be assigned to a MIDI control	Esse botão não pode ser atribuído a um controle MIDI
+CONTROLADOR MIDI	MIDI CONTROLLER	CONTROLADOR MIDI
+Las perillas, botones y pedales del teclado (por ejemplo C1 y C2) pueden mover lo que quieras. Elige qué controlar con «Aprender» y mueve la perilla; o haz clic derecho en cualquier fader o perilla del programa → «Aprender MIDI…».	Your keyboard's knobs, buttons and pedals (for example C1 and C2) can move whatever you want. Choose what to control with "Learn" and move the knob; or right-click any fader or knob in the program → "MIDI learn…".	Os botões giratórios, botões e pedais do teclado (por exemplo C1 e C2) podem mover o que você quiser. Escolha o que controlar com «Aprender» e mova o botão; ou clique com o botão direito em qualquer fader ou botão do programa → «Aprender MIDI…».
+Mueve una perilla…	Move a knob…	Mova um botão…
+Sin asignar	Not assigned	Sem atribuição
+Asignados en este proyecto:	Assigned in this project:	Atribuídos neste projeto:
+La rueda de tono, la modulación y el pedal de sustain llegan solos a los instrumentos. Con la automatización en Toque o Latch, mover una perilla asignada al volumen o al panorama mientras suena graba la curva.	The pitch wheel, modulation and sustain pedal reach the instruments on their own. With automation in Touch or Latch, moving a knob assigned to volume or pan during playback records the curve.	A roda de pitch, a modulação e o pedal de sustain chegam sozinhos aos instrumentos. Com a automação em Toque ou Latch, mover um botão atribuído ao volume ou ao pan durante a reprodução grava a curva.
+Panorama (izquierda / derecha)	Pan (left / right)	Pan (esquerda / direita)
+Estudio	Studio	Estúdio
+Sin entrada	No input	Sem entrada
+ENTRADA DE AUDIO	AUDIO INPUT	ENTRADA DE ÁUDIO
+Entrada predeterminada	Default input	Entrada padrão
+No hay entrada de audio abierta	No audio input is open	Nenhuma entrada de áudio aberta
+Cambiar dispositivo de entrada…	Change input device…	Mudar dispositivo de entrada…
+Entrada: de dónde entra el sonido de esta pista	Input: where this track's sound comes from	Entrada: de onde entra o som desta faixa
+Graba mientras mueves el fader, la perilla o un control del teclado	Records while you move the fader, the knob or a keyboard control	Grava enquanto você move o fader, o botão ou um controle do teclado
+Graba desde que tocas un control hasta parar	Records from when you touch a control until stop	Grava desde que você toca um controle até parar
+Graba siempre mientras se reproduce	Always records during playback	Grava sempre durante a reprodução
+Toma	Take	Take
+Mezcla de tomas	Comped takes	Mistura de takes
+VERSIONES GRABADAS	RECORDED VERSIONS	VERSÕES GRAVADAS
+original	original	original
+Que suene esta toma entera	Play this whole take	Tocar este take inteiro
+Ocultar carriles de tomas	Hide take lanes	Ocultar faixas de takes
+Elegir por tramos (carriles de tomas)…	Pick by sections (take lanes)…	Escolher por trechos (faixas de takes)…
+Toma las mejores partes de cada versión: arrastra sobre un carril para usar ese tramo	Take the best parts of each version: drag over a lane to use that section	Use as melhores partes de cada versão: arraste sobre uma faixa para usar esse trecho
+Versiones de esta pista: graba encima y elige la mejor toma sin crear otra pista	Versions of this track: record over it and pick the best take without creating another track	Versões desta faixa: grave por cima e escolha o melhor take sem criar outra faixa
+Suena la toma	Now playing take	Tocando o take
+Monitoreo de entrada: escucharte en vivo por los auriculares o monitores	Input monitoring: hear yourself live in your headphones or monitors	Monitoramento de entrada: ouvir-se ao vivo nos fones ou monitores
+No entró sonido en	No sound came into	Não entrou som em
+revisa el cable, la perilla de ganancia de la interfaz (y 48V si el micrófono es de condensador) y la entrada de la pista (In 1-2). Con R o I el medidor de la pista muestra lo que entra.	check the cable, the interface gain knob (and 48V if it's a condenser mic) and the track input (In 1-2). With R or I the track meter shows what comes in.	verifique o cabo, o botão de ganho da interface (e 48V se o microfone for condensador) e a entrada da faixa (In 1-2). Com R ou I o medidor da faixa mostra o que entra.
+Par estéreo (teclado, línea)	Stereo pair (keyboard, line)	Par estéreo (teclado, linha)
+Una entrada (micrófono, guitarra): suena al centro	One input (mic, guitar): sounds centered	Uma entrada (microfone, guitarra): soa no centro
+Grabación guardada. El micrófono entraba por una sola entrada; ahora suena al centro:	Recording saved. The mic was coming in on a single input; it now sounds centered:	Gravação salva. O microfone entrava por uma só entrada; agora soa no centro:
+Editar y mover lo que suena…	Edit and move what's playing…	Editar e mover o que está tocando…
+Deja lo que suena ahora como regiones normales: se pueden mover, recortar, cortar y editar. Las otras tomas se quitan de la pista (los archivos quedan en el proyecto).	Turns what's playing now into normal regions: you can move, trim, split and edit them. The other takes are removed from the track (the files stay in the project).	Deixa o que toca agora como regiões normais: dá para mover, aparar, cortar e editar. Os outros takes saem da faixa (os arquivos ficam no projeto).
+Listo: la toma quedó como regiones normales; ya se puede mover y editar	Done: the take is now normal regions; you can move and edit it	Pronto: o take virou regiões normais; já dá para mover e editar
+Quita esta toma de la pista	Removes this take from the track	Remove este take da faixa
+borrada	deleted	apagado
+Suena esta grabación de la toma	Now playing this recording of take	Tocando esta gravação do take
+Usar esta grabación entera	Use this whole recording	Usar esta gravação inteira
+Usar esta toma en todo lo que grabó	Use this take wherever it recorded	Usar este take em tudo o que gravou
+Escuchar desde aquí	Listen from here	Ouvir daqui
+Borrar esta grabación de la toma	Delete this recording from the take	Apagar esta gravação do take
+Quita solo esta grabación; las otras tomas quedan igual	Removes only this recording; the other takes stay as they are	Remove só esta gravação; os outros takes ficam iguais
+Clic: que suene esta toma en todo lo que grabó (las otras siguen donde no se pisan) · en su carril: clic en una grabación para usarla, barrer para usar un tramo, arrastrar la barra de arriba para moverla	Click: play this take wherever it recorded (the others keep playing where they don't overlap) · in its lane: click a recording to use it, sweep to use a section, drag its top bar to move it	Clique: tocar este take em tudo o que gravou (os outros seguem onde não se sobrepõem) · na sua faixa: clique numa gravação para usá-la, arraste para usar um trecho, arraste a barra de cima para movê-la
+Plegar las tomas (lo elegido sigue sonando igual)	Collapse the takes (your choices keep playing)	Recolher os takes (o escolhido continua tocando)
+Desplegar las tomas de esta pista	Expand this track's takes	Expandir os takes desta faixa
+Que mande esta toma: suena entera, y las otras solo donde esta no grabó	Make this take lead: it plays whole, the others only where it didn't record	Este take manda: toca inteiro, e os outros só onde ele não gravou
+Fijar lo que suena como regiones…	Commit what plays as regions…	Fixar o que toca como regiões…
+Deja lo que suena ahora como regiones normales para recortarlas y editarlas en la pista. Las otras tomas se quitan de la pista (los archivos quedan en el proyecto). Para mover una toma sin quitar nada, arrastra la barra de arriba de su grabación en el carril.	Turns what plays now into normal regions to trim and edit on the track. The other takes are removed from the track (the files stay in the project). To move a take without removing anything, drag the top bar of its recording in the lane.	Deixa o que toca agora como regiões normais para cortar e editar na faixa. Os outros takes saem da faixa (os arquivos ficam no projeto). Para mover um take sem tirar nada, arraste a barra de cima da gravação na sua faixa.
+Plegar las tomas	Collapse the takes	Recolher os takes
+Desplegar las tomas (elegir por tramos)	Expand the takes (choose by sections)	Expandir os takes (escolher por trechos)
+En los carriles de tomas: clic en una grabación para usarla, barre para usar un tramo y arrastra su barra de arriba para moverla. Plegar no cambia lo elegido.	In the take lanes: click a recording to use it, sweep to use a section and drag its top bar to move it. Collapsing doesn't change your choices.	Nas faixas de takes: clique numa gravação para usá-la, arraste para usar um trecho e arraste a barra de cima para movê-la. Recolher não muda o escolhido.
+tomas	takes	takes
+Para la grabación antes de renombrar	Stop recording before renaming	Pare a gravação antes de renomear
+NOMBRE DE LA CANCIÓN	SONG NAME	NOME DA MÚSICA
+ARTISTA	ARTIST	ARTISTA
+Opcional	Optional	Opcional
+Guardar con este nombre	Save with this name	Salvar com este nome
+Renombra también la carpeta del proyecto y lo guarda	Also renames the project folder and saves it	Renomeia também a pasta do projeto e salva
+Clic: ponerle nombre a la canción	Click: name the song	Clique: dar nome à música
+Quedarme solo con lo que suena…	Keep only what plays…	Ficar só com o que toca…
+Quita las tomas de la lista y deja la pista como está. Los archivos quedan en el proyecto.	Removes the takes from the list and leaves the track as it is. The files stay in the project.	Tira os takes da lista e deixa a faixa como está. Os arquivos ficam no projeto.
+Listo: quedó solo lo que suena; las otras tomas se quitaron de la pista	Done: only what plays remains; the other takes were removed from the track	Pronto: ficou só o que toca; os outros takes saíram da faixa
+QUANTUM ANTIPOP	QUANTUM ANTIPOP	QUANTUM ANTIPOP
+Plosivas P/B	Plosives P/B	Plosivas P/B
+Frec. plosivas	Plosive freq.	Freq. plosivas
+Consonantes T/K	Consonants T/K	Consoantes T/K
+Frec. consonantes	Consonant freq.	Freq. consoantes
+Escuchar lo quitado	Listen to what's removed	Ouvir o que foi tirado
+Quita los golpes de P y T sin saturar	Removes P and T pops without clipping	Tira os estalos de P e T sem saturar
+Baja los golpes de aire de las P y B y el chasquido de las T y K, sutil y solo en el instante en que aparecen. La voz normal pasa intacta y un techo suave evita que el audio sature.	Lowers the air bursts of P and B and the click of T and K, subtly and only at the moment they appear. Normal voice passes untouched and a soft ceiling keeps the audio from clipping.	Abaixa os golpes de ar do P e B e o estalo do T e K, sutil e só no instante em que aparecem. A voz normal passa intacta e um teto suave evita que o áudio sature.
+Exportando	Exporting	Exportando
+Exportando…	Exporting…	Exportando…
+Exportación cancelada	Export cancelled	Exportação cancelada
+Cancelando…	Cancelling…	Cancelando…
+archivos	files	arquivos
+toda la pista	whole track	faixa inteira
+Línea de ganancia de toda la pista, antes de los efectos (de -24 a +12 dB)	Gain line for the whole track, before the effects (-24 to +12 dB)	Linha de ganho da faixa inteira, antes dos efeitos (de -24 a +12 dB)
+Línea de ganancia de regiones (G)	Region gain line (G)	Linha de ganho das regiões (G)
+Ganancia: clic en una región agrega un punto, arrastra para moverlo, clic derecho lo borra (G)	Gain: click a region to add a point, drag to move it, right-click to delete it (G)	Ganho: clique numa região adiciona um ponto, arraste para movê-lo, clique direito apaga (G)
+Herramienta ganancia	Gain tool	Ferramenta de ganho
+LATENCIA DE GRABACIÓN	RECORDING LATENCY	LATÊNCIA DE GRAVAÇÃO
+Medida ahora	Measured now	Medida agora
+Compensar automáticamente	Compensate automatically	Compensar automaticamente
+Ajuste fino	Fine adjustment	Ajuste fino
+Lo grabado se corre hacia atrás lo que tarda el clic en salir y tu voz o instrumento en volver, para que quede justo sobre el pulso. Si todavía queda un poco tarde, sube el ajuste fino; si queda adelantado, bájalo.	Recordings are shifted back by the time the click takes to go out and your voice or instrument takes to come back, so they land right on the beat. If it is still a bit late, raise the fine adjustment; if it is early, lower it.	O que é gravado é recuado o tempo que o clique leva para sair e sua voz ou instrumento para voltar, para cair bem no pulso. Se ainda ficar um pouco atrasado, aumente o ajuste fino; se ficar adiantado, diminua.
+ORGANIZAR EN PROYECTOS	ORGANIZE INTO PROJECTS	ORGANIZAR EM PROJETOS
+Un proyecto agrupa canciones (un disco, un EP, un cliente). Crea uno y mueve tus canciones con «Mover a…».	A project groups songs (an album, an EP, a client). Create one and move your songs with "Move to…".	Um projeto agrupa músicas (um disco, um EP, um cliente). Crie um e mova suas músicas com «Mover para…».
+Nombre del proyecto nuevo	New project name	Nome do projeto novo
+Proyecto creado:	Project created:	Projeto criado:
+Mover a…	Move to…	Mover para…
+Para la grabación antes de mover la canción	Stop recording before moving the song	Pare a gravação antes de mover a música
+Ya hay una canción con ese nombre en	There is already a song with that name in	Já existe uma música com esse nome em
+Toma cortada:	Take cut:	Take cortado:
+Nada seleccionado	Nothing selected	Nada selecionado
+región(es) seleccionada(s)	region(s) selected	região(ões) selecionada(s)
+Inserciones	Inserts	Inserções
+Vacío	Empty	Vazio
+Suelta aquí	Drop here	Solte aqui
+Opciones de la pista	Track options	Opções da faixa
+Leer la automatización	Read automation	Ler a automação
+Escribir la automatización mientras suena	Write automation while playing	Escrever a automação enquanto toca
+Clic: abrir el efecto · botón: encender o apagar · clic derecho: más opciones	Click: open the effect · button: turn on or off · right-click: more options	Clique: abrir o efeito · botão: ligar ou desligar · clique direito: mais opções
+Clic: agregar un efecto · o arrastra uno desde la biblioteca	Click: add an effect · or drag one from the library	Clique: adicionar um efeito · ou arraste um da biblioteca
+MIDI Remote	MIDI Remote	MIDI Remote
+Agregar un efecto	Add an effect	Adicionar um efeito
+Panorama · arrastra · doble clic: centro	Pan · drag · double-click: center	Pan · arraste · clique duplo: centro
+Ancho estéreo	Stereo Width	Largura estéreo
+Auto pan	Auto Pan	Auto pan
+Filtro DJ	DJ Filter	Filtro DJ
+Auto filtro	Auto Filter	Auto filtro
+Puerta rítmica	Rhythmic Gate	Gate rítmico
+Phaser	Phaser	Phaser
+Flanger	Flanger	Flanger
+Lo-Fi	Lo-Fi	Lo-Fi
+Tape stop	Tape Stop	Tape stop
+Transitorios	Transients	Transientes
+Desplazador de frecuencia	Frequency Shifter	Deslocador de frequência
+Afinador	Tuner	Afinador
+Movimiento	Movement	Movimento
+Estéreo	Stereo	Estéreo
+Distorsión y color	Distortion & color	Distorção e cor
+Creativos	Creative	Criativos
+Afinación y utilidad	Pitch & tools	Afinação e utilidades
+Paso bajo	Low-pass	Passa-baixa
+Paso alto	High-pass	Passa-alta
+Paso banda	Band-pass	Passa-banda
+Sin filtro	No filter	Sem filtro
+Plegado	Fold	Dobra
+Rectificado	Rectify	Retificado
+Cinta	Tape	Fita
+Correlación	Correlation	Correlação
+Toca o canta una nota	Play or sing a note	Toque ou cante uma nota
+Altavoces	Speakers	Alto-falantes
+Sin salida	No output	Sem saída
+Envíos y ruteo…	Sends and routing…	Envios e roteamento…
+Leer	Read	Ler
+Retener	Latch	Reter
+Escribir	Write	Escrever
+Importar	Import	Importar
+Graves en mono Hz	Mono bass Hz	Graves em mono Hz
+Profundidad	Depth	Profundidade
+Forma	Shape	Forma
+Fase	Phase	Fase
+Filtro	Filter	Filtro
+Corte Hz	Cutoff Hz	Corte Hz
+LFO	LFO	LFO
+Envolvente	Envelope	Envelope
+Suavizado ms	Smoothing ms	Suavização ms
+Realimentación	Feedback	Realimentação
+Etapas	Stages	Estágios
+Bits	Bits	Bits
+Reducción	Downsample	Redução
+Frenado ms	Stop time ms	Frenagem ms
+Arranque ms	Start time ms	Partida ms
+Mono	Mono	Mono
+Invertir izq.	Invert left	Inverter esq.
+Invertir der.	Invert right	Inverter dir.
+Cambiar canales	Swap channels	Trocar canais
+Desplazamiento Hz	Shift Hz	Deslocamento Hz
+La de referencia Hz	Reference A Hz	Lá de referência Hz
+Bypass	Bypass	Bypass
+Abre o cierra la imagen estéreo (de mono a súper ancho) y deja los graves en el centro para que nada se pierda en mono. Muestra la correlación entre los canales.	Opens or narrows the stereo image (from mono to extra wide) and keeps the bass centered so nothing is lost in mono. Shows the correlation between channels.	Abre ou fecha a imagem estéreo (de mono a super larga) e mantém os graves no centro para nada se perder em mono. Mostra a correlação entre os canais.
+Mueve el sonido de un altavoz al otro al ritmo de la canción: seno, triángulo o cuadrada, con profundidad y fase.	Moves the sound from one speaker to the other in time with the song: sine, triangle or square, with depth and phase.	Move o som de um alto-falante ao outro no ritmo da música: seno, triângulo ou quadrada, com profundidade e fase.
+Una sola perilla: a la izquierda quita los agudos, a la derecha quita los graves y al centro deja la pista como está.	One knob: left removes the highs, right removes the lows and the middle leaves the track as it is.	Um só botão: à esquerda tira os agudos, à direita tira os graves e no centro deixa a faixa como está.
+Filtro que se mueve solo: con un LFO a tempo, con la fuerza de la señal (envolvente) o con ambos. Paso bajo, alto o banda.	A filter that moves by itself: with a tempo-synced LFO, with the signal level (envelope) or both. Low-pass, high-pass or band-pass.	Filtro que se move sozinho: com um LFO no tempo, com a força do sinal (envelope) ou ambos. Passa-baixa, alta ou banda.
+Corta el sonido en ritmo con ocho patrones de 16 pasos, a tempo, con profundidad y suavizado para que no haga clic.	Chops the sound rhythmically with eight 16-step patterns, in time, with depth and smoothing so it never clicks.	Corta o som no ritmo com oito padrões de 16 passos, no tempo, com profundidade e suavização para não estalar.
+Barrido clásico de fases: 4, 6 u 8 etapas con realimentación, abierto en estéreo.	Classic phase sweep: 4, 6 or 8 stages with feedback, spread in stereo.	Varredura clássica de fases: 4, 6 ou 8 estágios com realimentação, aberta em estéreo.
+Retardo cortísimo que se mueve: el silbido metálico de los discos, con realimentación positiva o negativa.	A very short moving delay: the metallic whoosh of records, with positive or negative feedback.	Atraso curtíssimo que se move: o assobio metálico dos discos, com realimentação positiva ou negativa.
+Menos bits y menos muestras: el color de los samplers viejos y los videojuegos, con un tono para suavizarlo.	Fewer bits and fewer samples: the color of old samplers and video games, with a tone control to soften it.	Menos bits e menos amostras: a cor dos samplers antigos e videogames, com um tom para suavizar.
+El motor de la cinta se apaga y el sonido frena bajando de tono; al soltar vuelve a arrancar. Ideal automatizando «Parar».	The tape motor switches off and the sound slows down in pitch; release it and it starts again. Best automating «Stop».	O motor da fita desliga e o som freia baixando o tom; ao soltar volta a partir. Ideal automatizando «Parar».
+Ganancia limpia en cualquier lugar de la cadena: panorama, anchura, mono, invertir la fase de cada lado y cambiar canales, con medidor de pico.	Clean gain anywhere in the chain: pan, width, mono, per-side phase invert and channel swap, with a peak meter.	Ganho limpo em qualquer lugar da cadeia: pan, largura, mono, inverter a fase de cada lado e trocar canais, com medidor de pico.
+Modela el golpe y la cola: más o menos ataque y más o menos sostenido, sin umbral que ajustar.	Shapes the hit and the tail: more or less attack and sustain, with no threshold to set.	Molda o golpe e a cauda: mais ou menos ataque e sustentação, sem limiar para ajustar.
+Mueve todas las frecuencias la misma cantidad de hercios: desde un leve movimiento metálico hasta voces de robot.	Moves every frequency by the same number of hertz: from a light metallic movement to robot voices.	Move todas as frequências a mesma quantidade de hertz: de um leve movimento metálico até vozes de robô.
+Muestra la nota que suena y cuántos cents está desafinada, en vivo. Deja pasar el audio sin tocarlo.	Shows the note being played and how many cents off it is, live. The audio passes through untouched.	Mostra a nota que soa e quantos cents está desafinada, ao vivo. O áudio passa sem alteração.
+Imagen estéreo con graves en mono	Stereo image with mono bass	Imagem estéreo com graves em mono
+Panorama que se mueve a tempo	Pan that moves in time	Pan que se move no tempo
+Una perilla: graves o agudos fuera	One knob: lows or highs out	Um botão: graves ou agudos fora
+Filtro con LFO y envolvente	Filter with LFO and envelope	Filtro com LFO e envelope
+Cortes rítmicos a tempo	Rhythmic cuts in time	Cortes rítmicos no tempo
+Barrido de fases en estéreo	Stereo phase sweep	Varredura de fases em estéreo
+Silbido metálico que se mueve	Moving metallic whoosh	Assobio metálico que se move
+Menos bits y muestras	Fewer bits and samples	Menos bits e amostras
+La cinta frena y arranca	The tape stops and starts	A fita freia e parte
+Ganancia, fase, mono y canales	Gain, phase, mono and channels	Ganho, fase, mono e canais
+Más o menos golpe y cola	More or less hit and tail	Mais ou menos golpe e cauda
+Corre todas las frecuencias	Shifts every frequency	Desloca todas as frequências
+Nota y cents en vivo	Note and cents live	Nota e cents ao vivo
+QUANTUM Voz al frente	QUANTUM Voice Front	QUANTUM Voz à frente
+Quitar eco	Remove echo	Tirar eco
+Sala s	Room s	Sala s
+Suavidad	Smoothness	Suavidade
+Presencia dB	Presence dB	Presença dB
+Eco quitado	Echo removed	Eco removido
+Quita el eco de la sala: voz al frente	Removes room echo: voice up front	Tira o eco da sala: voz à frente
+Quita el eco de la sala para que la voz suene cerca y al frente: compara cómo se apaga cada banda con cómo se apagaría la sala y baja solo la cola; la voz directa y las notas sostenidas pasan intactas. Con presencia para adelantarla aún más.	Removes room echo so the voice sounds close and up front: it compares how each band fades with how the room would fade and lowers only the tail; the direct voice and sustained notes pass untouched. With presence to bring it even further forward.	Tira o eco da sala para a voz soar perto e à frente: compara como cada banda se apaga com como a sala se apagaria e baixa só a cauda; a voz direta e as notas sustentadas passam intactas. Com presença para adiantá-la ainda mais.
+Abrir canción…	Open song…	Abrir música…
+Abrir sesión de otro programa	Open a session from another app	Abrir sessão de outro programa
+Se crea una canción nueva; la sesión original no se toca	A new song is created; the original session is not touched	Cria-se uma música nova; a sessão original não é alterada
+Studio One (.song)	Studio One (.song)	Studio One (.song)
+DAWproject: Cubase 14, Studio One, Bitwig (.dawproject)	DAWproject: Cubase 14, Studio One, Bitwig (.dawproject)	DAWproject: Cubase 14, Studio One, Bitwig (.dawproject)
+Cubase (.cpr): solo el audio	Cubase (.cpr): audio only	Cubase (.cpr): só o áudio
+Pro Tools (.ptx): solo el audio	Pro Tools (.ptx): audio only	Pro Tools (.ptx): só o áudio
+Logic Pro (.logicx): solo el audio	Logic Pro (.logicx): audio only	Logic Pro (.logicx): só o áudio
+Elige la carpeta .logicx	Choose the .logicx folder	Escolha a pasta .logicx
+No se pudo abrir la sesión	Could not open the session	Não foi possível abrir a sessão
+Para la grabación antes de abrir otra sesión	Stop recording before opening another session	Pare a gravação antes de abrir outra sessão
+Sesión abierta	Session opened	Sessão aberta
+Se abrió como canción nueva. Ten en cuenta:	It was opened as a new song. Keep in mind:	Foi aberta como música nova. Atenção:
+Entendido	Got it	Entendido
+Audio…	Audio…	Áudio…
+MIDI…	MIDI…	MIDI…
+Video…	Video…	Vídeo…
+Pantalla inicial	Start screen	Tela inicial
+Canción QUANTUM (.qtm)	QUANTUM song (.qtm)	Música QUANTUM (.qtm)
+Sesión de otro programa	Session from another app	Sessão de outro programa
+Abrir canción	Open song	Abrir música
+Elige o crea la carpeta de la canción nueva	Choose or create the folder for the new song	Escolha ou crie a pasta da nova música
+NUEVA CANCIÓN	NEW SONG	NOVA MÚSICA
+PROYECTO	PROJECT	PROJETO
+Sin proyecto	No project	Sem projeto
+Crea la canción con la plantilla, el tempo y el proyecto elegidos	Creates the song with the chosen template, tempo and project	Cria a música com o modelo, o tempo e o projeto escolhidos
+Mover a un proyecto	Move to a project	Mover para um projeto
+Proyecto nuevo	New project	Projeto novo
+Crear y mover	Create and move	Criar e mover
+Canción movida a	Song moved to	Música movida para
+Renombra también la carpeta de la canción y la guarda	Also renames the song folder and saves it	Também renomeia a pasta da música e a salva
+Rejilla: a qué se ajustan las regiones, las marcas y el loop	Grid: what regions, markers and the loop snap to	Grade: ao que se ajustam regiões, marcadores e o loop
+Compás	Bar	Compasso
+1/4 tresillo	1/4 triplet	1/4 tercina
+Panel inferior: mixer, efectos, piano roll y editores (X)	Bottom panel: mixer, effects, piano roll and editors (X)	Painel inferior: mixer, efeitos, piano roll e editores (X)
+Nueva canción…	New song…	Nova música…
+Canciones recientes	Recent songs	Músicas recentes
+Voz directa	Direct voice	Voz direta
+Sin señal	No signal	Sem sinal
+Abierta	Open	Aberta
+Cerrada	Closed	Fechada
+Detección	Detection	Detecção
+Pico	Peak	Pico
+QUANTUM KEYS · piano eléctrico y órgano	QUANTUM KEYS · electric piano and organ	QUANTUM KEYS · piano elétrico e órgão
+Piano eléctrico clásico	Classic electric piano	Piano elétrico clássico
+Rhodes con ladrido	Rhodes with bark	Rhodes com rosnado
+Suitcase con trémolo	Suitcase with tremolo	Suitcase com trêmolo
+Wurli	Wurli	Wurli
+Wurli con trémolo	Wurli with tremolo	Wurli com trêmolo
+Órgano jazz	Jazz organ	Órgão jazz
+Órgano gospel	Gospel organ	Órgão gospel
+Órgano rock	Rock organ	Órgão rock
+Órgano balada	Ballad organ	Órgão balada
+Brillo	Brightness	Brilho
+Decaimiento s	Decay s	Decaimento s
+Trémolo	Tremolo	Trêmolo
+Vel. trémolo Hz	Tremolo rate Hz	Vel. trêmolo Hz
+Modelo	Model	Modelo
+Leslie	Leslie	Leslie
+Piano eléctrico	Electric piano	Piano elétrico
+2.ª	2nd	2.ª
+3.ª	3rd	3.ª
+Lento	Slow	Lento
+Rápido	Fast	Rápido
+Keys	Keys	Keys
+Sistema de audio	Audio system	Sistema de áudio
+ALSA (compatibilidad)	ALSA (compatibility)	ALSA (compatibilidade)
+PipeWire nativo (recomendado)	Native PipeWire (recommended)	PipeWire nativo (recomendado)
+Bloques del sistema	System blocks	Blocos do sistema
+El sistema obliga a todos los programas a usar bloques de	The system forces every program to use blocks of	O sistema obriga todos os programas a usar blocos de
+Con un búfer más chico el audio se corta (crujidos y saturación) y la latencia real sigue siendo la del sistema. Para tocar y grabar MIDI con poca latencia, baja el búfer del sistema en Ubuntu Studio Audio Configuration (o el control de audio del panel) a 256, o prueba en una terminal: pw-metadata -n settings 0 clock.force-quantum 256	With a smaller buffer the audio drops out (crackles and distortion) and the real latency is still the system's. To play and record MIDI with low latency, lower the system buffer to 256 in Ubuntu Studio Audio Configuration (or the panel's audio control), or try in a terminal: pw-metadata -n settings 0 clock.force-quantum 256	Com um buffer menor o áudio falha (estalos e saturação) e a latência real continua sendo a do sistema. Para tocar e gravar MIDI com pouca latência, baixe o buffer do sistema para 256 no Ubuntu Studio Audio Configuration (ou no controle de áudio do painel), ou teste num terminal: pw-metadata -n settings 0 clock.force-quantum 256
+La latencia real es la del sistema, no la elegida aquí. Puedes cambiarla en Ubuntu Studio Audio Configuration (o el control de audio del panel).	The real latency is the system's, not the one chosen here. You can change it in Ubuntu Studio Audio Configuration (or the panel's audio control).	A latência real é a do sistema, não a escolhida aqui. Você pode mudá-la no Ubuntu Studio Audio Configuration (ou no controle de áudio do painel).
+Usar como instrumento (pista MIDI seleccionada o nueva)	Use as instrument (selected or new MIDI track)	Usar como instrumento (faixa MIDI selecionada ou nova)
+Abrir ventana del plugin	Open plugin window	Abrir janela do plugin
+Cerrar ventana del plugin	Close plugin window	Fechar janela do plugin
+Sus controles, sonidos y librerías están en la ventana del propio plugin	Its controls, sounds and libraries are in the plugin's own window	Seus controles, sons e bibliotecas ficam na janela do próprio plugin
+↻ Volver a buscar plugins	↻ Rescan plugins	↻ Procurar plugins de novo
+Después de instalar un plugin (LV2, VST3) o una librería	After installing a plugin (LV2, VST3) or a library	Depois de instalar um plugin (LV2, VST3) ou uma biblioteca
+Buscando plugins de nuevo…	Rescanning plugins…	Procurando plugins de novo…
+PLUGINS VST3	VST3 PLUGINS	PLUGINS VST3
+No se pudo abrir la ventana de	Could not open the window of	Não foi possível abrir a janela de
+No se encontraron plugins VST3. Se buscan en ~/.vst3, /usr/lib/vst3 y en tus carpetas de Preferencias → Plugins.	No VST3 plugins found. They are searched in ~/.vst3, /usr/lib/vst3 and your folders in Preferences → Plugins.	Nenhum plugin VST3 encontrado. São procurados em ~/.vst3, /usr/lib/vst3 e nas suas pastas em Preferências → Plugins.
+Encontrados en tu equipo. Los CLAP todavía no se cargan en las pistas; usa su versión VST3 o LV2 si la tienen.	Found on your computer. CLAP plugins can't be loaded on tracks yet; use their VST3 or LV2 version if they have one.	Encontrados no seu computador. Os CLAP ainda não carregam nas faixas; use a versão VST3 ou LV2 se houver.
+Mostrar ventana del plugin	Show plugin window	Mostrar janela do plugin

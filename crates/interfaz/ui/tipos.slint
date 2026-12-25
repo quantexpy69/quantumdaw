@@ -1,0 +1,369 @@
+// Datos que la parte en Rust le pasa a la interfaz.
+
+// Un canal del mixer (pista o master).
+// Un envío de un canal: a qué pista va y cuánto (posición de fader 0..1 y en dB).
+export struct EnvioVista {
+    destino: string,
+    nivel: float,
+    db: string,
+}
+
+// Una pista bus (para elegirla como destino de un envío o de la salida).
+export struct BusVista {
+    nombre: string,
+    indice: int,
+}
+
+export struct Parametro {
+    nombre: string,
+    valor: float,
+    texto: string,
+    // Centrado (dB con signo, panorama…): el arco sale del medio.
+    centrado: bool,
+}
+
+// Un efecto en la tira del mixer: nombre, encendido y sus parámetros (micro vista con barras).
+export struct InsertMixer {
+    nombre: string,
+    activo: bool,
+    params: [Parametro],
+}
+
+export struct Canal {
+    nombre: string,
+    color: color,
+    // Fader: posición 0..1 (curva del motor, -60..+6 dB) y su valor en dB ya escrito.
+    fader: float,
+    db: string,
+    // Panorama -1..1.
+    pan: float,
+    mute: bool,
+    solo: bool,
+    grabar: bool,
+    // Monitoreo de la entrada: se escucha lo que entra (para grabar).
+    monitor: bool,
+    // Suena aunque no esté en mute: falso si otra pista está en solo y esta no.
+    audible: bool,
+    // Entrada que graba y escucha («Entradas 1+2») o teclado MIDI que la toca.
+    entrada: string,
+    // La misma, corta (para las tiras del mixer).
+    entrada-corta: string,
+    // Nombres de sus efectos, en orden (para las ranuras del mixer).
+    efectos: [string],
+    // Sus efectos con los parámetros, para verlos y moverlos desde el mixer.
+    inserts: [InsertMixer],
+    // Tipo de pista: 0 audio, 1 instrumento, 2 video.
+    tipo: int,
+    // Ruteo: envíos (después del fader), adónde sale («Master» o un bus) y si es un bus.
+    envios: [EnvioVista],
+    salida: string,
+    es-bus: bool,
+}
+
+// Una región en el arreglo (en segundos) con su forma de onda.
+export struct Region {
+    inicio: float,
+    largo: float,
+    nombre: string,
+    // Región de audio: su onda como imagen blanca (se tiñe con el color de la pista).
+    imagen: image,
+    // Región MIDI: sus notas como trazado, en píxeles del cuerpo.
+    onda: string,
+    elegida: bool,
+    // Región MIDI: el trazado son sus notas (caja de 1000 × 100), no una onda.
+    midi: bool,
+    // Fundidos de entrada y salida (segundos) y ganancia de la región (dB).
+    fundido-entrada: float,
+    fundido-salida: float,
+    ganancia: float,
+}
+
+// Un punto de automatización: tiempo (segundos) y valor (0..1).
+export struct PuntoAuto {
+    t: float,
+    v: float,
+}
+
+// Una pista del arreglo: sus regiones (el resto de sus datos vive en el canal del mixer).
+export struct PistaArreglo {
+    regiones: [Region],
+    // Posición y alto en el arreglo (píxeles) y si está entre las pistas elegidas.
+    y: float,
+    alto: float,
+    marcada: bool,
+    // Automatización a la vista: parámetro (0 volumen, 1 panorama), sus puntos y la curva (caja de
+    // segundos × 100 de ancho por 100 de alto, del alto del carril).
+    auto-visible: bool,
+    auto-param: int,
+    auto-puntos: [PuntoAuto],
+    auto-trazo: string,
+    auto-ancho: float,
+}
+
+// Una entrada de la biblioteca de archivos.
+export struct Entrada {
+    nombre: string,
+    detalle: string,
+    carpeta: bool,
+    ruta: string,
+}
+
+// Un parámetro de un dispositivo: posición de la perilla (0..1) y su valor escrito.
+
+// Una banda del editor de QUANTUM EQ: su lugar en la gráfica (0..1), su curva propia (en 1000 × 400),
+// sus valores y los textos que se muestran.
+export struct BandaEq {
+    activa: bool,
+    tipo: int,
+    canal: int,
+    pendiente: int,
+    usa-ganancia: bool,
+    es-corte: bool,
+    x: float,
+    y: float,
+    hz: float,
+    db: float,
+    q: float,
+    color: color,
+    curva: string,
+    relleno: string,
+    nombre: string,
+    texto-hz: string,
+    texto-db: string,
+    texto-q: string,
+    // Tecla del piano más cercana a su frecuencia (MIDI) y su nombre.
+    tecla: int,
+    nota: string,
+    // Banda dinámica: solo actúa cuando su zona pasa el umbral.
+    dinamica: bool,
+}
+
+// Un dispositivo (efecto) de la cadena de la pista elegida.
+export struct Dispositivo {
+    nombre: string,
+    activo: bool,
+    parametros: [Parametro],
+    // Gráfica: 0 ninguna, 1 respuesta de EQ (±18 dB), 2 curva de compresión (-60..0 dB).
+    grafica: int,
+    trazo: string,
+    // Reducción de ganancia del compresor (dB, positiva) para su medidor.
+    reduccion: float,
+    // Plugin de terceros: «VST3», «VST2» o «LV2» («» si es de QUANTUM), y si tiene ventana propia.
+    formato: string,
+    ventana: bool,
+    // Presets del efecto («Por defecto» primero) y el último elegido.
+    presets: [string],
+    preset: string,
+    // Visor en vivo (últimos ~4 s): entrada (relleno), salida (línea) y reducción de ganancia, en
+    // comandos de trazo de 160 × 40; y los niveles actuales de entrada y salida (0..1).
+    vivo: bool,
+    vivo-entrada: string,
+    vivo-salida: string,
+    vivo-reduccion: string,
+    nivel-entrada: float,
+    nivel-salida: float,
+    // QUANTUM EQ: editor gráfico en lugar de perillas.
+    editor-eq: bool,
+    eq-bandas: [BandaEq],
+    eq-elegida: int,
+    eq-suma: string,
+    eq-espectro: string,
+    eq-espectro-pre: string,
+    eq-analizador: int,
+    eq-auto: bool,
+    eq-escala: float,
+    eq-solo: int,
+    eq-compensacion: string,
+    // Curva que suena ahora (con las bandas dinámicas movidas); vacía si no hay dinámicas.
+    eq-viva: string,
+    // Compresor (1) y QUANTUM Opto (2): editor con aguja, curva de transferencia y punto en vivo.
+    editor-din: int,
+    din-curva: string,
+    din-umbral: float,
+    din-x: float,
+    din-y: float,
+    din-gr: float,
+    // QUANTUM Voz Limpia: su espectrograma en vivo (voz y lo quitado) y cuánto baja cada banda (dB).
+    editor-voz: bool,
+    espectrograma: image,
+    voz-bandas: [float],
+}
+
+// Una pista en la ventana de QUANTUM Sync.
+export struct PistaSync {
+    nombre: string,
+    color: color,
+    guia: bool,
+    marcada: bool,
+    detalle: string,
+    audio: bool,
+    // Es la pista cuyas ondas se ven abajo.
+    viendo: bool,
+}
+
+// Una canción de la masterización: lugar en la línea de tiempo (0..1), forma de onda (1000 × 100).
+export struct CancionMaster {
+    numero: int,
+    nombre: string,
+    duracion: string,
+    lufs: string,
+    pico: string,
+    ganancia: float,
+    texto-ganancia: string,
+    pausa: float,
+    texto-pausa: string,
+    elegida: bool,
+    color: color,
+    inicio: float,
+    ancho: float,
+    onda: string,
+}
+
+// Un efecto que se puede agregar, con su categoría.
+export struct TipoEfecto {
+    nombre: string,
+    categoria: string,
+    // Lugar en el catálogo completo (la lista puede estar filtrada por la búsqueda).
+    indice: int,
+    descripcion: string,
+}
+
+// Una librería de instrumentos del catálogo.
+export struct Libreria {
+    nombre: string,
+    detalle: string,
+    credito: string,
+    categoria: string,
+    // 0 sin instalar, 1 descargando, 2 instalada, 3 falló.
+    estado: int,
+    progreso: float,
+}
+
+// Ficha de una canción guardada (recientes y proyectos).
+export struct Ficha {
+    titulo: string,
+    artista: string,
+    proyecto: string,
+    creado: string,
+    guardado: string,
+    formato: string,
+    tempo: string,
+    pistas: int,
+    ruta: string,
+}
+
+// Un dispositivo de audio para elegir en «Audio y motor».
+export struct DispositivoAudio {
+    id: string,
+    nombre: string,
+}
+
+// Una nota del piano roll: inicio y largo en tiempos (negras) desde el inicio de la región.
+export struct NotaRoll {
+    inicio: float,
+    largo: float,
+    tecla: int,
+    vel: int,
+    elegida: bool,
+}
+
+// Símbolo de la partitura: 0 cabeza negra, 1 cabeza blanca, 2 sostenido, 3/4 corchete arriba/abajo.
+export struct Simbolo {
+    x: float,
+    y: float,
+    tipo: int,
+    elegida: bool,
+    indice: int,
+}
+
+// Línea de la partitura (plicas, líneas adicionales, barras de compás).
+export struct Linea {
+    x: float,
+    y: float,
+    ancho: float,
+    alto: float,
+}
+
+// Medidor de un canal: nivel y pico retenido, en la misma escala que el fader (0..1). Va aparte del
+// canal porque cambia en cada cuadro: así solo se vuelven a dibujar las barras, no la tira entera.
+export struct Medicion {
+    nivel: float,
+    pico: float,
+    pico-db: string,
+    saturado: bool,
+}
+
+// Una nota de la voz en el editor de afinación (tiempos en segundos desde el inicio de la región,
+// tonos en semitonos MIDI con decimales).
+export struct NotaAfinacion {
+    inicio: float,
+    largo: float,
+    // Tono central ahora (con la corrección) y el que tenía.
+    tono: float,
+    original: float,
+    nombre: string,
+    elegida: bool,
+    // Transición de entrada (0..1 del largo), volumen (dB) y si tiene alguna corrección.
+    transicion: float,
+    ganancia: float,
+    corregida: bool,
+}
+
+// Un acorde de la pista de acordes (segundos) y si se entiende su cifrado (para pasarlo a notas).
+// Una sugerencia del asistente de acordes: cifrado, probabilidad (0..1) y función («V», «bVII»…).
+export struct AcordeSugerido {
+    nombre: string,
+    prob: float,
+    funcion: string,
+}
+
+export struct AcordeVista {
+    inicio: float,
+    fin: float,
+    nombre: string,
+    valido: bool,
+}
+
+// Una sección de la pista de arreglo (Intro, Verso, Coro…): de `inicio` a `fin` segundos.
+export struct SeccionVista {
+    inicio: float,
+    fin: float,
+    nombre: string,
+    color: color,
+}
+
+// Un tramo de la pista de tempo: desde el compás `compas` (desde 0) hasta el siguiente cambio.
+export struct TempoVista {
+    inicio: float,
+    fin: float,
+    bpm: float,
+    compas: int,
+}
+
+// Una zona del editor espectral: de t0 a t1 segundos y de y0 a y1 (0..1, de arriba abajo); tipo:
+// 0 bajada, 1 borrada, 2 reparada.
+export struct ZonaEspectro {
+    t0: float,
+    t1: float,
+    y0: float,
+    y1: float,
+    tipo: int,
+}
+
+// La región elegida, para el inspector.
+export struct RegionInspector {
+    hay: bool,
+    midi: bool,
+    nombre: string,
+    pista: string,
+    inicio: string,
+    fin: string,
+    largo: string,
+    desfase: string,
+    ganancia: float,
+    silenciada: bool,
+    fundido-entrada: float,
+    fundido-salida: float,
+    // Cuántas regiones hay elegidas (los cambios van a todas).
+    varias: int,
+}
