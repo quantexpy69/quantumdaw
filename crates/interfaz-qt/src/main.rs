@@ -16,6 +16,7 @@ mod dispositivos;
 mod editor_audio;
 mod editor_fx;
 mod estado;
+mod exportador;
 mod icono_pista;
 mod iconos;
 mod inspector;

@@ -2501,3 +2501,16 @@ puerto de QUANTUM con `aplaymidi`.
   copia del programa en vez de leerlo. Probado con Kontakt 8.
 - **Mixer** vacío al arrancar directo con una canción: ahora se pinta al tomar su tamaño.
 - La ventana se une a su lanzador en el escritorio (ícono y nombre).
+
+### Avance: exportar la mezcla y las pistas (25-12-2026)
+
+- **Archivo → Exportar… (Ctrl+E):** la mezcla en un archivo, o cada pista en el suyo, en WAV (16, 24 y
+  32 bits), FLAC, MP3 320 u OGG. Toda la canción (con el final de los ecos y reverbs), el bucle o el
+  rango elegido (corte exacto). Va a `Rendered/` dentro de la canción o a la carpeta que se elija, con
+  avance y cancelar; nunca pisa un archivo que ya existe. Al terminar dice el pico y los LUFS, y avisa
+  si pasa de 0 dB.
+- **Pistas por separado:** cada una suena como en la mezcla, con su parte de los buses y envíos.
+  Sumadas dan la mezcla sin el Master (probado con «Campo Abierto»). Con el Master, opcional.
+- Motor: `Engine::exportar` deja apagarse lo que venía sonando para que no se cuele al principio, y al
+  aislar una pista procesa solo lo que esa pista necesita. Núcleo: `nucleo::exportar`.
+- El MP3 llega hasta 48 kHz: en canciones de 88,2 o 96 kHz lo dice y pide otro formato.

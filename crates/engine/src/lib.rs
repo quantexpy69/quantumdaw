@@ -1026,6 +1026,8 @@ pub struct Engine {
     prefx: AtomicBool,
     /// Render offline de stems sin los efectos ni el volumen del master.
     sin_master: AtomicBool,
+    /// Render offline de una pista como suena en la mezcla: pasa por sus buses y sus envíos.
+    aislar: AtomicBool,
     /// Exportando: el hilo de audio queda en silencio y no procesa (si procesara a la vez que el render
     /// offline, los dos usarían los mismos efectos e instrumentos y el archivo saldría con ruido).
     pub exportando: AtomicBool,
@@ -1341,6 +1343,7 @@ impl Engine {
             prefader: AtomicBool::new(false),
             prefx: AtomicBool::new(false),
             sin_master: AtomicBool::new(false),
+            aislar: AtomicBool::new(false),
             exportando: AtomicBool::new(false),
             progreso: AtomicU32::new(0),
             cancelar: AtomicBool::new(false),
@@ -1387,6 +1390,7 @@ impl Engine {
         let end = pos + out.len() as u64;
         let sr = self.sample_rate as f32;
         let graph = self.graph.load();
+        let aislar = offline && only.is_some() && self.aislar.load(Relaxed);
         let any_solo = graph.iter().any(|n| n.params.solo.load(Relaxed));
         let bpm_now = bpm_at(&self.tempo.load(), pos as f64);
         // Posición en negras para los efectos que van a tempo (auto pan, puerta rítmica, auto filtro).
@@ -1434,6 +1438,37 @@ impl Engine {
                 paralelo[i] = node.salidas.is_none() && !node.click;
             }
         }
+        // Aislando una pista se procesan solo ella, los buses y las que les hacen de clave o les mandan
+        // sus canales: exportar cada pista no cuesta lo que toda la canción.
+        let falta: Vec<bool> = if aislar {
+            let mut v: Vec<bool> = graph.iter().map(|x| x.bus || elegida(&x.params)).collect();
+            loop {
+                let antes = v.iter().filter(|&&x| x).count();
+                for (i, node) in graph.iter().enumerate() {
+                    if v[i] {
+                        for k in node.fx.iter().map(|f| f.clave.load(Relaxed)).filter(|&k| k > 0 && k - 1 < n) {
+                            v[k - 1] = true;
+                        }
+                    } else if node.salidas.as_ref().is_some_and(|m| m.destinos.iter().any(|&d| v.get(d) == Some(&true))) {
+                        v[i] = true;
+                    }
+                }
+                if v.iter().filter(|&&x| x).count() == antes {
+                    break v;
+                }
+            }
+        } else {
+            Vec::new()
+        };
+        let sobra = |i: usize| aislar && !falta[i];
+        for i in (0..n).filter(|&i| sobra(i)) {
+            if let Some(p) = paralelo.get_mut(i) {
+                *p = false;
+            }
+            if let Ok(mut s) = graph[i].salida.try_lock() {
+                s.fill([0.0; 2]);
+            }
+        }
         let medir = self.medir_hilos.load(Relaxed);
         for lv in 0..=max_nivel {
             let cuantos = (0..n).filter(|&i| nivel[i] == lv && paralelo[i]).count();
@@ -1458,7 +1493,7 @@ impl Engine {
                 }
             }
             for (i, node) in graph.iter().enumerate() {
-                if nivel[i] != lv {
+                if sobra(i) || nivel[i] != lv {
                     continue;
                 }
                 let p = &node.params;
@@ -1488,8 +1523,10 @@ impl Engine {
                     p.pan.set(v);
                 }
                 // Exportando stems, solo las pistas elegidas van a la salida (los envíos se siguen calculando).
-                let to_out = if only.is_some() { elegida(&node.params) } else { node.to_master };
-                let mut audible = !p.mute.load(Relaxed) && (!any_solo || p.solo.load(Relaxed) || node.bus || only.is_some());
+                // (Aislando una pista, llega como en la mezcla: ella o los buses por donde pasa.)
+                let suena_sola = elegida(&node.params) || (node.bus && !p.mute.load(Relaxed));
+                let to_out = if aislar { node.to_master } else if only.is_some() { elegida(&node.params) } else { node.to_master };
+                let mut audible = if aislar { suena_sola } else { !p.mute.load(Relaxed) && (!any_solo || p.solo.load(Relaxed) || node.bus || only.is_some()) };
                 // Dim Solo: las que no están en solo se oyen bajitas (las silenciadas siguen calladas).
                 let mut ganancia = p.gain.get() * p.vca.get();
                 if !audible && !p.mute.load(Relaxed) && any_solo && self.dim_solo.load(Relaxed) && only.is_none() {
@@ -1498,7 +1535,7 @@ impl Engine {
                 }
                 // Envíos antes del fader: lo que sale de los efectos, sin fader ni panorama (la pista
                 // en mute no manda nada).
-                if !p.mute.load(Relaxed) {
+                if if aislar { suena_sola } else { !p.mute.load(Relaxed) } {
                     for &(target, g) in &node.sends_pre {
                         if let Some(mut recv) = graph.get(target).and_then(|t| t.recv.try_lock().ok()) {
                             recv.iter_mut().zip(tmp.iter()).for_each(|(r, s)| *r = [r[0] + s[0] * g, r[1] + s[1] * g]);
@@ -2010,6 +2047,70 @@ impl Engine {
         out
     }
 
+    /// Para exportar: `[from, to)` de toda la canción o, con `pista`, de esa pista como suena en la
+    /// mezcla (con su parte de los buses y envíos; sumadas dan la mezcla). `master`: con los efectos
+    /// y el volumen del Master. Antes deja apagarse lo que venía sonando, para que no se cuele al
+    /// principio.
+    pub fn exportar(&self, from: u64, to: u64, pista: Option<&Arc<Params>>, master: bool) -> Vec<f32> {
+        let antes = self.exportando.swap(true, Relaxed);
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        self.sin_master.store(!master, Relaxed);
+        self.aislar.store(pista.is_some(), Relaxed);
+        // Los faders automatizados ya en su lugar: si no, el primer bloque se desliza desde donde
+        // habían quedado.
+        for n in self.graph.load().iter().filter(|n| n.params.auto_read.load(Relaxed)) {
+            if let Some(v) = automation_at(&n.vol_auto, from) {
+                n.params.gain.set(fader_gain(v));
+            }
+            if let Some(v) = automation_at(&n.pan_auto, from) {
+                n.params.pan.set(v);
+            }
+        }
+        self.vaciar(from, pista.map(std::slice::from_ref));
+        let out = self.bounce(from, to, pista.map(std::slice::from_ref));
+        self.aislar.store(false, Relaxed);
+        self.sin_master.store(false, Relaxed);
+        self.soltar_notas();
+        self.exportando.store(antes, Relaxed);
+        out
+    }
+
+    /// Después de un render que se cortó a la mitad: el motor vuelve a sonar normalmente.
+    pub fn terminar_exportacion(&self) {
+        for a in [&self.aislar, &self.sin_master, &self.prefx, &self.prefader, &self.cancelar, &self.exportando] {
+            a.store(false, Relaxed);
+        }
+    }
+
+    /// Suelta las notas de los instrumentos de terceros (los propios lo hacen solos al parar).
+    fn soltar_notas(&self) {
+        let mut ev: Vec<(usize, MidiEvent)> = vec![(0, [0xB0, 64, 0]), (0, [0xB0, 123, 0])];
+        ev.extend((0..128).map(|k| (0, [0x80, k, 0])));
+        for plugin in self.graph.load().iter().filter_map(|n| n.plugin.as_ref()) {
+            for parte in ev.chunks(64) {
+                plugin.tocar(&mut [[0f32; 2]; BLOCK], parte, true);
+            }
+        }
+    }
+
+    /// Deja apagarse notas, reverbs y ecos (hasta 12 s de audio, sin guardarlo). Solo offline.
+    fn vaciar(&self, pos: u64, only: Option<&[Arc<Params>]>) {
+        self.soltar_notas();
+        let mut buf = [[0f32; 2]; BLOCK];
+        let sr = self.sample_rate as usize;
+        let mut callado = 0;
+        for _ in 0..12 * sr / BLOCK {
+            // (Un eco lento deja huecos de hasta un par de segundos.)
+            if callado > sr * 5 / 2 || self.cancelar.load(Relaxed) {
+                break;
+            }
+            self.render(&mut buf, pos, false, true, Live { audio: &[], midi: &[], origen: &[] }, only);
+            let pico = |b: &[[f32; 2]]| b.iter().fold(0f32, |m, s| m.max(s[0].abs()).max(s[1].abs()));
+            let suena = pico(&buf) > 1e-5 || self.graph.load().iter().any(|n| n.salida.try_lock().is_ok_and(|s| pico(&s[..]) > 1e-5));
+            callado = if suena { 0 } else { callado + BLOCK };
+        }
+    }
+
     /// Mezcla offline de `[from, to)` como estéreo intercalado (de unas pistas o de todo el proyecto).
     /// Mientras dura, el hilo de audio no procesa; `progreso` avanza de 0 a 1000 y `cancelar` lo corta
     /// (devuelve lo hecho hasta ahí).
@@ -2338,6 +2439,42 @@ mod pruebas_paralelo {
             todo.extend_from_slice(&out);
         }
         todo
+    }
+
+    #[test]
+    fn las_pistas_exportadas_suman_la_mezcla() {
+        // Dos pistas con envío a un bus con delay, una silenciada y una nota larga sonando de antes.
+        let mut g = grafo();
+        g.truncate(2);
+        let bus = {
+            let mut b = grafo().remove(0);
+            b.clips.clear();
+            b.fx = vec![Arc::new(Fx::new(FxKind::Delay, 48_000))];
+            b.sends.clear();
+            b.bus = true;
+            b
+        };
+        for n in g.iter_mut() {
+            n.fx.clear();
+            n.sends = vec![(2, 0.5)];
+            n.bus = false;
+            n.to_master = true;
+        }
+        g.push(bus);
+        g[1].params.gain.set(0.4);
+        let (a, b) = (g[0].params.clone(), g[1].params.clone());
+        let m = Engine::sin_dispositivo(48_000, 1);
+        m.graph.store(Arc::new(g));
+        let mezcla = m.exportar(0, 60_000, None, false);
+        // Otra vez: lo que quedó sonando (los ecos) no se cuela al principio.
+        let otra = m.exportar(0, 60_000, None, false);
+        let dif = |x: &[f32], y: &[f32]| x.iter().zip(y).fold(0f32, |d, (p, q)| d.max((p - q).abs()));
+        assert!(mezcla.iter().fold(0f32, |x, v| x.max(v.abs())) > 0.1);
+        assert!(dif(&mezcla, &otra) < 1e-3, "{}", dif(&mezcla, &otra));
+        let (sa, sb) = (m.exportar(0, 60_000, Some(&a), false), m.exportar(0, 60_000, Some(&b), false));
+        let suma: Vec<f32> = sa.iter().zip(&sb).map(|(x, y)| x + y).collect();
+        assert!(dif(&mezcla, &suma) < 2e-3, "{}", dif(&mezcla, &suma));
+        assert!(!m.exportando.load(Relaxed));
     }
 
     #[test]

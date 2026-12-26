@@ -8,7 +8,7 @@ Desarrollo: **Ivan Cheaib — QUANTUM DAW** · [www.quantumdaw.com](https://www.
 ![El arreglo y el mixer de QUANTUM DAW](capturas-qt/24-mixer-completo.png)
 
 > **En desarrollo.** La interfaz se acaba de rehacer en Qt. Se usa y se prueba en Linux; todavía no hay
-> instaladores y [faltan funciones](#lo-que-falta), entre ellas exportar la canción.
+> instaladores y [faltan funciones](#lo-que-falta).
 
 ## Qué hace
 
@@ -37,6 +37,8 @@ Desarrollo: **Ivan Cheaib — QUANTUM DAW** · [www.quantumdaw.com](https://www.
 - 29 efectos propios: ecualizadores, compresores, reverb, delay, saturación, afinación
   automática, limpieza de voz, modulación y limitador, con analizador en vivo.
 - Medición de loudness (LUFS), true peak y correlación en el Master.
+- **Exportar** la mezcla o cada pista por separado en WAV, FLAC, MP3 u OGG: toda la canción, el bucle
+  o un rango.
 - **Plugins VST3, VST2 y LV2**, efectos e instrumentos.
 
 ### Instrumentos y herramientas
@@ -49,7 +51,6 @@ Desarrollo: **Ivan Cheaib — QUANTUM DAW** · [www.quantumdaw.com](https://www.
 
 ## Lo que falta
 
-- Exportar la mezcla y las pistas por separado.
 - Matizar (edición de voz nota por nota) y Sync (igualar voces).
 - Partitura, importar y exportar archivos MIDI, y autoguardado.
 - Instaladores para Linux, Windows y macOS con la interfaz nueva. Los de `packaging/` y GitHub Actions
@@ -92,7 +93,7 @@ Opcional: `ffmpeg`, para importar video.
 | Cortar · copiar · pegar · duplicar · borrar | `Ctrl+X` · `Ctrl+C` · `Ctrl+V` · `Ctrl+D` · `Supr` |
 | Deshacer · rehacer | `Ctrl+Z` · `Ctrl+Mayús+Z` |
 | Pista de audio · de instrumento | `Ctrl+T` · `Ctrl+Mayús+T` |
-| Importar · abrir · guardar | `Ctrl+Mayús+I` · `Ctrl+O` · `Ctrl+S` |
+| Importar · exportar · abrir · guardar | `Ctrl+Mayús+I` · `Ctrl+E` · `Ctrl+O` · `Ctrl+S` |
 | Navegador · inspector · mixer | `B` · `I` · `Ctrl+M` |
 
 Se cambian en **Configuración → Atajos de teclado…**
@@ -106,6 +107,7 @@ Mi canción/
 ├── Mi canción.qtm   pistas, regiones, mezcla, efectos, automatización, acordes…
 ├── Audio Files/     grabaciones e importaciones
 ├── Video/           videos importados
+├── Rendered/        lo que exportas
 └── Backups/         las 20 últimas copias, una por cada vez que guardas
 ```
 

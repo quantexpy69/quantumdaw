@@ -32,8 +32,10 @@ fn main() {
         "qml/CamposDatos.qml",
         "qml/VentanaAcordes.qml",
         "qml/VentanaSeparar.qml",
+        "qml/VentanaExportar.qml",
+        "qml/Chip.qml",
     ]))
-    .files(["src/motor.rs", "src/cancion.rs", "src/arreglo.rs", "src/pintor.rs", "src/inspector.rs", "src/mixer.rs", "src/master.rs", "src/dispositivos.rs", "src/pianoroll.rs", "src/patron.rs", "src/editor_audio.rs", "src/biblioteca.rs", "src/editor_fx.rs", "src/metronomo.rs", "src/atajos.rs", "src/icono_pista.rs", "src/configuracion.rs", "src/diccionario.rs", "src/separador.rs"])
+    .files(["src/motor.rs", "src/cancion.rs", "src/arreglo.rs", "src/pintor.rs", "src/inspector.rs", "src/mixer.rs", "src/master.rs", "src/dispositivos.rs", "src/pianoroll.rs", "src/patron.rs", "src/editor_audio.rs", "src/biblioteca.rs", "src/editor_fx.rs", "src/metronomo.rs", "src/atajos.rs", "src/icono_pista.rs", "src/configuracion.rs", "src/diccionario.rs", "src/separador.rs", "src/exportador.rs"])
     .cpp_file("src/pintor.cpp")
     .qt_module("Quick")
     .qt_module("QuickControls2")

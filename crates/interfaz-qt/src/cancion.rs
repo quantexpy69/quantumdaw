@@ -124,7 +124,7 @@ fn recientes() -> String {
     nucleo::proyecto::recientes().iter().map(|d| format!("{}\t{}", nombre_de(d), d.display())).collect::<Vec<_>>().join("\n")
 }
 
-fn nombre_de(d: &Path) -> String {
+pub fn nombre_de(d: &Path) -> String {
     project::Project::load(d)
         .ok()
         .map(|p| p.meta.title)
@@ -162,7 +162,7 @@ fn ruta_de(r: &QString) -> PathBuf {
 }
 
 /// Una ruta de QML (texto o `file://…`) como archivo del disco.
-fn archivo_de(r: &str) -> PathBuf {
+pub fn archivo_de(r: &str) -> PathBuf {
     let s = r.strip_prefix("file://").unwrap_or(r);
     PathBuf::from(percent_decode(s))
 }

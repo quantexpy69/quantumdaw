@@ -8,6 +8,7 @@ pub mod controles;
 pub mod demo;
 pub mod descargas;
 pub mod edicion;
+pub mod exportar;
 pub mod fundidos;
 pub mod escalas;
 pub mod generar;

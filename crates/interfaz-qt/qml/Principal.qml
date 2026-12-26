@@ -43,6 +43,8 @@ ApplicationWindow {
 
     // Todos los comandos (los usan los atajos, los menús y los botones).
     function comando(c) {
+        // Mientras se exporta, la canción no se toca.
+        if (ventanaExportar.activo) return
         const a = vistaArreglo.lienzo
         switch (c) {
         case "reproducir": Motor.alternarReproducir(); break
@@ -61,6 +63,7 @@ ApplicationWindow {
             break
         }
         case "importar": elegirArchivos.open(); break
+        case "exportar": if (Cancion.abierta) ventanaExportar.abrir(); break
         case "nueva": ventana.enInicio = true; break
         case "salir": ventana.close(); break
         case "deshacer": Cancion.deshacer(); break
@@ -134,9 +137,11 @@ ApplicationWindow {
     VentanaDatos { id: ventanaDatos }
     VentanaAcordes { id: ventanaAcordes }
     VentanaSeparar { id: ventanaSeparar }
+    VentanaExportar { id: ventanaExportar }
     // Al cerrar con cambios sin guardar: guardar, cerrar sin guardar o seguir trabajando.
     property bool cerrarYa: false
     onClosing: (cierre) => {
+        if (ventanaExportar.activo) { cierre.accepted = false; return }
         if (ventana.cerrarYa || !Cancion.abierta || Cancion.guion.length > 0) return
         Cancion.actualizar()
         if (!Cancion.cambios) return

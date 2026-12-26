@@ -109,6 +109,7 @@ Rectangle {
             Opcion { text: "Datos de la canción…"; cmd: "datos"; tecla: " " }
             MenuSeparator {}
             Opcion { text: "Importar audio o video…"; cmd: "importar" }
+            Opcion { text: "Exportar…"; cmd: "exportar" }
             MenuSeparator {}
             Opcion { text: "Salir"; cmd: "salir"; tecla: " " }
         }
