@@ -73,6 +73,7 @@ ApplicationWindow {
         case "pegar": Cancion.pegar(); break
         case "duplicar": Cancion.duplicar(); break
         case "borrar": Cancion.borrarElegidas(); break
+        case "elegir_todo": if (enRoll()) activeFocusItem.tecla("A", Qt.ControlModifier); else a.accion("elegir-todo", ""); break
         case "puntero": if (enRoll()) activeFocusItem.ponerHerramienta(0); else a.ponerHerramienta(0); break
         case "cuchilla": if (enRoll()) activeFocusItem.ponerHerramienta(1); else a.ponerHerramienta(1); break
         case "goma": if (enRoll()) activeFocusItem.ponerHerramienta(2); else a.ponerHerramienta(2); break

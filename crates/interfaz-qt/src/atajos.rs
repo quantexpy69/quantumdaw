@@ -29,7 +29,7 @@ use serde_json::json;
 use std::collections::BTreeMap;
 
 /// Los comandos: (clave, grupo, nombre, tecla por defecto).
-pub const COMANDOS: [(&str, &str, &str, &str); 34] = [
+pub const COMANDOS: [(&str, &str, &str, &str); 35] = [
     ("reproducir", "Transporte", "Reproducir / pausa", "Space"),
     ("grabar", "Transporte", "Grabar", "R"),
     ("bucle", "Transporte", "Bucle", "L"),
@@ -48,6 +48,7 @@ pub const COMANDOS: [(&str, &str, &str, &str); 34] = [
     ("pegar", "Editar", "Pegar", "Ctrl+V"),
     ("duplicar", "Editar", "Duplicar lo elegido", "Ctrl+D"),
     ("borrar", "Editar", "Borrar lo elegido", "Delete"),
+    ("elegir_todo", "Editar", "Elegir todas las regiones", "Ctrl+A"),
     ("puntero", "Herramientas", "Puntero", "1"),
     ("cuchilla", "Herramientas", "Cuchilla (cortar)", "2"),
     ("goma", "Herramientas", "Goma (borrar)", "3"),

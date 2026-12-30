@@ -72,6 +72,9 @@ pub mod qobject {
         fn presionar(self: Pin<&mut Self>, x: f64, y: f64, boton: i32, mods: i32, reproduciendo: bool);
         #[qinvokable]
         fn arrastrar(self: Pin<&mut Self>, x: f64, y: f64, mods: i32);
+        /// Mientras se arrastra un recuadro o regiones más allá del borde: desplaza la vista.
+        #[qinvokable]
+        fn deslizar(self: Pin<&mut Self>, x: f64, y: f64);
         #[qinvokable]
         fn soltar(self: Pin<&mut Self>, x: f64, y: f64);
         #[qinvokable]
@@ -204,6 +207,12 @@ enum Arrastre {
     Fader { k: usize, pos0: f32, x0: f64 },
     /// Editando la región `j` de la pista `k` desde `modo`; `original` es como estaba al empezar.
     Region { k: usize, j: usize, modo: Modo, original: engine::Clip, s0: f64, y0: f64, movida: bool },
+    /// Moviendo las regiones elegidas. `s0` y `k0`: el segundo y la pista donde se agarraron. `sola`:
+    /// si no se mueve, al soltar queda elegida solo la agarrada.
+    Mover { grupo: Vec<nucleo::seleccion::Movida>, s0: f64, y0: f64, k0: usize, movida: bool, sola: bool },
+    /// El recuadro que elige regiones: desde (s0, y0) hasta (s1, y1), en segundos y en la y del
+    /// contenido (sin el desplazamiento). `antes`: las que ya estaban elegidas (Ctrl o Mayús).
+    Recuadro { s0: f64, y0: f64, s1: f64, y1: f64, antes: Vec<(usize, usize)>, movido: bool },
     Reordenar { k: usize, y0: f64, destino: Option<usize> },
     Alto { k: usize, h0: f32, y0: f64 },
     /// Cambiando el ancho de la columna de cabeceras.
@@ -278,8 +287,10 @@ pub struct ArregloRust {
     sobre: Option<(usize, usize)>,
     /// Largo nuevo de la región que se estira (se procesa al soltar).
     estirado: Option<u64>,
-    /// Alt+arrastrar una región: la copia que queda en su lugar (pista, índice), por si no se mueve.
-    copia_alt: std::cell::Cell<Option<(usize, usize)>>,
+    /// Alt+arrastrar: las copias que quedan en su lugar (pista, índice), por si no se mueve nada.
+    copia_alt: std::cell::RefCell<Vec<(usize, usize)>>,
+    /// Las teclas (Mayús, Ctrl…) del último movimiento.
+    mods: i32,
     objetivo: Objetivo,
     /// Dónde se hizo el último clic derecho (segundos): para «poner el cursor aquí», el loop del
     /// compás y el marcador.
@@ -314,6 +325,7 @@ impl Default for ArregloRust {
             sobre: None,
             estirado: None,
             copia_alt: Default::default(),
+            mods: 0,
             objetivo: Objetivo::Nada,
             menu_s: 0.0,
             linea_destino: None,
@@ -652,6 +664,15 @@ impl qobject::Arreglo {
                         }
                     }
                 }
+            }
+        }
+        if let Some(Arrastre::Recuadro { s0, y0, s1, y1, movido: true, .. }) = &self.arrastre {
+            let (x0, x1) = (self.x_de(s0.min(*s1)), self.x_de(s0.max(*s1)));
+            let (a, b) = (y0.min(*y1) + regla - self.despl, y0.max(*y1) + regla - self.despl);
+            p.suave(false);
+            p.rect(x0, a, x1 - x0, b - a, con_alfa(ACENTO, 0.12));
+            for (x, y, w, h) in [(x0, a, x1 - x0, 1.0), (x0, b, x1 - x0 + 1.0, 1.0), (x0, a, 1.0, b - a), (x1, a, 1.0, b - a)] {
+                p.rect(x, y, w, h, ACENTO);
             }
         }
         p.restaurar();
@@ -1611,13 +1632,13 @@ impl qobject::Arreglo {
                 let l = Cab::de(y0, h, cab);
                 // La etiqueta del instrumento: abrirlo.
                 let (cx, cw) = chip_instrumento(cab);
-                if h >= 46.0 && x >= cx && x <= cx + cw && (y - l.nombre_y).abs() <= 9.0 && instrumento_txt(&e.pistas.borrow()[k]).is_some() {
+                if mods & (CTRL | MAYUS) == 0 && h >= 46.0 && x >= cx && x <= cx + cw && (y - l.nombre_y).abs() <= 9.0 && instrumento_txt(&e.pistas.borrow()[k]).is_some() {
                     e.elegida.set(Some(k));
                     e.tocar();
                     return Some((None, Some(usize::MAX / 8 + k)));
                 }
                 // El ícono de la pista: elegir otro.
-                if x >= 8.0 && x <= 30.0 && (y - l.nombre_y).abs() <= 10.0 {
+                if mods & (CTRL | MAYUS) == 0 && x >= 8.0 && x <= 30.0 && (y - l.nombre_y).abs() <= 10.0 {
                     e.elegida.set(Some(k));
                     return Some((None, Some(usize::MAX / 4 + k)));
                 }
@@ -1669,12 +1690,25 @@ impl qobject::Arreglo {
                     let pos0 = engine::fader_pos(pistas[k].params.gain.get());
                     return Some((Some(Arrastre::Fader { k, pos0, x0: x }), None));
                 }
+                // Al elegir varias pistas quedan elegidas también sus regiones: arrastrar una las
+                // mueve todas.
+                let con_regiones = |pistas: &mut [nucleo::pista::Pista]| {
+                    for p in pistas {
+                        for c in p.clips.iter_mut() {
+                            c.selected = p.marcada;
+                        }
+                    }
+                };
                 if mods & MAYUS != 0 {
                     // Mayús: todas desde la elegida hasta esta.
                     let desde = e.elegida.get().unwrap_or(k);
                     let (a, b) = (desde.min(k), desde.max(k));
                     for (i, p) in e.pistas.borrow_mut().iter_mut().enumerate() {
                         p.marcada = (a..=b).contains(&i);
+                    }
+                    con_regiones(&mut e.pistas.borrow_mut());
+                    if e.elegida.get().is_none() {
+                        e.elegida.set(Some(k));
                     }
                     e.tocar();
                     return Some((None, None));
@@ -1687,9 +1721,11 @@ impl qobject::Arreglo {
                         pistas[el].marcada = true;
                     }
                     pistas[k].marcada = !pistas[k].marcada;
+                    con_regiones(&mut pistas);
                 } else if !e.pistas.borrow()[k].marcada {
-                    for p in e.pistas.borrow_mut().iter_mut() {
-                        p.marcada = false;
+                    let mut pistas = e.pistas.borrow_mut();
+                    if pistas.iter().any(|p| p.marcada) {
+                        nucleo::seleccion::soltar_todo(&mut pistas);
                     }
                 }
                 e.elegida.set(Some(k));
@@ -1721,7 +1757,11 @@ impl qobject::Arreglo {
         let hecho = estado::con(|e| {
             let sr = e.sr() as f64;
             let Some((k, _, _)) = self.pista_en(e, y) else {
-                return if derecho { Hecho::Menu("fondo", Objetivo::Fondo) } else { Hecho::Nada };
+                if derecho {
+                    return Hecho::Menu("fondo", Objetivo::Fondo);
+                }
+                e.rango.set(None);
+                return if herramienta == 0 { self.recuadro(e, s, y, mods) } else { Hecho::Nada };
             };
             e.elegida.set(Some(k));
             if !derecho {
@@ -1818,11 +1858,38 @@ impl qobject::Arreglo {
             let en_titulo = self.pista_en(e, y).is_some_and(|(_, fy, h)| h - 4.0 >= 40.0 && y < fy + 2.0 + TITULO - 6.0);
             let mut pistas = e.pistas.borrow_mut();
             let ya_elegida = en.is_some_and(|(k, j, _)| pistas[k].clips[j].selected);
-            if mods & (CTRL | MAYUS) == 0 && !(derecho && ya_elegida) {
-                for p in pistas.iter_mut() {
-                    for c in p.clips.iter_mut() {
-                        c.selected = false;
-                    }
+            // Con Ctrl, el clic elige aunque caiga sobre un tirador; con Mayús, también sobre la línea
+            // de ganancia de una región sin elegir (en una elegida, Mayús la mueve fino).
+            let en = en.map(|(k, j, m)| {
+                let elige = m != Modo::Rango && !derecho && (mods & CTRL != 0 || (mods & MAYUS != 0 && m == Modo::Ganancia && !ya_elegida));
+                (k, j, if elige { Modo::Mover } else { m })
+            });
+            // Una región ya elegida se puede arrastrar sin perder las otras.
+            let conserva = ya_elegida && (derecho || matches!(en, Some((_, _, Modo::Mover))));
+            if mods & (CTRL | MAYUS) == 0 && !conserva {
+                nucleo::seleccion::soltar_todo(&mut pistas);
+            }
+            // Mayús+clic: todas las que hay entre la última elegida y esta.
+            if let Some((k, j, Modo::Mover)) = en
+                && mods & MAYUS != 0
+                && mods & CTRL == 0
+                && !derecho
+                && !ya_elegida
+            {
+                let desde = e.region.get().filter(|&(a, b)| pistas.get(a).and_then(|p| p.clips.get(b)).is_some_and(|c| c.selected));
+                let desde = desde.or_else(|| pistas.iter().enumerate().find_map(|(a, p)| p.clips.iter().position(|c| c.selected).map(|b| (a, b))));
+                if let Some((a, b)) = desde {
+                    let (de, hasta) = (&pistas[a].clips[b], &pistas[k].clips[j]);
+                    let (t0, t1) = (de.start.min(hasta.start), de.end().max(hasta.end()));
+                    let (filas, _) = nucleo::pista::disposicion(&pistas, &e.carpetas.borrow());
+                    let entre: Vec<usize> = (a.min(k)..=a.max(k)).filter(|&i| filas[i].1 > 0.0).collect();
+                    // (Un frame menos de cada lado: las que solo se tocan en el borde no cuentan.)
+                    nucleo::seleccion::elegir(&mut pistas, &entre, t0 + 1, t1.saturating_sub(1), &[(a, b), (k, j)]);
+                    drop(pistas);
+                    e.region.set(Some((a, b)));
+                    e.tocar();
+                    let grupo = nucleo::seleccion::agarrar(&e.pistas.borrow(), (k, j));
+                    return Hecho::Arrastre(Arrastre::Mover { grupo, s0: s, y0: y, k0: k, movida: false, sola: false });
                 }
             }
             if let Some((k, j, Modo::Cruzado)) = en
@@ -1836,15 +1903,16 @@ impl qobject::Arreglo {
                 }
             }
             // Alt+arrastrar: una copia queda donde estaba y se arrastra la otra (como en Ableton Live).
-            let mut copia = None;
+            let mut copias = vec![];
             if let Some((k, j, Modo::Mover)) = en
                 && mods & ALT != 0
                 && !derecho
             {
-                let mut c = pistas[k].clips[j].clone();
-                c.selected = false;
-                pistas[k].clips.push(c);
-                copia = Some((k, pistas[k].clips.len() - 1));
+                for m in nucleo::seleccion::agarrar(&pistas, (k, j)) {
+                    let c = engine::Clip { selected: false, ..pistas[m.k].clips[m.j].clone() };
+                    pistas[m.k].clips.push(c);
+                    copias.push((m.k, pistas[m.k].clips.len() - 1));
+                }
             }
             let r = match en {
                 Some((k, j, modo)) => {
@@ -1866,18 +1934,30 @@ impl qobject::Arreglo {
                             _ => "region",
                         };
                         Hecho::Menu(cual, Objetivo::Region(k, j))
+                    } else if modo == Modo::Mover {
+                        // (Ctrl+clic en una elegida la saca: no hay nada que arrastrar.)
+                        if c.selected {
+                            let grupo = nucleo::seleccion::agarrar(&pistas, (k, j));
+                            Hecho::Arrastre(Arrastre::Mover { grupo, s0: s, y0: y, k0: k, movida: false, sola: mods & (CTRL | MAYUS) == 0 })
+                        } else {
+                            Hecho::Nada
+                        }
                     } else if modo == Modo::Rango {
                         Hecho::Arrastre(Arrastre::Rango { s0: s, k0: k, toma: None, movido: false })
                     } else { Hecho::Arrastre(Arrastre::Region { k, j, modo, original: c.clone(), s0: s, y0: y, movida: false }) }
                 }
                 None if derecho => Hecho::Menu("fondo", Objetivo::Fondo),
-                None if matches!(herramienta, 0 | 3) => Hecho::Arrastre(Arrastre::Rango { s0: s, k0: k, toma: None, movido: false }),
+                None if herramienta == 0 => {
+                    drop(pistas);
+                    return self.recuadro(e, s, y, mods);
+                }
+                None if herramienta == 3 => Hecho::Arrastre(Arrastre::Rango { s0: s, k0: k, toma: None, movido: false }),
                 None => Hecho::Nada,
             };
             drop(pistas);
-            self.rust().copia_alt.set(copia);
+            *self.rust().copia_alt.borrow_mut() = copias;
             // Con la canción parada, el cursor va adonde se hace clic (sonando, no se mueve).
-            if !reproduciendo && !derecho && matches!(r, Hecho::Nada | Hecho::Arrastre(Arrastre::Region { modo: Modo::Mover, .. } | Arrastre::Rango { .. })) {
+            if !reproduciendo && !derecho && matches!(r, Hecho::Nada | Hecho::Arrastre(Arrastre::Mover { sola: true, .. } | Arrastre::Rango { .. })) {
                 Self::llevar_cursor(e, self.ajustar(e, s, mods));
             }
             e.tocar();
@@ -1885,11 +1965,10 @@ impl qobject::Arreglo {
         });
         match hecho {
             Hecho::Nada => {}
-            Hecho::Arrastre(a @ (Arrastre::Auto { .. } | Arrastre::AutoCurva { .. } | Arrastre::Rango { .. })) => self.as_mut().rust_mut().arrastre = Some(a),
+            // (Mover guarda el paso para deshacer recién cuando algo se mueve.)
+            Hecho::Arrastre(a @ (Arrastre::Mover { .. } | Arrastre::Recuadro { .. } | Arrastre::Auto { .. } | Arrastre::AutoCurva { .. } | Arrastre::Rango { .. })) => self.as_mut().rust_mut().arrastre = Some(a),
             Hecho::Arrastre(a) => {
-                if self.rust().copia_alt.get().is_none() {
-                    estado::con(|e| e.paso(false));
-                }
+                estado::con(|e| e.paso(false));
                 self.as_mut().rust_mut().arrastre = Some(a);
             }
             Hecho::Menu("auto", Objetivo::Auto(k)) => {
@@ -1925,11 +2004,104 @@ impl qobject::Arreglo {
         v.join("\n")
     }
 
+    /// Empieza un recuadro en (`s`, `y`): con Ctrl o Mayús suma a lo que ya estaba elegido.
+    fn recuadro(&self, e: &Estado, s: f64, y: f64, mods: i32) -> Hecho {
+        let mut pistas = e.pistas.borrow_mut();
+        let antes = if mods & (CTRL | MAYUS) != 0 {
+            pistas.iter().enumerate().flat_map(|(k, p)| p.clips.iter().enumerate().filter(|(_, c)| c.selected).map(move |(j, _)| (k, j))).collect()
+        } else {
+            nucleo::seleccion::soltar_todo(&mut pistas);
+            vec![]
+        };
+        drop(pistas);
+        e.tocar();
+        let yc = y - self.regla + self.despl;
+        Hecho::Arrastre(Arrastre::Recuadro { s0: s, y0: yc, s1: s, y1: yc, antes, movido: false })
+    }
+
+    fn deslizar(mut self: Pin<&mut Self>, x: f64, y: f64) {
+        if !matches!(self.rust().arrastre, Some(Arrastre::Mover { movida: true, .. } | Arrastre::Recuadro { movido: true, .. })) {
+            return;
+        }
+        // Más rápido cuanto más afuera.
+        let paso = |fuera: f64| if fuera > 0.0 { 4.0 + (fuera / 3.0).min(26.0) } else { 0.0 };
+        let (w, h) = (self.width(), self.height());
+        let dx = paso(x - (w - 12.0)) - paso(self.cabecera - x);
+        let dy = paso(y - (h - 12.0)) - paso(self.regla - y);
+        let desde = (*self.desde() + dx / *self.zoom()).max(0.0);
+        let tope = (*self.alto_total() - (h - self.regla) + 40.0).max(0.0);
+        let despl = (*self.despl() + dy).min(tope.max(*self.despl())).max(0.0);
+        if desde == *self.desde() && despl == *self.despl() {
+            return;
+        }
+        self.as_mut().set_desde(desde);
+        self.as_mut().set_despl(despl);
+        let mods = self.rust().mods;
+        self.as_mut().arrastrar(x, y, mods);
+        self.as_mut().redibujar();
+    }
+
     fn arrastrar(mut self: Pin<&mut Self>, x: f64, y: f64, mods: i32) {
+        self.as_mut().rust_mut().mods = mods;
         let Some(a) = self.rust().arrastre.clone() else {
             return;
         };
         match a {
+            Arrastre::Mover { mut grupo, s0, y0, k0, movida, sola } => {
+                let ds = self.seg_de(x) - s0;
+                // Un clic con el pulso un poco corrido no mueve nada.
+                if !movida && (ds * self.zoom).abs() < 3.0 && (y - y0).abs() < 4.0 {
+                    return;
+                }
+                let sobre = estado::con(|e| {
+                    // (Con Alt, el paso se guardó antes de poner las copias.)
+                    if !movida && self.rust().copia_alt.borrow().is_empty() {
+                        e.paso(false);
+                    }
+                    let k = self.pista_en(e, y).map(|v| v.0);
+                    let sr = e.sr() as f64;
+                    let mut pistas = e.pistas.borrow_mut();
+                    let (filas, _) = nucleo::pista::disposicion(&pistas, &e.carpetas.borrow());
+                    let visibles: Vec<usize> = (0..pistas.len()).filter(|&i| filas[i].1 > 0.0).collect();
+                    let lugar = |k: usize| visibles.iter().position(|&v| v == k).map(|p| p as i64);
+                    let baja = k.and_then(lugar).zip(lugar(k0)).map(|(a, b)| a - b);
+                    // La agarrada va a la rejilla; las demás guardan su distancia.
+                    let inicio = grupo[0].inicio as f64;
+                    // (Solo hacia arriba o abajo: el tiempo no cambia, aunque no esté en la rejilla.)
+                    let quieta = (ds * self.zoom).abs() < 6.0;
+                    let delta = if quieta { 0 } else { (self.ajustar(e, (inicio / sr + ds).max(0.0), mods) * sr - inicio).round() as i64 };
+                    nucleo::seleccion::mover(&mut pistas, &mut grupo, delta, |k| {
+                        let d = baja?;
+                        if d == 0 { Some(k) } else { visibles.get(usize::try_from(lugar(k)? + d).ok()?).copied() }
+                    });
+                    drop(pistas);
+                    let primera = (grupo[0].k, grupo[0].j);
+                    e.elegida.set(Some(primera.0));
+                    e.region.set(Some(primera));
+                    e.cambio();
+                    primera
+                });
+                self.as_mut().rust_mut().sobre = Some(sobre);
+                self.as_mut().rust_mut().arrastre = Some(Arrastre::Mover { grupo, s0, y0, k0, movida: true, sola });
+            }
+            Arrastre::Recuadro { s0, y0, antes, movido, .. } => {
+                let (s1, y1) = (self.seg_de(x.max(self.cabecera)).max(0.0), y.max(self.regla) - self.regla + self.despl);
+                if !movido && ((s1 - s0) * self.zoom).abs() < 4.0 && (y1 - y0).abs() < 4.0 {
+                    return;
+                }
+                estado::con(|e| {
+                    let sr = e.sr() as f64;
+                    let mut pistas = e.pistas.borrow_mut();
+                    let (filas, _) = nucleo::pista::disposicion(&pistas, &e.carpetas.borrow());
+                    let (ya, yb) = (y0.min(y1), y0.max(y1));
+                    let tocadas: Vec<usize> = (0..pistas.len()).filter(|&i| filas[i].1 > 0.0 && filas[i].0 < yb && filas[i].0 + filas[i].1 > ya).collect();
+                    nucleo::seleccion::elegir(&mut pistas, &tocadas, (s0.min(s1).max(0.0) * sr) as u64, (s0.max(s1).max(0.0) * sr) as u64, &antes);
+                    drop(pistas);
+                    e.tocar();
+                });
+                self.as_mut().rust_mut().arrastre = Some(Arrastre::Recuadro { s0, y0, s1, y1, antes, movido: true });
+                self.as_mut().redibujar();
+            }
             Arrastre::Regla { s0, movido } => {
                 let s = self.seg_de(x.max(self.cabecera)).max(0.0);
                 if !movido && ((s - s0) * self.zoom).abs() < 4.0 {
@@ -2113,35 +2285,15 @@ impl qobject::Arreglo {
             }
             Arrastre::Region { k, j, modo, original: o, s0, y0, movida } => {
                 let ds = self.seg_de(x) - s0;
-                // Un clic con el pulso un poco corrido no mueve la región.
-                if modo == Modo::Mover && !movida && (ds * self.zoom).abs() < 3.0 && (y - y0).abs() < 4.0 {
-                    return;
-                }
                 // La fila donde empezó el arrastre: el lugar de la región en ella (y, alto).
                 let (ry, rh) = estado::con(|e| self.pista_en(e, y0)).map_or((0.0, 40.0), |(_, fy, h)| (fy + 2.0, h - 4.0));
-                let destino_k = if modo == Modo::Mover { estado::con(|e| self.pista_en(e, y).map(|v| v.0)) } else { None };
-                let (nk, nj, movida, estirado) = estado::con(|e| {
+                let (cambiada, estirado) = estado::con(|e| {
                     let sr = e.sr() as f64;
                     let min = (0.01 * sr) as u64;
                     let mut pistas = e.pistas.borrow_mut();
-                    let (mut k, mut j) = (k, j);
-                    if let Some(d) = destino_k
-                        && d != k
-                        && d < pistas.len()
-                        && pistas[d].tipo == pistas[k].tipo
-                        && j < pistas[k].clips.len()
-                    {
-                        let c = pistas[k].clips.remove(j);
-                        pistas[d].clips.push(c);
-                        (k, j) = (d, pistas[d].clips.len() - 1);
-                        e.elegida.set(Some(d));
-                    }
                     let mut estirado = None;
-                    let Some(c) = pistas.get_mut(k).and_then(|p| p.clips.get_mut(j)) else { return (k, j, false, None) };
+                    let Some(c) = pistas.get_mut(k).and_then(|p| p.clips.get_mut(j)) else { return (false, None) };
                     match modo {
-                        Modo::Mover => {
-                            c.start = (self.ajustar(e, (o.start as f64 / sr + ds).max(0.0), mods) * sr) as u64;
-                        }
                         Modo::Inicio => {
                             let fin = o.start + o.len;
                             let nuevo = (self.ajustar(e, o.start as f64 / sr + ds, mods) * sr).round() as i64;
@@ -2175,7 +2327,7 @@ impl qobject::Arreglo {
                             let db = (db0 - (y - y0) * paso).clamp(GAN_MIN, GAN_MAX);
                             c.gain = if db <= GAN_MIN + 0.05 { 0.0 } else { 10f64.powf(db / 20.0) as f32 };
                         }
-                        Modo::Cruzado | Modo::Rango => {}
+                        Modo::Mover | Modo::Cruzado | Modo::Rango => {}
                         Modo::CurvaEntrada | Modo::CurvaSalida => {
                             let (arriba, abajo) = (y_fundido(ry, rh, 1.0), y_fundido(ry, rh, 0.0));
                             let v = ((abajo - y) / (abajo - arriba).max(1.0)) as f32;
@@ -2210,11 +2362,11 @@ impl qobject::Arreglo {
                     let movida = c.start != o.start || c.len != o.len || c.offset != o.offset || c.fade_in != o.fade_in || c.fade_out != o.fade_out || c.gain != o.gain || estirado.is_some() || matches!(modo, Modo::CurvaEntrada | Modo::CurvaSalida | Modo::Punto(_) | Modo::CurvaVolumen(_));
                     drop(pistas);
                     e.cambio();
-                    (k, j, movida, estirado)
+                    (movida, estirado)
                 });
-                let movida = movida || nk != k;
+                let movida = movida || cambiada;
                 self.as_mut().rust_mut().estirado = estirado;
-                self.as_mut().rust_mut().arrastre = Some(Arrastre::Region { k: nk, j: nj, modo, original: o, s0, y0, movida });
+                self.as_mut().rust_mut().arrastre = Some(Arrastre::Region { k, j, modo, original: o, s0, y0, movida });
                 if estirado.is_some() {
                     self.as_mut().redibujar();
                 }
@@ -2227,15 +2379,19 @@ impl qobject::Arreglo {
         let estirado = self.as_mut().rust_mut().estirado.take();
         self.as_mut().rust_mut().linea_destino = None;
         // Alt+arrastrar sin mover: la copia sobra.
-        if let Some((k, j)) = self.rust().copia_alt.take() {
-            let movida = matches!(a, Some(Arrastre::Region { movida: true, .. }));
+        let copias = self.rust().copia_alt.take();
+        if !copias.is_empty() {
+            let movida = matches!(a, Some(Arrastre::Mover { movida: true, .. }));
             estado::con(|e| {
                 if movida {
-                    e.avisar("Región copiada (Alt+arrastrar)");
-                } else if let Some(p) = e.pistas.borrow_mut().get_mut(k)
-                    && j < p.clips.len()
-                {
-                    p.clips.remove(j);
+                    e.avisar(if copias.len() == 1 { "Región copiada (Alt+arrastrar)".to_string() } else { format!("{} regiones copiadas (Alt+arrastrar)", copias.len()) });
+                } else {
+                    // (De la última a la primera: están al final de cada pista.)
+                    for &(k, j) in copias.iter().rev() {
+                        if let Some(p) = e.pistas.borrow_mut().get_mut(k).filter(|p| j < p.clips.len()) {
+                            p.clips.remove(j);
+                        }
+                    }
                 }
             });
         }
@@ -2244,6 +2400,24 @@ impl qobject::Arreglo {
                 Self::llevar_cursor(e, s0);
                 e.tocar();
             }
+            // Clic en una de varias elegidas, sin arrastrar: queda solo esa.
+            Some(Arrastre::Mover { grupo, movida: false, sola: true, .. }) => {
+                let mut pistas = e.pistas.borrow_mut();
+                nucleo::seleccion::soltar_todo(&mut pistas);
+                if let Some(c) = pistas.get_mut(grupo[0].k).and_then(|p| p.clips.get_mut(grupo[0].j)) {
+                    c.selected = true;
+                }
+                drop(pistas);
+                e.tocar();
+            }
+            // Clic en un lugar vacío: el cursor va ahí (sonando, no se mueve).
+            Some(Arrastre::Recuadro { s0, movido: false, .. }) => {
+                if e.motor.as_ref().is_some_and(|m| !m.playing.load(Relaxed)) {
+                    Self::llevar_cursor(e, self.ajustar(e, s0, 0));
+                }
+                e.tocar();
+            }
+            Some(Arrastre::Recuadro { .. }) => Self::contar_elegidas(e),
             // Clic en una toma, sin arrastrar: se usa esa parte.
             Some(Arrastre::Rango { s0, k0, toma: Some(t), movido: false }) => Self::usar_parte(e, k0, t, s0),
             Some(Arrastre::Region { k, j, modo: Modo::Estirar, original, .. }) => {
@@ -2253,7 +2427,7 @@ impl qobject::Arreglo {
                 }
                 e.tocar();
             }
-            Some(Arrastre::Region { movida: true, .. } | Arrastre::Fader { .. } | Arrastre::Alto { .. } | Arrastre::Auto { .. } | Arrastre::AutoCurva { .. } | Arrastre::Cruzado { .. }) => e.reconstruir(),
+            Some(Arrastre::Mover { movida: true, .. } | Arrastre::Region { movida: true, .. } | Arrastre::Fader { .. } | Arrastre::Alto { .. } | Arrastre::Auto { .. } | Arrastre::AutoCurva { .. } | Arrastre::Cruzado { .. }) => e.reconstruir(),
             Some(Arrastre::Acorde { .. }) => {
                 e.acordes.borrow_mut().sort_by(|a, b| a.inicio.total_cmp(&b.inicio));
                 e.tocar();
@@ -2270,6 +2444,22 @@ impl qobject::Arreglo {
             }
             _ => e.tocar(),
         });
+    }
+
+    /// Después de elegir varias: dice cuántas y deja la primera como la del panel de abajo.
+    fn contar_elegidas(e: &Estado) {
+        let pistas = e.pistas.borrow();
+        let n = pistas.iter().flat_map(|p| &p.clips).filter(|c| c.selected).count();
+        let primera = pistas.iter().enumerate().find_map(|(k, p)| p.clips.iter().position(|c| c.selected).map(|j| (k, j)));
+        drop(pistas);
+        if let Some((k, j)) = primera {
+            e.elegida.set(Some(k));
+            e.region.set(Some((k, j)));
+        }
+        if n > 1 {
+            e.avisar(format!("{n} regiones elegidas: arrastra una para moverlas todas"));
+        }
+        e.tocar();
     }
 
     /// La parte de la toma `t` en `s` (segundos): el rango elegido en ella, si `s` cae adentro, o el
@@ -2573,7 +2763,7 @@ impl qobject::Arreglo {
                 if x >= tx && x <= tx + TOMAS_ANCHO && (y - l.botones_y).abs() <= 9.0 {
                     return ("Mostrar u ocultar las tomas".into(), MANO, None);
                 }
-                return ("Arrastra para reordenar · clic derecho: más opciones".into(), PUNTERO, None);
+                return ("Arrastra para reordenar · Ctrl o Mayús+clic: elegir varias pistas · clic derecho: más opciones".into(), PUNTERO, None);
             }
             match e.herramienta.get() {
                 h if self.toma_en(e, y).is_some() => {
@@ -2598,7 +2788,7 @@ impl qobject::Arreglo {
             match self.region_en(e, x, y) {
                 Some((k, j, m)) => {
                     let (t, c) = match m {
-                        Modo::Mover => ("Arrastra para mover · Alt: copiar · Mayús: sin imán · 4: elegir un rango · clic derecho: más opciones", ARRASTRAR),
+                        Modo::Mover => ("Arrastra para mover · Alt: copiar · Ctrl+clic: sumar o quitar · Mayús+clic: todas hasta acá · clic derecho: más opciones", ARRASTRAR),
                         Modo::Rango => ("Arrastra: elegir un rango (Supr lo borra, Ctrl+X lo corta)", TEXTO_I),
                         Modo::Inicio | Modo::Fin => ("Arrastra para recortar", HORIZONTAL),
                         Modo::FundidoEntrada => ("Fundido de entrada · clic derecho: forma y largo", MANO),
@@ -2612,7 +2802,7 @@ impl qobject::Arreglo {
                     };
                     (t.into(), c, Some((k, j)))
                 }
-                None => ("Arrastra para elegir un rango (Supr lo borra)".into(), PUNTERO, None),
+                None => ("Arrastra un recuadro para elegir regiones (Ctrl o Mayús: sumar) · 4: elegir un rango de tiempo".into(), PUNTERO, None),
             }
         });
         if self.ayuda().to_string() != texto {
@@ -2705,6 +2895,16 @@ impl qobject::Arreglo {
                     }
                 }
                 (Objetivo::Region(k, j), "a-audio") => e.midi_a_audio(k, j, texto == "efectos"),
+                (_, "elegir-todo") => {
+                    e.rango.set(None);
+                    for c in e.pistas.borrow_mut().iter_mut().flat_map(|p| p.clips.iter_mut()) {
+                        c.selected = true;
+                    }
+                    Self::contar_elegidas(e);
+                }
+                (Objetivo::Region(..), "duplicar") if e.pistas.borrow().iter().flat_map(|p| &p.clips).filter(|c| c.selected).count() > 1 => {
+                    e.duplicar();
+                }
                 (Objetivo::Region(k, j), "duplicar") => {
                     e.paso(false);
                     let mut pistas = e.pistas.borrow_mut();

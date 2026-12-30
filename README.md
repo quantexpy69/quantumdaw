@@ -15,6 +15,7 @@ Desarrollo: **Ivan Cheaib — QUANTUM DAW** · [www.quantumdaw.com](https://www.
 ### Grabar y editar
 - Pistas de audio, instrumento, MIDI, video y buses, con grupos y carpetas.
 - Grabación con la onda en vivo, punch, bucle, cuenta previa y **varias tomas** para armar la mejor.
+- Elegir varias regiones o pistas con un recuadro, `Ctrl` o `Mayús`, y moverlas o copiarlas juntas.
 - Cortar, recortar, estirar sin cambiar el tono, duplicar y fundido cruzado, con deshacer y rehacer.
 - **Fundidos con curvas** y línea de volumen dentro de cada región, de audio o MIDI.
 - Automatización de volumen, paneo y parámetros de los efectos, también con curvas.
@@ -90,6 +91,7 @@ Opcional: `ffmpeg`, para importar video.
 | Ir al inicio · ir al final | `Inicio` · `Fin` |
 | Bucle · metrónomo | `L` · `K` |
 | Puntero · cuchilla · goma · rango | `1` · `2` · `3` · `4` |
+| Elegir todas las regiones | `Ctrl+A` |
 | Cortar · copiar · pegar · duplicar · borrar | `Ctrl+X` · `Ctrl+C` · `Ctrl+V` · `Ctrl+D` · `Supr` |
 | Deshacer · rehacer | `Ctrl+Z` · `Ctrl+Mayús+Z` |
 | Pista de audio · de instrumento | `Ctrl+T` · `Ctrl+Mayús+T` |

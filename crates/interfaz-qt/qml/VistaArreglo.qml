@@ -171,6 +171,13 @@ Item {
         onWheel: (r) => arreglo.rueda(r.x, r.y, r.angleDelta.x, r.angleDelta.y, r.modifiers)
         cursorShape: arreglo.cursor
     }
+    // Arrastrando fuera del borde, el arreglo se desliza hacia ese lado.
+    Timer {
+        interval: 40
+        repeat: true
+        running: zonaArreglo.pressed
+        onTriggered: arreglo.deslizar(zonaArreglo.mouseX, zonaArreglo.mouseY)
+    }
 
     // Soltar: lo arrastrado del navegador (efecto, instrumento, efecto MIDI, sonido) o archivos
     // de audio y video del escritorio.

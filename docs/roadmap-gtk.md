@@ -2514,3 +2514,15 @@ puerto de QUANTUM con `aplaymidi`.
 - Motor: `Engine::exportar` deja apagarse lo que venía sonando para que no se cuele al principio, y al
   aislar una pista procesa solo lo que esa pista necesita. Núcleo: `nucleo::exportar`.
 - El MP3 llega hasta 48 kHz: en canciones de 88,2 o 96 kHz lo dice y pide otro formato.
+
+### Avance: elegir y mover varias regiones (30-12-2026)
+
+- **Recuadro:** con el puntero, arrastrar desde un lugar vacío (también debajo de las pistas) elige las
+  regiones que toca; en el borde, la vista se desliza. Antes marcaba un rango de tiempo: eso queda
+  solo para la herramienta Rango (4).
+- **Ctrl+clic** suma o quita una región, **Mayús+clic** elige todas hasta esa y **Ctrl+A**, todas las de
+  la canción. En los nombres de las pistas, Ctrl y Mayús eligen también sus regiones.
+- **Mover juntas:** arrastrar una mueve todas las elegidas (antes solo esa), en el tiempo y de pista, sin
+  perder la distancia entre ellas. Con Alt se copian todas. Se deshace de una vez.
+- Bajar o subir una región de pista ya no la corre en el tiempo por el imán.
+- Núcleo: `nucleo::seleccion`.

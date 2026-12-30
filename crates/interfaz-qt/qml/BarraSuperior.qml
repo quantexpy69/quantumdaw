@@ -123,6 +123,7 @@ Rectangle {
             Opcion { text: "Pegar"; cmd: "pegar" }
             Opcion { text: "Duplicar"; cmd: "duplicar" }
             Opcion { text: "Borrar lo elegido"; cmd: "borrar" }
+            Opcion { text: "Elegir todo"; cmd: "elegir_todo" }
             MenuSeparator {}
             Opcion { text: "Puntero"; cmd: "puntero" }
             Opcion { text: "Cuchilla"; cmd: "cuchilla" }
