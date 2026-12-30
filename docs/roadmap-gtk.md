@@ -2542,3 +2542,13 @@ puerto de QUANTUM con `aplaymidi`.
 - Insertar una pista en el medio (también al separar y al pasar MIDI a audio) ya no desvía las salidas y
   los envíos de las de abajo. Ctrl+A vuelve a elegir todas las notas en el piano roll.
 - Núcleo: `nucleo::a_midi`.
+
+### Avance: clic derecho y Supr en el piano roll (30-12-2026)
+
+- **Supr** (y Retroceso) en el piano roll borra las notas elegidas; antes el atajo general se adelantaba
+  y borraba la región entera. Sin notas elegidas no borra nada y lo dice. Lo mismo con Ctrl+X, Ctrl+C,
+  Ctrl+V y Ctrl+D. Al hacer clic en el arreglo, esas teclas vuelven a ser para sus regiones.
+- **Clic derecho en una nota:** borrar, cortar, copiar, duplicar, partir ahí, silenciar, y submenús de
+  altura, fuerza, largo, probabilidad, tiempo y elegir. Vale para todas las elegidas.
+- **Clic derecho en un lugar vacío:** crear una nota, pegar ahí, llevar el cursor, elegir todas, bucle.
+- La cuchilla corta donde se hace clic si la rejilla cae fuera de la nota.

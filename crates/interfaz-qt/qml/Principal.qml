@@ -68,16 +68,16 @@ ApplicationWindow {
         case "salir": ventana.close(); break
         case "deshacer": Cancion.deshacer(); break
         case "rehacer": Cancion.rehacer(); break
-        case "cortar": Cancion.copiar(true); break
-        case "copiar": Cancion.copiar(false); break
-        case "pegar": Cancion.pegar(); break
-        case "duplicar": Cancion.duplicar(); break
-        case "borrar": Cancion.borrarElegidas(); break
-        case "elegir_todo": if (enRoll()) activeFocusItem.tecla("A", Qt.ControlModifier); else a.accion("elegir-todo", ""); break
-        case "puntero": if (enRoll()) activeFocusItem.ponerHerramienta(0); else a.ponerHerramienta(0); break
-        case "cuchilla": if (enRoll()) activeFocusItem.ponerHerramienta(1); else a.ponerHerramienta(1); break
-        case "goma": if (enRoll()) activeFocusItem.ponerHerramienta(2); else a.ponerHerramienta(2); break
-        case "rango": if (enRoll()) activeFocusItem.ponerHerramienta(3); else a.ponerHerramienta(3); break
+        case "cortar": if (enRoll()) teclaRoll("X", Qt.ControlModifier, "No hay notas elegidas para cortar"); else Cancion.copiar(true); break
+        case "copiar": if (enRoll()) teclaRoll("C", Qt.ControlModifier, "No hay notas elegidas para copiar"); else Cancion.copiar(false); break
+        case "pegar": if (enRoll()) teclaRoll("V", Qt.ControlModifier, "No hay notas copiadas"); else Cancion.pegar(); break
+        case "duplicar": if (enRoll()) teclaRoll("D", Qt.ControlModifier, "No hay notas elegidas para duplicar"); else Cancion.duplicar(); break
+        case "borrar": if (enRoll()) teclaRoll("Delete", 0, "No hay notas elegidas (para borrar la región, haz clic en ella en el arreglo)"); else Cancion.borrarElegidas(); break
+        case "elegir_todo": if (enRoll()) rollConFoco.tecla("A", Qt.ControlModifier); else a.accion("elegir-todo", ""); break
+        case "puntero": if (enRoll()) rollConFoco.ponerHerramienta(0); else a.ponerHerramienta(0); break
+        case "cuchilla": if (enRoll()) rollConFoco.ponerHerramienta(1); else a.ponerHerramienta(1); break
+        case "goma": if (enRoll()) rollConFoco.ponerHerramienta(2); else a.ponerHerramienta(2); break
+        case "rango": if (enRoll()) rollConFoco.ponerHerramienta(3); else a.ponerHerramienta(3); break
         case "agrupar": Cancion.agrupar(); break
         case "desagrupar": Cancion.desagrupar(); break
         case "carpeta": Cancion.crearCarpeta(); break
@@ -111,7 +111,18 @@ ApplicationWindow {
         }
     }
     // ¿Tiene el foco el piano roll? (Las teclas 1 a 4 van a sus herramientas: puntero, lápiz, goma, cuchilla.)
-    function enRoll() { return activeFocusItem !== null && activeFocusItem.objectName === "pianoRoll" }
+    // Vale también con el foco en uno de sus botones o campos, o en un menú abierto desde él.
+    property Item rollConFoco: null
+    function enRoll() { return rollConFoco !== null && rollConFoco.visible }
+    function teclaRoll(t, mods, aviso) { if (!rollConFoco.tecla(t, mods)) Cancion.aviso = aviso }
+    onActiveFocusItemChanged: {
+        if (activeFocusItem === null) return
+        for (let i = activeFocusItem; i; i = i.parent) {
+            if (i.objectName === "pianoRoll") { rollConFoco = i; return }
+            if (i === ventana.Overlay.overlay) return
+        }
+        rollConFoco = null
+    }
     // Los atajos, configurables (Configuración → Atajos de teclado).
     readonly property var listaAtajos: JSON.parse(Atajos.lista)
     Instantiator {

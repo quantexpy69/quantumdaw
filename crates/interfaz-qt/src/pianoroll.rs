@@ -89,6 +89,20 @@ pub mod qobject {
         fn mirar(self: Pin<&mut Self>, x: f64, y: f64);
         #[qinvokable]
         fn tecla(self: Pin<&mut Self>, tecla: &QString, mods: i32) -> bool;
+        /// Clic derecho en (x, y): qué menú toca. «nota» (queda elegida si no lo estaba), «vacio»,
+        /// «otro» (regla, teclado o carril) o «» si no hay región.
+        #[qinvokable]
+        #[cxx_name = "menuEn"]
+        fn menu_en(self: Pin<&mut Self>, x: f64, y: f64) -> QString;
+        /// Lo que se elige en ese menú y depende del lugar: «crear», «cortar», «pegar», «cursor»; o
+        /// «fuerza:N», que suma N a la fuerza de las elegidas.
+        #[qinvokable]
+        #[cxx_name = "accionMenu"]
+        fn accion_menu(self: Pin<&mut Self>, accion: &QString);
+        /// Cuántas notas hay copiadas.
+        #[qinvokable]
+        #[cxx_name = "notasCopiadas"]
+        fn notas_copiadas(self: &Self) -> i32;
         #[qinvokable]
         #[cxx_name = "ponerRejilla"]
         fn poner_rejilla(self: Pin<&mut Self>, i: i32);
@@ -357,6 +371,8 @@ pub struct PianoRollRust {
     elegidas: Vec<usize>,
     arrastre: Option<Arrastre>,
     copiadas: Vec<Note>,
+    /// Dónde se abrió el menú del clic derecho.
+    menu_xy: (f64, f64),
     region: Option<(usize, usize)>,
     pintada: u64,
     segundos: f64,
@@ -1040,8 +1056,14 @@ impl qobject::PianoRoll {
         let Some((notas, origen, ..)) = estado::con(|e| self.notas(e)) else { return };
         let Some((i, _)) = self.nota_en(&notas, origen, x, y) else { return };
         let n = notas[i].0;
-        let f = estado::con(|e| self.ajustar(e, self.f_de(x), 0)) - origen as f64;
-        let corte = (f.max(0.0) as u64).min(n.start + n.len.saturating_sub(1)).max(n.start + 1);
+        let dentro = |f: f64| f > n.start as f64 + 1.0 && f < (n.start + n.len) as f64 - 1.0;
+        // En la rejilla si cae dentro de la nota; si no, justo donde se hizo clic.
+        let en_rejilla = estado::con(|e| self.ajustar(e, self.f_de(x), 0)) - origen as f64;
+        let f = if dentro(en_rejilla) { en_rejilla } else { self.f_de(x) - origen as f64 };
+        if !dentro(f) {
+            return;
+        }
+        let corte = f as u64;
         if corte <= n.start || corte >= n.start + n.len {
             return;
         }
@@ -2137,6 +2159,69 @@ impl qobject::PianoRoll {
         true
     }
 
+    /// Pega las notas copiadas en el frame `donde` de la canción; quedan elegidas.
+    fn pegar_en(mut self: Pin<&mut Self>, donde: i64) -> bool {
+        let copia = self.rust().copiadas.clone();
+        let Some((v, origen, _, _)) = estado::con(|e| self.notas(e)) else { return false };
+        if copia.is_empty() {
+            return false;
+        }
+        let base = copia.iter().map(|n| n.start).min().unwrap_or(0) as i64;
+        let mut nuevas: Vec<(Note, bool)> = v.into_iter().map(|(n, _)| (n, false)).collect();
+        for n in copia {
+            let s = (donde - origen + n.start as i64 - base).max(0) as u64;
+            nuevas.push((Note { start: s, ..n }, true));
+        }
+        estado::con(|e| {
+            e.paso(false);
+            self.as_mut().poner(e, nuevas, true);
+        });
+        self.as_mut().redibujar();
+        true
+    }
+
+    fn notas_copiadas(&self) -> i32 {
+        self.rust().copiadas.len() as i32
+    }
+
+    fn menu_en(mut self: Pin<&mut Self>, x: f64, y: f64) -> QString {
+        self.as_mut().rust_mut().menu_xy = (x, y);
+        let Some((notas, origen, _, _)) = estado::con(|e| self.notas(e)) else { return QString::default() };
+        if x < TECLADO || y < REGLA || y >= REGLA + self.alto_notas() {
+            return QString::from("otro");
+        }
+        let Some((i, _)) = self.nota_en(&notas, origen, x, y) else { return QString::from("vacio") };
+        if !self.rust().elegidas.contains(&i) {
+            self.as_mut().rust_mut().elegidas = vec![i];
+            self.as_mut().redibujar();
+        }
+        QString::from("nota")
+    }
+
+    fn accion_menu(mut self: Pin<&mut Self>, accion: &QString) {
+        let (x, y) = self.rust().menu_xy;
+        match accion.to_string().as_str() {
+            "crear" => self.as_mut().doble(x, y),
+            "cortar" => self.as_mut().cortar_en(x, y),
+            "pegar" => {
+                let f = estado::con(|e| self.ajustar(e, self.f_de(x), 0)).max(0.0) as i64;
+                self.as_mut().pegar_en(f);
+            }
+            "cursor" => estado::con(|e| {
+                let f = self.ajustar(e, self.f_de(x), 0).max(0.0) as u64;
+                if let Some(m) = &e.motor {
+                    m.pos.store(f, std::sync::atomic::Ordering::Relaxed);
+                }
+            }),
+            a => {
+                if let Some(d) = a.strip_prefix("fuerza:").and_then(|d| d.parse::<i32>().ok()) {
+                    self.as_mut().cambiar_elegidas(|n| n.vel = (n.vel as i32 + d).clamp(1, 127) as u8);
+                }
+            }
+        }
+        self.as_mut().redibujar();
+    }
+
     /// Teclas del piano roll (las manda QML). Devuelve si la usó.
     fn tecla(mut self: Pin<&mut Self>, tecla: &QString, mods: i32) -> bool {
         let t = tecla.to_string();
@@ -2191,23 +2276,8 @@ impl qobject::PianoRoll {
                 true
             }
             ("V", true) => {
-                let copia = self.rust().copiadas.clone();
-                let Some((v, origen, _, _)) = estado::con(|e| self.notas(e)) else { return false };
-                if copia.is_empty() {
-                    return false;
-                }
                 let cursor = estado::con(|e| e.motor.as_ref().map_or(0, |m| m.pos.load(std::sync::atomic::Ordering::Relaxed))) as i64;
-                let base = copia.iter().map(|n| n.start).min().unwrap_or(0) as i64;
-                let mut nuevas: Vec<(Note, bool)> = v.into_iter().map(|(n, _)| (n, false)).collect();
-                for n in copia {
-                    let s = (cursor - origen + n.start as i64 - base).max(0) as u64;
-                    nuevas.push((Note { start: s, ..n }, true));
-                }
-                estado::con(|e| {
-                    e.paso(false);
-                    self.as_mut().poner(e, nuevas, true);
-                });
-                true
+                self.as_mut().pegar_en(cursor)
             }
             ("4", false) => {
                 self.as_mut().poner_herramienta(3);

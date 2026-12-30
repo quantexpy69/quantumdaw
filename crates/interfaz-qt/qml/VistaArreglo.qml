@@ -161,7 +161,8 @@ Item {
         hoverEnabled: true
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         preventStealing: true
-        onPressed: (m) => arreglo.presionar(m.x, m.y, m.button, m.modifiers, Motor.reproduciendo)
+        // El foco pasa al arreglo: Supr, Ctrl+C… vuelven a ser para sus regiones y no para las notas.
+        onPressed: (m) => { zonaArreglo.forceActiveFocus(); arreglo.presionar(m.x, m.y, m.button, m.modifiers, Motor.reproduciendo) }
         onPositionChanged: (m) => {
             if (pressed) arreglo.arrastrar(m.x, m.y, m.modifiers)
             else arreglo.mirar(m.x, m.y)

@@ -442,6 +442,7 @@ Rectangle {
                 model: [
                     ["Elegir", "clic · Mayús o Ctrl+clic suma · arrastrar en vacío: rectángulo · clic en el teclado: todas las de esa altura · Ctrl+A: todas"],
                     ["Crear", "lápiz (2) y clic · o doble clic en vacío con el puntero · con una escala elegida, las notas nuevas caen en la escala"],
+                    ["Más opciones", "clic derecho en una nota o en un lugar vacío"],
                     ["Borrar", "goma (3) · doble clic en una nota · Supr"],
                     ["Cortar y unir", "cuchilla (4) corta en la rejilla · Transformar → Unir notas seguidas o Partir en la rejilla"],
                     ["Elegir por criterio", "Elegir ▾: misma altura, mismo largo, tiempos, contratiempos, suaves, fuertes, una de cada dos, dar vuelta"],
@@ -467,6 +468,114 @@ Rectangle {
             }
             Boton { text: "Cerrar"; Layout.alignment: Qt.AlignRight; onClicked: ayudaRoll.close() }
         }
+    }
+
+    // Clic derecho en una nota: lo que se puede hacer con las elegidas.
+    component Fila: MenuItem {
+        id: fila
+        property string tecla: ""
+        contentItem: RowLayout {
+            Text { text: fila.text; color: fila.enabled ? Tema.texto : Tema.textoApagado; font.family: Tema.fuente; font.pixelSize: Tema.letraChica; Layout.fillWidth: true }
+            Text { text: fila.tecla; color: Tema.textoApagado; font.family: Tema.fuente; font.pixelSize: Tema.letraMini }
+        }
+        implicitHeight: 28
+    }
+    Menu {
+        id: menuNota
+        width: 250
+        delegate: Fila {}
+        readonly property int n: barraNota.i !== null ? barraNota.i.n : 0
+        Fila { text: menuNota.n > 1 ? "Borrar las " + menuNota.n + " notas" : "Borrar la nota"; tecla: "Supr"; onTriggered: roll.tecla("Delete", 0) }
+        Fila { text: "Cortar"; tecla: "Ctrl+X"; onTriggered: roll.tecla("X", Qt.ControlModifier) }
+        Fila { text: "Copiar"; tecla: "Ctrl+C"; onTriggered: roll.tecla("C", Qt.ControlModifier) }
+        Fila { text: "Duplicar a continuación"; tecla: "Ctrl+D"; onTriggered: roll.tecla("D", Qt.ControlModifier) }
+        Fila { text: "Partir en dos aquí"; onTriggered: roll.accionMenu("cortar") }
+        Fila { text: barraNota.i !== null && menuNota.n > 0 && barraNota.i.silenciadas === menuNota.n ? "Hacer sonar" : "Silenciar"; tecla: "0"; onTriggered: roll.silenciarElegidas() }
+        MenuSeparator {}
+        Menu {
+            title: "Altura"
+            width: 240
+            Fila { text: "Un semitono arriba"; tecla: "↑"; onTriggered: roll.tecla("Up", 0) }
+            Fila { text: "Un semitono abajo"; tecla: "↓"; onTriggered: roll.tecla("Down", 0) }
+            Fila { text: "Una octava arriba"; tecla: "Mayús+↑"; onTriggered: roll.tecla("Up", Qt.ShiftModifier) }
+            Fila { text: "Una octava abajo"; tecla: "Mayús+↓"; onTriggered: roll.tecla("Down", Qt.ShiftModifier) }
+            Fila { text: "Un grado arriba (escala)"; onTriggered: roll.transformarCon("grado+1") }
+            Fila { text: "Un grado abajo (escala)"; onTriggered: roll.transformarCon("grado-1") }
+            Fila { text: "Llevar a la escala"; onTriggered: roll.transformarCon("a-escala") }
+        }
+        Menu {
+            title: "Fuerza"
+            width: 200
+            Fila { text: "Más fuerte (+10)"; onTriggered: roll.accionMenu("fuerza:10") }
+            Fila { text: "Más suave (−10)"; onTriggered: roll.accionMenu("fuerza:-10") }
+            MenuSeparator {}
+            Fila { text: "Suave"; tecla: "45"; onTriggered: roll.ponerFuerzaElegida(45) }
+            Fila { text: "Media"; tecla: "80"; onTriggered: roll.ponerFuerzaElegida(80) }
+            Fila { text: "Fuerte"; tecla: "110"; onTriggered: roll.ponerFuerzaElegida(110) }
+            Fila { text: "Máxima"; tecla: "127"; onTriggered: roll.ponerFuerzaElegida(127) }
+        }
+        Menu {
+            id: menuLargo
+            title: "Largo"
+            width: 220
+            Fila { text: "Hasta la nota siguiente (legato)"; onTriggered: roll.transformarCon("legato") }
+            Fila { text: "El de la rejilla"; onTriggered: roll.transformarCon("largo-rejilla") }
+            MenuSeparator {}
+            Instantiator {
+                model: roll.largos().split("\n")
+                delegate: Fila {
+                    required property string modelData
+                    required property int index
+                    text: modelData
+                    onTriggered: roll.ponerLargoElegido(index)
+                }
+                onObjectAdded: (i, o) => menuLargo.insertItem(3 + i, o)
+                onObjectRemoved: (i, o) => menuLargo.removeItem(o)
+            }
+        }
+        Menu {
+            title: "Probabilidad"
+            width: 200
+            Fila { text: "Suena siempre"; tecla: "100 %"; onTriggered: roll.ponerProbElegida(100) }
+            Fila { text: "Casi siempre"; tecla: "75 %"; onTriggered: roll.ponerProbElegida(75) }
+            Fila { text: "La mitad de las veces"; tecla: "50 %"; onTriggered: roll.ponerProbElegida(50) }
+            Fila { text: "Pocas veces"; tecla: "25 %"; onTriggered: roll.ponerProbElegida(25) }
+        }
+        Menu {
+            title: "Tiempo"
+            width: 250
+            Fila { text: "Cuantizar"; tecla: "Q"; onTriggered: roll.cuantizar(false) }
+            Fila { text: "Cuantizar…"; onTriggered: dialogoCuantizar.open() }
+            Fila { text: "Humanizar"; onTriggered: roll.transformarCon("humanizar") }
+            Fila { text: "Partir en la rejilla (redoble)"; onTriggered: roll.transformarCon("partir") }
+            Fila { text: "Unir las seguidas (misma altura)"; onTriggered: roll.transformarCon("unir") }
+        }
+        MenuSeparator {}
+        Menu {
+            title: "Elegir también"
+            width: 230
+            Fila { text: "Las de la misma altura"; onTriggered: roll.elegirPor("misma-altura") }
+            Fila { text: "Las del mismo largo"; onTriggered: roll.elegirPor("mismo-largo") }
+            Fila { text: "Todas"; tecla: "Ctrl+A"; onTriggered: roll.elegirPor("todas") }
+            Fila { text: "Las otras (dar vuelta)"; onTriggered: roll.elegirPor("invertir") }
+        }
+    }
+    // Clic derecho fuera de las notas.
+    Menu {
+        id: menuVacio
+        property bool enNotas: true
+        property int copiadas: 0
+        width: 240
+        onAboutToShow: copiadas = roll.notasCopiadas()
+        Fila { text: "Crear una nota aquí"; tecla: "doble clic"; enabled: menuVacio.enNotas; onTriggered: roll.accionMenu("crear") }
+        Fila { text: menuVacio.copiadas > 1 ? "Pegar aquí (" + menuVacio.copiadas + " notas)" : "Pegar aquí"; enabled: menuVacio.enNotas && menuVacio.copiadas > 0; onTriggered: roll.accionMenu("pegar") }
+        Fila { text: "Llevar el cursor aquí"; enabled: menuVacio.enNotas; onTriggered: roll.accionMenu("cursor") }
+        MenuSeparator {}
+        Fila { text: "Elegir todas"; tecla: "Ctrl+A"; onTriggered: roll.elegirPor("todas") }
+        Fila { text: "Borrar las elegidas"; tecla: "Supr"; enabled: barraNota.hayElegidas; onTriggered: roll.tecla("Delete", 0) }
+        MenuSeparator {}
+        Fila { text: "Repetir la región en bucle"; onTriggered: roll.bucleRegion() }
+        Fila { text: "Ver todo"; onTriggered: roll.verTodo() }
     }
 
     // Cuantizar con fuerza, ventana y swing.
@@ -564,10 +673,21 @@ Rectangle {
     MouseArea {
         x: roll.x; y: roll.y; width: roll.width; height: roll.height
         hoverEnabled: true
-        onPressed: (m) => { vista.forceActiveFocus(); roll.presionar(m.x, m.y, m.modifiers) }
-        onPositionChanged: (m) => pressed ? roll.arrastrar(m.x, m.y, m.modifiers) : roll.mirar(m.x, m.y)
-        onReleased: roll.soltar()
-        onDoubleClicked: (m) => roll.doble(m.x, m.y)
+        acceptedButtons: Qt.LeftButton | Qt.RightButton
+        onPressed: (m) => {
+            vista.forceActiveFocus()
+            if (m.button === Qt.LeftButton) { roll.presionar(m.x, m.y, m.modifiers); return }
+            // Con el izquierdo apretado (arrastrando), el derecho no abre nada.
+            if (m.buttons & Qt.LeftButton) return
+            const q = roll.menuEn(m.x, m.y)
+            // Al lado del puntero: como el menú suele subir para entrar en la pantalla, si no
+            // quedaría debajo del mouse y se abriría solo uno de los submenús.
+            if (q === "nota") menuNota.popup(m.x + 8, m.y)
+            else if (q.length > 0) { menuVacio.enNotas = q === "vacio"; menuVacio.popup(m.x + 8, m.y) }
+        }
+        onPositionChanged: (m) => (pressedButtons & Qt.LeftButton) ? roll.arrastrar(m.x, m.y, m.modifiers) : roll.mirar(m.x, m.y)
+        onReleased: (m) => { if (m.button === Qt.LeftButton) roll.soltar() }
+        onDoubleClicked: (m) => { if (m.button === Qt.LeftButton) roll.doble(m.x, m.y) }
         onWheel: (r) => roll.rueda(r.x, r.y, r.angleDelta.x, r.angleDelta.y, r.modifiers)
         cursorShape: roll.cursor
     }
