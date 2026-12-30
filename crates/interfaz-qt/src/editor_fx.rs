@@ -13,27 +13,27 @@
 #[cxx_qt::bridge]
 pub mod qobject {
     unsafe extern "C++" {
-        include!("cxx-qt-lib/qpainter.h");
-        type QPainter = cxx_qt_lib::QPainter;
+        include!("interfaz-qt/src/pintor.h");
+        type Lista = crate::pintor::Lista;
         include!("cxx-qt-lib/qrect.h");
         type QRect = cxx_qt_lib::QRect;
     }
 
     unsafe extern "C++Qt" {
-        include!(<QtQuick/QQuickPaintedItem>);
-        type QQuickPaintedItem = crate::arreglo::qobject::QQuickPaintedItem;
+        include!("interfaz-qt/src/lienzo.h");
+        type Lienzo = crate::arreglo::qobject::Lienzo;
     }
 
     unsafe extern "RustQt" {
         #[qobject]
         #[qml_element]
-        #[base = QQuickPaintedItem]
+        #[base = Lienzo]
         #[qproperty(bool, master)]
         #[qproperty(i32, indice)]
         type EditorFx = super::EditorFxRust;
 
         #[cxx_override]
-        unsafe fn paint(self: Pin<&mut Self>, painter: *mut QPainter);
+        unsafe fn paint(self: Pin<&mut Self>, lista: *mut Lista);
         #[inherit]
         fn update(self: Pin<&mut Self>, rect: &QRect);
         #[inherit]
@@ -77,7 +77,7 @@ use crate::estado::{self, Estado};
 use crate::pintor::{self as pt, Pintor, con_alfa};
 use core::pin::Pin;
 use cxx_qt::CxxQtType;
-use cxx_qt_lib::{QPainter, QRect};
+use cxx_qt_lib::{QRect};
 use engine::FxKind;
 use engine::eq_pro::{self, BANDAS_EQ, POR_BANDA};
 use nucleo::efectos::{COLORES_EQ, eq_hz, eq_x};
@@ -148,8 +148,8 @@ impl qobject::EditorFx {
         }
     }
 
-    unsafe fn paint(self: Pin<&mut Self>, painter: *mut QPainter) {
-        let Some(mut p) = (unsafe { Pintor::de(painter) }) else { return };
+    unsafe fn paint(self: Pin<&mut Self>, lista: *mut crate::pintor::Lista) {
+        let Some(mut p) = (unsafe { Pintor::de(lista) }) else { return };
         let (w, h) = (self.width(), self.height());
         estado::con(|e| {
             let Some(f) = self.fx(e) else { return };

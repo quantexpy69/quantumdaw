@@ -2552,3 +2552,21 @@ puerto de QUANTUM con `aplaymidi`.
   altura, fuerza, largo, probabilidad, tiempo y elegir. Vale para todas las elegidas.
 - **Clic derecho en un lugar vacío:** crear una nota, pegar ahí, llevar el cursor, elegir todas, bucle.
 - La cuchilla corta donde se hace clic si la rejilla cae fuera de la nota.
+
+### Avance: maximizada, los gráficos y el selector van fluidos (30-12-2026)
+
+- **Causa:** cada vista era una sola imagen del tamaño de la ventana, dibujada con un núcleo. Con
+  cualquier cambio (el recuadro de elegir, mover una región, desplazar, zoom) se rehacía entera y se
+  copiaba entera a la tarjeta de video. Mientras suena no se notaba: ahí solo cambian franjas.
+- **Lienzo propio** (`lienzo.h`, `lienzo.cpp`), base de arreglo, piano roll, mixer y editores:
+  - la vista anota qué hay que dibujar; se reparte en cuadritos de 256 px;
+  - solo se rehacen los cuadritos cuyo contenido cambió, entre varios núcleos, y solo esos van a la
+    tarjeta de video;
+  - las ondas van por tramos (`Pintor::franja`), para que cada cuadrito dibuje lo suyo.
+- **Medido** a 3440×1440 con la GTX 1060, copia de «Contigo Soñé» (antes → ahora):
+  - recuadro de elegir: 15 → 59 cuadros por segundo (68 → 10 ms cada uno);
+  - desplazar: 13 → 51–56 (62 → 18 ms); con zoom, hasta 59; mover una región: 55–60;
+  - reproducir, con el piano roll a la vista: 9 → 5 ms cada uno.
+- La imagen es la misma: a escala 100 %, igual a la de antes en las seis pestañas probadas.
+- `QUANTUM_MEDIR=1` escribe también cómo va la ventana cada segundo (`CUADROS …`) y los dibujos de
+  más de 3 ms (`LIENZO …`). Guion: `maximizar` y `reproducir`.

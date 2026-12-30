@@ -12,7 +12,6 @@ Item {
         id: mixer
         anchors.fill: parent
         anchors.bottomMargin: barra.visible ? barra.height : 0
-        fillColor: "#151515"
         onWidthChanged: actualizar(false)
     }
     FrameAnimation { running: mixer.visible; onTriggered: mixer.actualizar(Motor.reproduciendo) }

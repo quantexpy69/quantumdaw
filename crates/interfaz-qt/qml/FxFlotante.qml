@@ -90,7 +90,6 @@ Window {
                 Layout.margins: 8
                 master: v.master
                 indice: v.indice
-                fillColor: "#101012"
                 FrameAnimation { running: grafico.visible; onTriggered: grafico.repintar() }
                 Component.onDestruction: grafico.dejar()
                 MouseArea {

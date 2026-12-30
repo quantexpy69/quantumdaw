@@ -4,8 +4,8 @@
 #[cxx_qt::bridge]
 pub mod qobject {
     unsafe extern "C++" {
-        include!("cxx-qt-lib/qpainter.h");
-        type QPainter = cxx_qt_lib::QPainter;
+        include!("interfaz-qt/src/pintor.h");
+        type Lista = crate::pintor::Lista;
         include!("cxx-qt-lib/qstring.h");
         type QString = cxx_qt_lib::QString;
         include!("cxx-qt-lib/qcolor.h");
@@ -13,20 +13,20 @@ pub mod qobject {
     }
 
     unsafe extern "C++Qt" {
-        include!(<QtQuick/QQuickPaintedItem>);
-        type QQuickPaintedItem = crate::arreglo::qobject::QQuickPaintedItem;
+        include!("interfaz-qt/src/lienzo.h");
+        type Lienzo = crate::arreglo::qobject::Lienzo;
     }
 
     unsafe extern "RustQt" {
         #[qobject]
         #[qml_element]
-        #[base = QQuickPaintedItem]
+        #[base = Lienzo]
         #[qproperty(QString, clave)]
         #[qproperty(QColor, color)]
         type IconoPista = super::IconoPistaRust;
 
         #[cxx_override]
-        unsafe fn paint(self: Pin<&mut Self>, painter: *mut QPainter);
+        unsafe fn paint(self: Pin<&mut Self>, lista: *mut Lista);
         #[inherit]
         fn width(self: &Self) -> f64;
         #[inherit]
@@ -49,7 +49,7 @@ impl cxx_qt::Constructor<()> for qobject::IconoPista {
 }
 
 use core::pin::Pin;
-use cxx_qt_lib::{QColor, QPainter, QString};
+use cxx_qt_lib::{QColor, QString};
 
 pub struct IconoPistaRust {
     clave: QString,
@@ -57,8 +57,8 @@ pub struct IconoPistaRust {
 }
 
 impl qobject::IconoPista {
-    unsafe fn paint(self: Pin<&mut Self>, painter: *mut QPainter) {
-        let Some(mut p) = (unsafe { crate::pintor::Pintor::de(painter) }) else { return };
+    unsafe fn paint(self: Pin<&mut Self>, lista: *mut crate::pintor::Lista) {
+        let Some(mut p) = (unsafe { crate::pintor::Pintor::de(lista) }) else { return };
         let c = self.color();
         let argb = 0xFF00_0000 | (c.red() as u32) << 16 | (c.green() as u32) << 8 | c.blue() as u32;
         let t = self.width().min(self.height());

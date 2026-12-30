@@ -33,7 +33,6 @@ Rectangle {
             id: editor
             Layout.fillWidth: true
             Layout.fillHeight: true
-            fillColor: "#131313"
         }
     }
     FrameAnimation { running: vista.visible; onTriggered: editor.actualizar(Motor.segundos) }

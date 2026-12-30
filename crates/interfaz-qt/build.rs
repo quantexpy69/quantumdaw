@@ -38,6 +38,8 @@ fn main() {
     ]))
     .files(["src/motor.rs", "src/cancion.rs", "src/arreglo.rs", "src/pintor.rs", "src/inspector.rs", "src/mixer.rs", "src/master.rs", "src/dispositivos.rs", "src/pianoroll.rs", "src/patron.rs", "src/editor_audio.rs", "src/biblioteca.rs", "src/editor_fx.rs", "src/metronomo.rs", "src/atajos.rs", "src/icono_pista.rs", "src/configuracion.rs", "src/diccionario.rs", "src/separador.rs", "src/exportador.rs", "src/convertidor.rs"])
     .cpp_file("src/pintor.cpp")
+    .cpp_file("src/lienzo.cpp")
+    .cpp_file("src/lienzo.h")
     .qt_module("Quick")
     .qt_module("QuickControls2")
     .build();

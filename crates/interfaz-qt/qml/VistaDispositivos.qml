@@ -115,7 +115,6 @@ Rectangle {
             height: t.height - 12
             master: Dispositivos.master
             indice: t.indice
-            fillColor: "#101012"
             FrameAnimation { running: editorG.visible && vista.visible; onTriggered: editorG.repintar() }
             MouseArea {
                 anchors.fill: parent

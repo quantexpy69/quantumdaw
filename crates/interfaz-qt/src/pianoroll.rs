@@ -20,8 +20,8 @@
 #[cxx_qt::bridge]
 pub mod qobject {
     unsafe extern "C++" {
-        include!("cxx-qt-lib/qpainter.h");
-        type QPainter = cxx_qt_lib::QPainter;
+        include!("interfaz-qt/src/pintor.h");
+        type Lista = crate::pintor::Lista;
         include!("cxx-qt-lib/qrect.h");
         type QRect = cxx_qt_lib::QRect;
         include!("cxx-qt-lib/qstring.h");
@@ -29,14 +29,14 @@ pub mod qobject {
     }
 
     unsafe extern "C++Qt" {
-        include!(<QtQuick/QQuickPaintedItem>);
-        type QQuickPaintedItem = crate::arreglo::qobject::QQuickPaintedItem;
+        include!("interfaz-qt/src/lienzo.h");
+        type Lienzo = crate::arreglo::qobject::Lienzo;
     }
 
     unsafe extern "RustQt" {
         #[qobject]
         #[qml_element]
-        #[base = QQuickPaintedItem]
+        #[base = Lienzo]
         #[qproperty(bool, hay)]
         #[qproperty(QString, titulo)]
         #[qproperty(i32, rejilla)]
@@ -55,7 +55,7 @@ pub mod qobject {
         type PianoRoll = super::PianoRollRust;
 
         #[cxx_override]
-        unsafe fn paint(self: Pin<&mut Self>, painter: *mut QPainter);
+        unsafe fn paint(self: Pin<&mut Self>, lista: *mut Lista);
         #[inherit]
         fn update(self: Pin<&mut Self>, rect: &QRect);
         #[inherit]
@@ -257,7 +257,7 @@ use crate::estado::{self, Estado};
 use crate::pintor::{self as pt, Pintor, con_alfa, mezcla, opaco};
 use core::pin::Pin;
 use cxx_qt::CxxQtType;
-use cxx_qt_lib::{QPainter, QRect, QString};
+use cxx_qt_lib::{QRect, QString};
 use engine::Note;
 use std::sync::Arc;
 
@@ -1480,10 +1480,10 @@ impl qobject::PianoRoll {
         }
     }
 
-    unsafe fn paint(self: Pin<&mut Self>, painter: *mut QPainter) {
+    unsafe fn paint(self: Pin<&mut Self>, lista: *mut crate::pintor::Lista) {
 
         let _medir = crate::medir::Medir::new("pianoroll.paint");
-        let Some(mut p) = (unsafe { Pintor::de(painter) }) else { return };
+        let Some(mut p) = (unsafe { Pintor::de(lista) }) else { return };
         let (w, h) = (self.width(), self.height());
         estado::con(|e| self.pintar(&mut p, e, w, h));
     }

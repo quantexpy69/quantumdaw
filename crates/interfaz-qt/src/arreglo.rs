@@ -19,8 +19,8 @@
 #[cxx_qt::bridge]
 pub mod qobject {
     unsafe extern "C++" {
-        include!("cxx-qt-lib/qpainter.h");
-        type QPainter = cxx_qt_lib::QPainter;
+        include!("interfaz-qt/src/pintor.h");
+        type Lista = crate::pintor::Lista;
         include!("cxx-qt-lib/qrect.h");
         type QRect = cxx_qt_lib::QRect;
         include!("cxx-qt-lib/qstring.h");
@@ -28,15 +28,15 @@ pub mod qobject {
     }
 
     unsafe extern "C++Qt" {
-        include!(<QtQuick/QQuickPaintedItem>);
+        include!("interfaz-qt/src/lienzo.h");
         #[qobject]
-        type QQuickPaintedItem;
+        type Lienzo;
     }
 
     unsafe extern "RustQt" {
         #[qobject]
         #[qml_element]
-        #[base = QQuickPaintedItem]
+        #[base = Lienzo]
         #[qproperty(f64, zoom)]
         #[qproperty(f64, desde)]
         #[qproperty(f64, despl)]
@@ -55,7 +55,7 @@ pub mod qobject {
         type Arreglo = super::ArregloRust;
 
         #[cxx_override]
-        unsafe fn paint(self: Pin<&mut Self>, painter: *mut QPainter);
+        unsafe fn paint(self: Pin<&mut Self>, lista: *mut Lista);
 
         #[inherit]
         fn update(self: Pin<&mut Self>, rect: &QRect);
@@ -134,7 +134,7 @@ use crate::estado::{self, Estado};
 use crate::pintor::{self as pt, Pintor, con_alfa, mezcla, opaco};
 use core::pin::Pin;
 use cxx_qt::CxxQtType;
-use cxx_qt_lib::{QPainter, QRect, QString};
+use cxx_qt_lib::{QRect, QString};
 use std::sync::atomic::Ordering::Relaxed;
 
 const COMPASES: f64 = 22.0;
@@ -567,10 +567,10 @@ impl qobject::Arreglo {
         }
     }
 
-    unsafe fn paint(self: Pin<&mut Self>, painter: *mut QPainter) {
+    unsafe fn paint(self: Pin<&mut Self>, lista: *mut crate::pintor::Lista) {
 
         let _medir = crate::medir::Medir::new("arreglo.paint");
-        let Some(mut p) = (unsafe { Pintor::de(painter) }) else { return };
+        let Some(mut p) = (unsafe { Pintor::de(lista) }) else { return };
         let (w, h) = (self.width(), self.height());
         estado::con(|e| self.pintar(&mut p, e, w, h));
     }
@@ -996,10 +996,7 @@ impl qobject::Arreglo {
                 arriba.extend([x, cy - (mx.min(1.0) as f64 * medio).max(0.5)]);
                 abajo.extend([x, cy + (-mn.max(-1.0) as f64 * medio).max(0.5)]);
             }
-            for j in (0..columnas).rev() {
-                arriba.extend([abajo[j * 2], abajo[j * 2 + 1]]);
-            }
-            p.poligono(&arriba, TOMA_ONDA);
+            p.franja(&arriba, &abajo, TOMA_ONDA);
         }
         rotulo(p, extremos.0, extremos.1);
     }
@@ -1299,10 +1296,7 @@ impl qobject::Arreglo {
                 abajo.extend([x, cy - (mn as f64 * g).clamp(-1.0, 1.0) * medio]);
                 x += 1.0;
             }
-            for i in (0..abajo.len() / 2).rev() {
-                arriba.extend([abajo[i * 2], abajo[i * 2 + 1]]);
-            }
-            p.poligono(&arriba, tinta);
+            p.franja(&arriba, &abajo, tinta);
             return;
         }
         let mut arriba = Vec::with_capacity(((z - a) as usize + 2) * 2);
@@ -1316,13 +1310,8 @@ impl qobject::Arreglo {
             arriba.extend([x, cy - alto.max(0.5)]);
             x += 1.0;
         }
-        let n = arriba.len() / 2;
-        let mut v = arriba.clone();
-        for i in (0..n).rev() {
-            let (px, py) = (arriba[i * 2], arriba[i * 2 + 1]);
-            v.extend([px, 2.0 * cy - py]);
-        }
-        p.poligono(&v, tinta);
+        let abajo: Vec<f64> = arriba.chunks_exact(2).flat_map(|v| [v[0], 2.0 * cy - v[1]]).collect();
+        p.franja(&arriba, &abajo, tinta);
     }
 
     #[allow(clippy::too_many_arguments)]

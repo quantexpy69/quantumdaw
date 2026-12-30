@@ -125,7 +125,6 @@ Item {
         anchors.leftMargin: vista.vertical ? herramientas.width : 0
         anchors.rightMargin: barraV.visible ? barraV.width : 0
         anchors.bottomMargin: barraH.height
-        fillColor: "#161616"
         onWidthChanged: repintar()
         onHeightChanged: repintar()
         onZoomChanged: repintar()
@@ -682,6 +681,8 @@ Item {
                     vista.Window.contentItem.grabToImage((r) => { r.saveToFile(archivo); console.log("captura:", archivo); guion.interval = 1; guion.start() })
                     return
                 }
+                else if (p[0] === "maximizar") vista.Window.window.showMaximized()
+                else if (p[0] === "reproducir") Motor.alternarReproducir()
                 else if (p[0] === "nivel") console.log("NIVEL " + Motor.nivel.toFixed(3))
                 else if (p[0] === "midi-ruteo") Inspector.ponerMidi(p[1], p.slice(2).join(" "))
                 else if (p[0] === "tocar") Motor.nota(n[0], n.length > 1 ? n[1] : 100)

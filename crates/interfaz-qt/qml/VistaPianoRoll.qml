@@ -185,7 +185,6 @@ Rectangle {
             id: roll
             Layout.fillWidth: true
             Layout.fillHeight: true
-            fillColor: "#141414"
             // Sin región: crearla en la pista de instrumento elegida (o pedir una).
             Column {
                 visible: !roll.hay
