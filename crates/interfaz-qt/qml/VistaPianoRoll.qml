@@ -10,6 +10,8 @@ Rectangle {
     color: Tema.fondo
     // Las teclas 1, 2 y 3 eligen la herramienta del piano roll cuando tiene el foco.
     function ponerHerramienta(h) { roll.ponerHerramienta(h) }
+    function tecla(t, mods) { return roll.tecla(t, mods) }
+    function verComienzo() { roll.verComienzo() }
     focus: visible
 
     ColumnLayout {

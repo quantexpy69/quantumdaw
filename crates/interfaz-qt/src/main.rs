@@ -10,6 +10,7 @@ mod biblioteca;
 mod botones;
 mod cancion;
 mod configuracion;
+mod convertidor;
 mod diccionario;
 mod separador;
 mod dispositivos;

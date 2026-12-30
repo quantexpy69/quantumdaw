@@ -67,7 +67,7 @@ fn texto(v: serde_json::Value) -> QString {
 }
 
 /// El nombre de una región: el de su archivo o, si no tiene, el de la pista.
-fn nombre_de(c: &engine::Clip, pista: &str) -> String {
+pub fn nombre_de(c: &engine::Clip, pista: &str) -> String {
     match &c.src {
         engine::Source::Audio(b) if !b.file.is_empty() => {
             let n = std::path::Path::new(&b.file).file_stem().map(|x| x.to_string_lossy().to_string()).unwrap_or_default();
@@ -78,7 +78,7 @@ fn nombre_de(c: &engine::Clip, pista: &str) -> String {
 }
 
 /// La región de audio elegida: (pista, región, nombre, audio del tramo).
-fn region_elegida(e: &estado::Estado) -> Option<(usize, usize, String, Vec<[f32; 2]>, u64)> {
+pub fn region_elegida(e: &estado::Estado) -> Option<(usize, usize, String, Vec<[f32; 2]>, u64)> {
     let (k, j) = e.region.get()?;
     let pistas = e.pistas.borrow();
     let c = pistas.get(k)?.clips.get(j)?;
@@ -239,8 +239,7 @@ fn colocar(e: &estado::Estado, nombre: &str, region: (usize, usize), pistas: Vec
             let mut p = nucleo::pista::Pista::nueva(format!("{pista} · {parte}"), color, nucleo::pista::TipoPista::Audio, vec![clip]);
             p.alto = alto;
             p.entrada = nucleo::pista::EntradaAudio::Ninguna;
-            todas.insert(donde, p);
-            donde += 1;
+            donde = nucleo::pista::insertar(&mut todas, donde, p) + 1;
         }
     }
     e.cambio();

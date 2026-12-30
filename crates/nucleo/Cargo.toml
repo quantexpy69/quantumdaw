@@ -17,3 +17,5 @@ chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 sevenz-rust2 = { version = "0.25.0", default-features = false, features = ["util", "bzip2", "ppmd", "deflate"] }
 zip = { version = "2.2.0", default-features = false, features = ["deflate"] }
 ort = "2.0.0-rc.15"
+# Convertir la batería en MIDI.
+rustfft = "6.4.1"

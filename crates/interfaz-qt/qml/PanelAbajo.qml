@@ -9,6 +9,7 @@ Rectangle {
     id: panel
     color: Tema.panel
     property int pestana: 5
+    function verNotas() { pianoRoll.verComienzo() }
     signal cerrar()
 
     readonly property var pestanas: [["Dispositivos", ""], ["Piano roll", ""], ["Patrón", ""], ["Audio", ""], ["Matizar", "Q4"], ["Mixer", ""], ["Master", ""], ["Teclado", ""]]
@@ -69,7 +70,7 @@ Rectangle {
             Layout.fillHeight: true
             currentIndex: panel.pestana
             VistaDispositivos {}
-            VistaPianoRoll {}
+            VistaPianoRoll { id: pianoRoll }
             VistaPatron {}
             VistaAudio {}
             Repeater {

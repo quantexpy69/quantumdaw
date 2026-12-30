@@ -291,6 +291,12 @@ Item {
             height: visible ? implicitHeight : 0
             onTriggered: { arreglo.accion("elegir-esta", ""); vista.comando("separar") }
         }
+        MenuItem {
+            text: "Convertir audio en MIDI…"
+            visible: arreglo.menuTexto !== "midi"
+            height: visible ? implicitHeight : 0
+            onTriggered: { arreglo.accion("elegir-esta", ""); vista.comando("a-midi") }
+        }
         MenuSeparator { visible: arreglo.menuTexto === "midi" }
         MenuItem { text: "Convertir MIDI a audio"; visible: arreglo.menuTexto === "midi"; height: visible ? implicitHeight : 0; onTriggered: arreglo.accion("a-audio", "efectos") }
         MenuItem { text: "Convertir MIDI a audio (sin efectos)"; visible: arreglo.menuTexto === "midi"; height: visible ? implicitHeight : 0; onTriggered: arreglo.accion("a-audio", "") }

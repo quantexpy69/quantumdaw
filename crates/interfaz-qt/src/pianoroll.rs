@@ -148,6 +148,10 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "verTodo"]
         fn ver_todo(self: Pin<&mut Self>);
+        /// Lo mismo, pero a lo largo muestra solo los primeros segundos.
+        #[qinvokable]
+        #[cxx_name = "verComienzo"]
+        fn ver_comienzo(self: Pin<&mut Self>);
         /// Barra de la nota: cambia lo elegido (nota más grave a `k` corriendo todas, fuerza, largo
         /// en una de `LARGOS`).
         #[qinvokable]
@@ -348,6 +352,8 @@ pub struct PianoRollRust {
     desde: f64,
     arriba: f64,
     fila: f64,
+    /// Falta encuadrar el comienzo de la región (ver `ver_comienzo`).
+    ver_comienzo: bool,
     elegidas: Vec<usize>,
     arrastre: Option<Arrastre>,
     copiadas: Vec<Note>,
@@ -1105,10 +1111,20 @@ impl qobject::PianoRoll {
         self.as_mut().set_seguir(si);
     }
 
-    fn ver_todo(mut self: Pin<&mut Self>) {
+    fn ver_todo(self: Pin<&mut Self>) {
+        self.encuadrar(u64::MAX);
+    }
+
+    fn ver_comienzo(mut self: Pin<&mut Self>) {
+        // Se hace en el próximo `actualizar`, cuando ya tomó la región nueva y su tamaño.
+        self.as_mut().rust_mut().ver_comienzo = true;
+    }
+
+    /// Ajusta la vista a las notas, con `tope` frames a lo largo como mucho.
+    fn encuadrar(mut self: Pin<&mut Self>, tope: u64) {
         let Some((v, _, ini, largo)) = estado::con(|e| self.notas(e)) else { return };
         let ancho = (self.width() - TECLADO).max(100.0);
-        let largo = largo.max(1) as f64;
+        let largo = (largo as u64).clamp(1, tope) as f64;
         self.as_mut().rust_mut().zoom = (ancho / (largo * 1.06)).clamp(1e-5, 1.0);
         self.as_mut().rust_mut().desde = ini as f64 - largo * 0.03;
         let (lo, hi) = v.iter().fold((i32::MAX, i32::MIN), |(a, b), (n, _)| (a.min(n.key as i32), b.max(n.key as i32)));
@@ -1362,6 +1378,11 @@ impl qobject::PianoRoll {
                 }
             }
             self.as_mut().redibujar();
+        }
+        if self.rust().ver_comienzo && self.height() > 0.0 {
+            self.as_mut().rust_mut().ver_comienzo = false;
+            let sr = estado::con(|e| e.sr()) as u64;
+            self.as_mut().encuadrar(12 * sr);
         }
         if *self.hay() != region.is_some() {
             self.as_mut().set_hay(region.is_some());

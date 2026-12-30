@@ -1107,7 +1107,7 @@ impl Estado {
                         r.gain = 0.0;
                     }
                     let donde = (k + 1).min(pistas.len());
-                    pistas.insert(donde, p);
+                    nucleo::pista::insertar(&mut pistas, donde, p);
                 }
                 self.cambio();
                 self.reconstruir();

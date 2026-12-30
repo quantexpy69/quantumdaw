@@ -104,6 +104,7 @@ ApplicationWindow {
             else if (c.startsWith("acordes:")) ventanaAcordes.abrirCon(c.substring(8))
             else if (c === "acordes-piano") ventanaAcordes.guitarra = false
             else if (c === "acordes-guitarra") ventanaAcordes.guitarra = true
+            else if (c === "a-midi") ventanaConvertir.abrir()
             else if (c === "separar") ventanaSeparar.abrir()
             else if (c.startsWith("separar:")) { const x = c.split(":"); ventanaSeparar.abrir(); ventanaSeparar.modelo = x[1]; Separador.separar(x[1], parseInt(x[2]), x[3] === "1") }
             else if (c === "acordes-escuchar") ventanaAcordes.escuchar()
@@ -139,6 +140,7 @@ ApplicationWindow {
     VentanaAcordes { id: ventanaAcordes }
     VentanaSeparar { id: ventanaSeparar }
     VentanaExportar { id: ventanaExportar }
+    VentanaConvertir { id: ventanaConvertir; onVerNotas: { ventana.comando("pestana:1"); Qt.callLater(abajo.verNotas) } }
     // Al cerrar con cambios sin guardar: guardar, cerrar sin guardar o seguir trabajando.
     property bool cerrarYa: false
     onClosing: (cierre) => {

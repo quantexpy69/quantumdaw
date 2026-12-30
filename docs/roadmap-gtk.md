@@ -2526,3 +2526,19 @@ puerto de QUANTUM con `aplaymidi`.
   perder la distancia entre ellas. Con Alt se copian todas. Se deshace de una vez.
 - Bajar o subir una región de pista ya no la corre en el tiempo por el imán.
 - Núcleo: `nucleo::seleccion`.
+
+### Avance: convertir audio en MIDI (30-12-2026)
+
+- **Clic derecho en un audio → Convertir audio en MIDI…:** una melodía (una nota por vez), acordes o
+  batería, con un control de menos a más notas. Las notas quedan en una pista nueva debajo del audio, que
+  sigue igual; «Ver las notas» abre el piano roll y «Probar de nuevo» la quita para cambiar los ajustes.
+- Melodías y acordes: modelo Basic Pitch (Apache 2.0, 230 KB, dentro del programa) con decodificación
+  propia: quita armónicos, separa notas repetidas y ajusta el comienzo de las notas. Batería: detector
+  propio de bombo, caja y platillos (36, 38 y 42).
+- Medido con las librerías instaladas (piano, guitarra, bajo, chelo, flauta): entre 91 y 100 % de las
+  notas con la sensibilidad del medio. En un bajo y una voz reales, 98 % coincide con el detector de tono
+  del motor donde los dos oyen nota. Tres minutos de audio: unos 3 segundos.
+- Límites: no pasa los deslizamientos de tono; con una mezcla completa conviene separar en pistas antes.
+- Insertar una pista en el medio (también al separar y al pasar MIDI a audio) ya no desvía las salidas y
+  los envíos de las de abajo. Ctrl+A vuelve a elegir todas las notas en el piano roll.
+- Núcleo: `nucleo::a_midi`.

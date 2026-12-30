@@ -382,13 +382,18 @@ fn error_ort(e: impl std::fmt::Display) -> String {
     format!("{e}")
 }
 
+/// El entorno de ONNX Runtime, uno solo para todo el programa.
+pub(crate) fn entorno() -> Result<&'static ort::environment::Environment, String> {
+    static ENTORNO: std::sync::OnceLock<Result<ort::environment::Environment, String>> = std::sync::OnceLock::new();
+    ENTORNO.get_or_init(|| ort::init().with_name("quantum").build().map_err(error_ort)).as_ref().map_err(|e| e.clone())
+}
+
 /// Separa audio a 44,1 kHz (estéreo) con el modelo: una pista por fuente, en el orden del modelo.
 /// `avance(fracción)` se llama tras cada ventana; devuelve Err("cancelada") si se cancela.
 pub fn separar_onnx(ruta: &std::path::Path, entrada: &[[f32; 2]], fuentes: usize, cancelar: &AtomicBool, mut avance: impl FnMut(f32)) -> Result<Vec<Vec<[f32; 2]>>, String> {
     use ort::session::Session;
     use ort::value::Tensor;
-    static ENTORNO: std::sync::OnceLock<Result<ort::environment::Environment, String>> = std::sync::OnceLock::new();
-    let entorno = ENTORNO.get_or_init(|| ort::init().with_name("quantum").build().map_err(error_ort)).as_ref().map_err(|e| e.clone())?;
+    let entorno = entorno()?;
     // Deja dos núcleos libres para que el audio y la interfaz sigan andando.
     let hilos = std::thread::available_parallelism().map_or(4, |n| n.get()).saturating_sub(2).max(1);
     let mut sesion = Session::builder(entorno)

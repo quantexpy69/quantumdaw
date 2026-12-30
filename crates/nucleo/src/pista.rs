@@ -576,6 +576,14 @@ pub fn mover_pistas(pistas: &mut Vec<Pista>, mover: &[usize], destino: usize) ->
     nuevo
 }
 
+/// Pone una pista nueva en `donde` y acomoda lo que apunta a otras (salidas, envíos y ruteo MIDI).
+/// Devuelve dónde quedó.
+pub fn insertar(pistas: &mut Vec<Pista>, donde: usize, p: Pista) -> usize {
+    pistas.push(p);
+    let ultima = pistas.len() - 1;
+    mover_pistas(pistas, &[ultima], donde.min(ultima))[ultima]
+}
+
 pub fn rutear_carpetas(pistas: &mut [Pista], carpetas: &[Carpeta]) {
     let buses: Vec<Option<usize>> = (0..carpetas.len()).map(|c| bus_de_carpeta(pistas, c)).collect();
     for (c, b) in buses.iter().enumerate() {
@@ -926,6 +934,24 @@ mod pruebas_carpetas {
         assert_eq!((p[1].carpeta, p[2].carpeta, p[3].carpeta), (Some(0), Some(1), None));
         quitar_carpeta(&mut p, &mut c, 0);
         assert_eq!((c.len(), p[1].carpeta, p[2].carpeta), (1, None, Some(0)));
+    }
+}
+
+#[cfg(test)]
+mod pruebas_insertar {
+    use super::*;
+
+    #[test]
+    fn los_envios_y_salidas_siguen_a_su_bus() {
+        let nueva = |n: &str| Pista::nueva(n.into(), 0, TipoPista::Audio, vec![]);
+        let mut v = vec![nueva("a"), nueva("b"), nueva("bus")];
+        v[2].bus = true;
+        v[0].salida = Some(2);
+        v[0].envios = vec![(2, 0.5)];
+        assert_eq!(insertar(&mut v, 1, nueva("nueva")), 1);
+        assert_eq!(v.iter().map(|p| p.nombre.as_str()).collect::<Vec<_>>(), ["a", "nueva", "b", "bus"]);
+        assert_eq!((v[0].salida, v[0].envios[0].0), (Some(3), 3));
+        assert_eq!(insertar(&mut v, 99, nueva("fin")), 4);
     }
 }
 

@@ -47,6 +47,8 @@ Desarrollo: **Ivan Cheaib — QUANTUM DAW** · [www.quantumdaw.com](https://www.
   se descargan desde el programa; cada una conserva su licencia.
 - **Separar en pistas con IA**: divide un audio en voz, batería, bajo y otros (4 partes), o también
   guitarra y piano (6 partes). Corre en tu computadora; solo descarga el modelo la primera vez.
+- **Convertir audio en MIDI**: clic derecho en un audio y las notas de una melodía, unos acordes o una
+  batería quedan en una pista MIDI nueva, listas para corregir en el piano roll.
 
 ![El secuenciador de pasos bajo el arreglo](capturas-qt/47-patron-probabilidad-y-condicion.png)
 
@@ -131,4 +133,4 @@ cargo test --release -p engine -p nucleo -p project
 
 ---
 
-© 2026 Ivan Cheaib — QUANTUM DAW. Código disponible bajo la [Business Source License 1.1](LICENSE): puedes leerlo, compilarlo, modificarlo y usar Quantum DAW para cualquier trabajo, incluido hacer y vender música; lo que no se permite es vender o distribuir el programa (o uno derivado) como producto o servicio. Cada versión pasa a [MPL-2.0](https://mozilla.org/MPL/2.0/) cuatro años después de publicarse, y las versiones hasta la 0.13.2 siguen bajo MPL-2.0. Los plugins QUANTUM Pro son propietarios: su código no está en este repositorio y se venden en [quantumdaw.com](https://www.quantumdaw.com); quien compila este código obtiene el DAW sin ellos. Los instrumentos de terceros conservan sus propias licencias; la fuente musical Bravura es de Steinberg bajo SIL Open Font License 1.1 (`assets/fuentes/OFL-Bravura.txt`). QUANTUM Voz Limpia usa [nnnoiseless](https://github.com/jneem/nnnoiseless) (derivado de RNNoise de Xiph.Org y Jean-Marc Valin) bajo licencia BSD de 3 cláusulas (`assets/licencias/BSD-nnnoiseless.txt`).
+© 2026 Ivan Cheaib — QUANTUM DAW. Código disponible bajo la [Business Source License 1.1](LICENSE): puedes leerlo, compilarlo, modificarlo y usar Quantum DAW para cualquier trabajo, incluido hacer y vender música; lo que no se permite es vender o distribuir el programa (o uno derivado) como producto o servicio. Cada versión pasa a [MPL-2.0](https://mozilla.org/MPL/2.0/) cuatro años después de publicarse, y las versiones hasta la 0.13.2 siguen bajo MPL-2.0. Los plugins QUANTUM Pro son propietarios: su código no está en este repositorio y se venden en [quantumdaw.com](https://www.quantumdaw.com); quien compila este código obtiene el DAW sin ellos. Los instrumentos de terceros conservan sus propias licencias; la fuente musical Bravura es de Steinberg bajo SIL Open Font License 1.1 (`assets/fuentes/OFL-Bravura.txt`). QUANTUM Voz Limpia usa [nnnoiseless](https://github.com/jneem/nnnoiseless) (derivado de RNNoise de Xiph.Org y Jean-Marc Valin) bajo licencia BSD de 3 cláusulas (`assets/licencias/BSD-nnnoiseless.txt`). Convertir audio en MIDI usa el modelo [Basic Pitch](https://github.com/spotify/basic-pitch) de Spotify bajo licencia Apache 2.0 (`assets/licencias/basic-pitch.txt`).
