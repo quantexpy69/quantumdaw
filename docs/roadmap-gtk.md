@@ -2601,4 +2601,5 @@ puerto de QUANTUM con `aplaymidi`.
 - Primero va una **batería completa** con las teclas habituales (36 bombo, 38 caja, 42/46 hi-hat…), con piezas del mismo juego siempre que se puede; el hi-hat cerrado apaga al abierto.
 - Después, **un instrumento por carpeta** con un sonido por tecla desde Do2 (hasta 64; las carpetas grandes se dividen). Las capas de fuerza y repeticiones de un golpe (`_v2_rr1`) van en una tecla. Los loops y sonidos largos paran al soltar.
 - El lector de SFZ respeta los nombres de archivo con dos espacios seguidos.
-- Probado con paquetes de prueba que tienen los nombres y carpetas reales y tonos adentro; falta escucharlos con los sonidos reales.
+- TR-808 probada con sus sonidos reales: en sus nombres «10» es el 100 % de la perilla (se ordena y se muestra así, «BD 50/100») y la batería usa el ajuste del medio. Los platillos y la percusión quedan de 4 a 10 dB detrás del bombo y la caja.
+- Stargate y The Libre Sample Pack se probaron con los nombres y carpetas reales y tonos adentro; falta escucharlos.

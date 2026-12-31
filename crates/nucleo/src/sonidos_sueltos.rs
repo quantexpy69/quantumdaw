@@ -53,8 +53,36 @@ fn sonidos(raiz: &Path) -> Vec<Sonido> {
             }
         }
     }
-    v.sort_by_cached_key(|s| (s.carpeta().to_lowercase(), natural(s.archivo())));
+    ordenar(&mut v);
     v
+}
+
+fn ordenar(v: &mut [Sonido]) {
+    v.sort_by_cached_key(|s| (s.carpeta().to_lowercase(), natural(s.archivo())));
+    for c in v.chunk_by_mut(|a, b| a.carpeta() == b.carpeta()) {
+        if c.iter().all(|s| perillas(s.archivo()).is_some()) {
+            c.sort_by_cached_key(|s| perillas(s.archivo()).map(|p| (p.0.to_string(), p.1)));
+        }
+    }
+}
+
+/// Las cajas de ritmos muestreadas dicen en el nombre cómo estaban sus perillas, de a dos cifras:
+/// «BD5010» es un bombo con la primera al 50 % y la segunda al 100 % (no entra «100»).
+fn perillas(archivo: &str) -> Option<(&str, Vec<u32>)> {
+    let i = archivo.find(|c: char| c.is_ascii_digit())?;
+    let (letras, cifras) = archivo.split_at(i);
+    if !(1..=3).contains(&i) || !letras.chars().all(|c| c.is_ascii_uppercase()) || !matches!(cifras.len(), 2 | 4) {
+        return None;
+    }
+    let valor = |c: &[u8]| match c {
+        b"00" => Some(0),
+        b"25" => Some(25),
+        b"50" => Some(50),
+        b"75" => Some(75),
+        b"10" => Some(100),
+        _ => None,
+    };
+    Some((letras, cifras.as_bytes().chunks(2).map(valor).collect::<Option<_>>()?))
 }
 
 /// Para ordenar «kick 2» antes que «kick 10».
@@ -144,6 +172,9 @@ fn pieza(s: &Sonido) -> Option<(u8, &'static str)> {
 /// Un nombre para leer: sin el autor («@…»), sin el número y el usuario de Freesound («123__ana__»)
 /// ni guiones bajos.
 fn legible(archivo: &str) -> String {
+    if let Some((letras, p)) = perillas(archivo) {
+        return format!("{letras} {}", p.iter().map(u32::to_string).collect::<Vec<_>>().join("/"));
+    }
     let t = archivo.split('@').next().filter(|t| !t.trim().is_empty()).unwrap_or(archivo);
     let mut partes = t.splitn(3, "__");
     let t = match (partes.next(), partes.next(), partes.next()) {
@@ -221,6 +252,15 @@ fn bateria(todos: &[Sonido]) -> Option<String> {
             46 => "group=2 off_by=1",
             _ => "group=0",
         };
+        // Los sonidos sueltos suelen venir todos al máximo: lo agudo queda detrás del bombo y la caja.
+        let volumen = match k {
+            36 | 38 => 0,
+            45 | 47 | 50 => -2,
+            37 | 39 | 62..=64 => -4,
+            70 => -10,
+            _ => -7,
+        };
+        let grupo = &format!("{grupo} volume={volumen}");
         tecla(&mut out, *k as usize, nombre, grupo, &BTreeMap::from([(0, vec![*s])]));
     }
     Some(out)
@@ -326,14 +366,17 @@ mod pruebas {
 
     #[test]
     fn bateria_e_instrumentos_por_carpeta() {
+        assert_eq!(legible("BD5010"), "BD 50/100");
+        assert_eq!(perillas("SD13"), None);
         let mut v: Vec<Sonido> = ["00", "10", "25", "50", "75"].iter().flat_map(|a| ["BD", "SD", "OH"].map(|p| s(&format!("tr-808/{}8/{p}{a}.WAV", p.to_lowercase()), 9))).collect();
         v.push(s("tr-808/ch8/CH.WAV", 9));
         v.extend((0..70).map(|i| s(&format!("tr-808/loops/l{i}.wav"), 9_000_000)));
         v.extend(["v1_rr1", "v1_rr2", "v2_rr1"].map(|c| s(&format!("tr-808/perc/Conga_{c}.wav"), 9)));
+        ordenar(&mut v);
         let i = instrumentos(&v);
         let nombres: Vec<&str> = i.iter().map(|x| x.0.as_str()).collect();
         assert_eq!(nombres, ["Batería completa", "Bombo", "Hi-hat cerrado", "loops (1 de 2)", "loops (2 de 2)", "Hi-hat abierto", "perc", "Caja"]);
-        assert!(i[0].1.contains("sample=tr-808/bd8/BD25.WAV") && i[0].1.contains("key=46 pitch_keytrack=0 group=2 off_by=1"));
+        assert!(i[0].1.contains("sample=tr-808/bd8/BD50.WAV") && i[0].1.contains("key=46 pitch_keytrack=0 group=2 off_by=1 volume=-7"));
         assert!(i[3].1.contains("no_loop"), "un loop se puede parar soltando la tecla");
         assert_eq!(i[6].1.matches("<group>").count(), 1, "las capas de un golpe van en una tecla");
         assert!(i[6].1.contains("lovel=1 hivel=63 seq_length=2 seq_position=2") && i[6].1.contains("lovel=64 hivel=127 seq_length=1"));
