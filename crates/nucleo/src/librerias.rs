@@ -115,7 +115,7 @@ pub const CATALOGO: [Paquete; 53] = [
         licencia: "CC-BY-4.0",
         credito: "Muldjord Kit por Lars Muldjord (DrumGizmo); conversión SFZ de kinwie (CC-BY-4.0)",
         categoria: "Baterías",
-        descripcion: "Batería Tama Superstar",
+        descripcion: "Batería completa Tama Superstar",
         url: "https://github.com/sfzinstruments/DrumGizmo.MuldjordKit/archive/fc165714974aa843125ce88597f341b31376e1d5.zip",
         bytes: 346255411,
     },
@@ -655,7 +655,16 @@ fn sfz_en(dir: &Path) -> Vec<PathBuf> {
 
 /// El .sfz principal de una librería instalada.
 pub fn sfz(id: &str) -> Option<PathBuf> {
-    sfz_en(&carpeta(id)).into_iter().next()
+    principal(sfz_en(&carpeta(id)))
+}
+
+/// El principal de una lista de .sfz (los menos profundos primero): el primero, salvo que al mismo
+/// nivel haya una carpeta «Stereo». Hay baterías que traen el kit completo ahí y, en otras carpetas,
+/// cada micrófono por separado.
+fn principal(archivos: Vec<PathBuf>) -> Option<PathBuf> {
+    let nivel = archivos.first()?.components().count();
+    let completo = archivos.iter().take_while(|p| p.components().count() == nivel).position(|p| p.parent().and_then(Path::file_name).is_some_and(|d| d.eq_ignore_ascii_case("stereo")));
+    archivos.into_iter().nth(completo.unwrap_or(0))
 }
 
 /// Cómo está puesta una librería en una pista: cuál de sus instrumentos (vacío: el primero), los
@@ -822,6 +831,13 @@ pub fn tamano(bytes: u64) -> String {
 #[cfg(test)]
 mod pruebas {
     use super::*;
+
+    #[test]
+    fn principal_es_el_kit_completo() {
+        let r = |v: &[&str]| principal(v.iter().map(PathBuf::from).collect()).unwrap();
+        assert_eq!(r(&["k/Multi/Ambience left.sfz", "k/Multi/Hihat.sfz", "k/Stereo/Kit.sfz"]), Path::new("k/Stereo/Kit.sfz"));
+        assert_eq!(r(&["01-pluck.sfz", "Stereo/otro.sfz"]), Path::new("01-pluck.sfz"));
+    }
 
     /// Instalación completa con un paquete local: descarga (curl con file://), descompresión y .sfz.
     #[test]

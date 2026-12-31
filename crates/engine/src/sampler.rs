@@ -43,6 +43,10 @@ struct Zone {
     /// Grupo de corte: una nota de un grupo apaga las voces cuyo `off_by` es ese grupo (hi-hat).
     group: u32,
     off_by: u32,
+    /// Segundos que tarda en apagarse al cortarla otra (`off_time`; 0 = casi al instante).
+    apagado: f32,
+    /// Golpes de la misma tecla que pueden sonar a la vez (`note_polyphony`; 0 = sin límite).
+    golpes: u16,
     /// Semitonos por tecla (`pitch_keytrack` / 100; 0 = suena igual en todas las teclas) y afinación
     /// fija en semitonos.
     keytrack: f32,
@@ -234,7 +238,18 @@ impl Sampler {
             let mut sfz = leer_sfz(&preprocesar(&text, dir, &mut HashMap::new(), 0));
             ofrece = sfz.controles();
             sfz.cc.extend(controles.iter().map(|(&n, &v)| (n as usize, v.clamp(0.0, 127.0))));
-            (sfz.activas(), sfz.key_names)
+            let activas = sfz.activas();
+            // Las teclas sin nombre toman el de su grupo («Snare», «Tom1»), si es de una sola tecla.
+            for r in &activas {
+                let Some(nombre) = r.get("group_label").map(|n| n.replace('_', " ")).filter(|n| !n.trim().is_empty()) else { continue };
+                let tecla = r.get("key").or(r.get("lokey").filter(|k| r.get("hikey") == Some(k))).and_then(|k| note(k)).filter(|k| (0.0..128.0).contains(k));
+                if let Some(k) = tecla.map(|k| k as u8)
+                    && !sfz.key_names.iter().any(|n| n.0 == k)
+                {
+                    sfz.key_names.push((k, nombre));
+                }
+            }
+            (activas, sfz.key_names)
         };
         let mut s = Self::con_regiones(path, &regions, key_names, rate, previo)?;
         s.controles = ofrece;
@@ -248,13 +263,7 @@ impl Sampler {
         let mut recortes: HashMap<(String, usize), Pcm> = HashMap::new();
         let mut zones = vec![];
         for r in regions {
-            let Some(sample) = r.get("sample") else {
-                continue;
-            };
-            if r.get("trigger").is_some_and(|t| t != "attack") {
-                continue;
-            }
-            let file = format!("{}{}", r.get("default_path").map_or("", |s| s.as_str()), sample).replace('\\', "/");
+            let Some(file) = archivo_de(r) else { continue };
             let Some(entera) = cache.get(&file).cloned() else { continue };
             let num = |k: &str, d: f32| r.get(k).and_then(|v| v.parse::<f32>().ok()).unwrap_or(d);
             // Inicio y fin de la muestra (offset/end): se usa solo ese tramo.
@@ -298,6 +307,8 @@ impl Sampler {
                 one_shot: r.get("loop_mode").is_some_and(|m| m == "one_shot"),
                 group: num("group", 0.0) as u32,
                 off_by: num("off_by", 0.0) as u32,
+                apagado: num("off_time", 0.0).clamp(0.0, 10.0),
+                golpes: num("note_polyphony", 0.0).clamp(0.0, 1000.0) as u16,
                 keytrack: num("pitch_keytrack", 100.0) / 100.0,
                 afinacion: num("transpose", 0.0) + num("tune", 0.0) / 100.0,
                 turnos: num("seq_length", 1.0).clamp(1.0, 1000.0) as u16,
@@ -320,11 +331,17 @@ impl Sampler {
     }
 }
 
+/// Muestra sin sonido: la usan las teclas que solo apagan otras (agarrar un platillo con la mano).
+const SILENCIO: &str = "*silence";
+
 /// El archivo de muestra de una región (con su `default_path`), si es de las que suenan al tocar.
 fn archivo_de(r: &HashMap<String, String>) -> Option<String> {
     let sample = r.get("sample")?;
     if r.get("trigger").is_some_and(|t| t != "attack") {
         return None;
+    }
+    if sample == SILENCIO {
+        return Some(SILENCIO.into());
     }
     Some(format!("{}{}", r.get("default_path").map_or("", |s| s.as_str()), sample).replace('\\', "/"))
 }
@@ -354,7 +371,8 @@ fn decodificar_todas(dir: &Path, regions: &[HashMap<String, String>], rate: u32,
                 loop {
                     let i = siguiente.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     let Some(file) = archivos.get(i) else { break };
-                    let r = decode(&dir.join(file), rate).map(|frames| -> Pcm { Arc::new(frames.iter().map(|s| [(s[0].clamp(-1.0, 1.0) * 32767.0) as i16, (s[1].clamp(-1.0, 1.0) * 32767.0) as i16]).collect()) });
+                    let leida = if file == SILENCIO { Ok(vec![[0.0; 2]]) } else { decode(&dir.join(file), rate) };
+                    let r = leida.map(|frames| -> Pcm { Arc::new(frames.iter().map(|s| [(s[0].clamp(-1.0, 1.0) * 32767.0) as i16, (s[1].clamp(-1.0, 1.0) * 32767.0) as i16]).collect()) });
                     if let Ok(mut v) = resultados.lock() {
                         v.push((file.clone(), r));
                     }
@@ -377,43 +395,66 @@ fn decodificar_todas(dir: &Path, regions: &[HashMap<String, String>], rate: u32,
 }
 
 /// Resuelve `#include "archivo"` (relativo a la carpeta del .sfz principal, como hacen las
-/// librerías) y `#define $NOMBRE valor` (cambia `$NOMBRE` en lo que sigue).
+/// librerías) y `#define $NOMBRE valor` (cambia `$NOMBRE` en lo que sigue). Puede haber varios en un
+/// renglón, también después de un encabezado (`<group> #include "a.txt"`).
 fn preprocesar(text: &str, dir: &Path, defs: &mut HashMap<String, String>, nivel: usize) -> String {
     let mut out = String::with_capacity(text.len());
     for linea in text.lines() {
-        let t = linea.trim_start();
-        if let Some(resto) = t.strip_prefix("#define") {
-            let mut partes = resto.split_whitespace();
-            if let (Some(k), Some(v)) = (partes.next(), partes.next()) {
-                defs.insert(k.to_string(), v.to_string());
-            }
-            continue;
-        }
-        if let Some(resto) = t.strip_prefix("#include") {
-            let nombre = resto.trim().trim_matches('"').replace('\\', "/");
-            if nivel < 16
-                && let Ok(sub) = std::fs::read_to_string(dir.join(&nombre))
-            {
-                out.push_str(&preprocesar(&sub, dir, defs, nivel + 1));
-                out.push('\n');
-            }
-            continue;
-        }
-        let mut l = linea.to_string();
-        if l.contains('$') {
-            // Los nombres más largos primero ($VEL10 antes que $VEL1).
-            let mut claves: Vec<&String> = defs.keys().collect();
-            claves.sort_by_key(|k| std::cmp::Reverse(k.len()));
-            for k in claves {
-                if l.contains(k.as_str()) {
-                    l = l.replace(k.as_str(), &defs[k]);
+        // Los comentarios no se tocan (de ahí salen los nombres de las teclas).
+        let (mut resto, comentario) = linea.split_at(linea.find("//").unwrap_or(linea.len()));
+        while let Some(i) = [resto.find("#include"), resto.find("#define")].into_iter().flatten().min() {
+            expandir(&resto[..i], defs, 0, &mut out);
+            if let Some(d) = resto[i..].strip_prefix("#define") {
+                let d = d.trim_start();
+                let (k, d) = d.split_at(d.find(char::is_whitespace).unwrap_or(d.len()));
+                let d = d.trim_start();
+                let (v, d) = d.split_at(d.find(char::is_whitespace).unwrap_or(d.len()));
+                if k.len() > 1 && !v.is_empty() {
+                    defs.insert(k.to_string(), v.to_string());
                 }
+                resto = d;
+            } else {
+                let d = resto[i + "#include".len()..].trim_start();
+                let (nombre, d) = match d.strip_prefix('"') {
+                    Some(d) => d.split_once('"').unwrap_or((d, "")),
+                    None => (d.trim_end(), ""),
+                };
+                if nivel < 16
+                    && let Ok(sub) = std::fs::read(dir.join(nombre.replace('\\', "/")))
+                {
+                    out.push('\n');
+                    out.push_str(&preprocesar(&String::from_utf8_lossy(&sub), dir, defs, nivel + 1));
+                }
+                resto = d;
             }
         }
-        out.push_str(&l);
+        expandir(resto, defs, 0, &mut out);
+        out.push_str(comentario);
         out.push('\n');
     }
     out
+}
+
+/// Escribe `t` en `out` con cada `$NOMBRE` cambiado por su valor: gana el nombre más largo ($VEL10
+/// antes que $VEL1), y un valor puede traer otros nombres.
+fn expandir(t: &str, defs: &HashMap<String, String>, nivel: usize, out: &mut String) {
+    let mut resto = t;
+    while let Some(i) = resto.find('$') {
+        out.push_str(&resto[..i]);
+        resto = &resto[i..];
+        let fin = resto[1..].find(|c: char| !c.is_ascii_alphanumeric() && c != '_').map_or(resto.len(), |f| f + 1);
+        match (2..=fin).rev().find_map(|n| Some((n, defs.get(&resto[..n])?))) {
+            Some((n, v)) if nivel < 8 => {
+                expandir(v, defs, nivel + 1, out);
+                resto = &resto[n..];
+            }
+            _ => {
+                out.push('$');
+                resto = &resto[1..];
+            }
+        }
+    }
+    out.push_str(resto);
 }
 
 type Opciones = HashMap<String, String>;
@@ -485,7 +526,8 @@ fn leer_sfz(text: &str) -> Sfz {
     for line in text.lines() {
         let line = line.trim();
         if let Some(c) = line.strip_prefix("//").filter(|c| !c.starts_with('+')) {
-            comment = c.trim().to_string();
+            // (Los renglones de adorno, «-----», no nombran nada.)
+            comment = c.trim().trim_matches(['-', '=', '*', '/']).trim().to_string();
             continue;
         }
         let line = line.split("//").next().unwrap_or("");
@@ -600,7 +642,8 @@ impl Sfz {
                 return true;
             };
             let (Ok(n), Ok(v)) = (resto.parse::<usize>(), v.parse::<f32>()) else { return true };
-            if n >= CC_DE_NOTA && !self.cc.contains_key(&n) {
+            // La presión del teclado (129 y 130) está en cero hasta que se apriete.
+            if n >= CC_DE_NOTA && !matches!(n, 129 | 130) && !self.cc.contains_key(&n) {
                 return true;
             }
             let cc = self.valor_cc(n);
@@ -873,12 +916,27 @@ impl Sampler {
                 let ataque_nota = st.cc_attack.take().map_or(0.0, crate::ataque_ms);
                 for &zone in &capas[..n] {
                     let z = &self.zones[zone];
-                    // Grupo de corte: el hi-hat cerrado apaga al abierto (con un fundido muy corto).
+                    // Grupo de corte: el hi-hat cerrado apaga al abierto (con un fundido muy corto, o con
+                    // el que pide la región). Las capas de este mismo golpe no se apagan entre ellas.
+                    let apagar = |v: &mut Voice| {
+                        let t = self.zones[v.zone].apagado;
+                        (v.releasing, v.rel) = (true, if t > 0.0 { (-6.9 / (t * sr)).exp() } else { (-1.0 / (0.004 * sr)).exp() });
+                    };
+                    let reloj = st.clock;
                     if z.group > 0 {
-                        let rapido = (-1.0 / (0.004 * sr)).exp();
-                        for v in st.voices.iter_mut().filter(|v| v.active && self.zones[v.zone].off_by == z.group) {
-                            (v.releasing, v.rel) = (true, rapido);
+                        st.voices.iter_mut().filter(|v| v.active && v.age != reloj && self.zones[v.zone].off_by == z.group).for_each(apagar);
+                    }
+                    // Límite de golpes por tecla: se apaga el más viejo (con todos sus micrófonos).
+                    if z.golpes > 0 {
+                        let mia = |v: &Voice| v.active && !v.releasing && v.age != reloj && v.key == e[1] && self.zones[v.zone].group == z.group;
+                        let mut limite = reloj;
+                        for _ in 0..z.golpes {
+                            limite = st.voices.iter().filter(|v| mia(v) && v.age < limite).map(|v| v.age).max().unwrap_or(0);
+                            if limite == 0 {
+                                break;
+                            }
                         }
+                        st.voices.iter_mut().filter(|v| mia(v) && v.age <= limite).for_each(apagar);
                     }
                     let slot = (0..VOICES).find(|&i| !st.voices[i].active).unwrap_or_else(|| (0..VOICES).min_by_key(|&i| st.voices[i].age).unwrap_or(0));
                     let vel_gain = z.curva.as_ref().map_or_else(|| (1.0 - z.veltrack) + z.veltrack * (vel as f32 / 127.0).powi(2), |c| c[vel as usize]);
@@ -1030,6 +1088,43 @@ mod pruebas_bateria {
         let mut out = vec![[0f32; 2]; 4800];
         s.render(&mut out, &[(0, [0x90, 100, 127])], 48_000.0, true, 24_000, true);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Una batería repartida en archivos, con varios `#include` y `#define` por renglón, un límite de
+    /// golpes por tecla y una tecla muda que apaga el platillo.
+    #[test]
+    fn bateria_en_partes_con_apagado() {
+        let dir = std::env::temp_dir().join(format!("qdaw-partes-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("Stereo")).unwrap();
+        std::fs::create_dir_all(dir.join("Data")).unwrap();
+        wav(&dir.join("a.wav"), 48_000);
+        std::fs::write(dir.join("Data/macro.txt"), "#define $tom 45  #define $platillo 49\n#define $ext wav\n#define $dir ..\n<control>\ndefault_path=$dir/\n").unwrap();
+        std::fs::write(dir.join("Data/global.txt"), "<global>\nloop_mode=one_shot\n").unwrap();
+        std::fs::write(dir.join("Data/tom.txt"), "<group> #include \"../Data/region.txt\"\n").unwrap();
+        std::fs::write(dir.join("Data/region.txt"), "//-------\n#define $n Tom\ngroup_label=$n\ngroup=1 note_polyphony=1\nkey=$tom\n<region> sample=a.$ext\n<region> sample=a.$ext pan=100").unwrap();
+        std::fs::write(
+            dir.join("Data/platillo.txt"),
+            "<group> key=$platillo group=2 off_by=3 off_time=0.05\n<region> sample=a.$ext\n<group> group=3 sample=*silence\n<region> key=$platillo locc130=127 hicc130=127\n<region> key=62",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("Stereo/k.sfz"),
+            "#include \"../Data/macro.txt\"\n#include \"../Data/global.txt\" #include \"../Data/tom.txt\"\n#include \"../Data/global.txt\" #include \"../Data/platillo.txt\"\n",
+        )
+        .unwrap();
+        let s = Sampler::load(&dir.join("Stereo/k.sfz"), 48_000).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
+        assert_eq!(s.zones.len(), 4, "dos capas del tom, el platillo y la tecla que lo apaga");
+        assert!(s.zones.iter().all(|z| z.one_shot), "todas heredan lo global");
+        assert_eq!(s.key_names, [(45, "Tom".to_string())]);
+        let toca = |n: u8| {
+            s.render(&mut vec![[0f32; 2]; 4800], &[(0, [0x90, n, 120])], 48_000.0, true, 0, false);
+            s.voces_activas()
+        };
+        assert_eq!(toca(45), 2);
+        assert_eq!(toca(45), 2, "el segundo golpe apaga al primero, no a su propia capa");
+        assert_eq!(toca(49), 3);
+        assert_eq!(toca(62), 2, "la tecla muda apaga el platillo y no el tom");
     }
 
     /// Una librería que trae varios instrumentos y elige uno con un control, con las teclas en

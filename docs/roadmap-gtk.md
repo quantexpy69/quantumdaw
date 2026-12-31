@@ -2585,3 +2585,12 @@ puerto de QUANTUM con `aplaymidi`.
 - **Controles**: los que nombra la librería (`label_ccN`) y tienen efecto: listas para elegir, botones de encendido y perillas. El sonido se rearma en otro hilo, reutilizando las muestras ya leídas (6 a 170 ms).
 - Todo se guarda en la canción (`libreria:id|p=archivo|100=5|v=0.8`), también el volumen de la librería, y se puede deshacer.
 - Frankensnare y The Hat With The Phat aclaran en el catálogo que no son baterías completas.
+
+### Avance: baterías completas (Muldjord Kit y parecidas) (31-12-2026)
+
+- **Muldjord Kit** no cargaba: sus archivos traen varios `#include` y `#define` por renglón y solo se leía el primero. Ahora suena entera (bombos, caja, 4 toms, hi-hat, platillos), también al reabrir la canción.
+- Una librería con el kit completo en «Stereo» y cada micrófono aparte abre el kit completo (Muldjord Kit, DRS Kit, Naked Drums); antes abría un solo micrófono.
+- Las teclas sin nombre toman el de su grupo («Snare», «Tom1»), y las líneas de adorno ya no cuentan como nombres.
+- El lector entiende además `note_polyphony`, `off_time` y `*silence` (las teclas que apagan un platillo). Las capas de un mismo golpe ya no se cortan entre ellas. En Osiris Piano, repetir una tecla ya no acumula golpes.
+- `probar_sfz` toca las 128 teclas a tres fuerzas y muestra nombre, nivel y duración.
+- Pendiente: TR-808, Stargate Sample Pack y The Libre Sample Pack no traen `.sfz` y no se pueden usar como instrumento.
