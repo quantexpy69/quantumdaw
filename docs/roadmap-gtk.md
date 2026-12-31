@@ -2593,4 +2593,12 @@ puerto de QUANTUM con `aplaymidi`.
 - Las teclas sin nombre toman el de su grupo («Snare», «Tom1»), y las líneas de adorno ya no cuentan como nombres.
 - El lector entiende además `note_polyphony`, `off_time` y `*silence` (las teclas que apagan un platillo). Las capas de un mismo golpe ya no se cortan entre ellas. En Osiris Piano, repetir una tecla ya no acumula golpes.
 - `probar_sfz` toca las 128 teclas a tres fuerzas y muestra nombre, nivel y duración.
-- Pendiente: TR-808, Stargate Sample Pack y The Libre Sample Pack no traen `.sfz` y no se pueden usar como instrumento.
+- TR-808, Stargate Sample Pack y The Libre Sample Pack no traen `.sfz`: ver el avance siguiente.
+
+### Avance: los paquetes de sonidos sueltos se arman solos (31-12-2026)
+
+- **TR-808**, **Stargate Sample Pack** y **The Libre Sample Pack** no traen `.sfz` y daban error al instalarse. Ahora QUANTUM reparte sus sonidos en las teclas al instalarlos (`crates/nucleo/src/sonidos_sueltos.rs`).
+- Primero va una **batería completa** con las teclas habituales (36 bombo, 38 caja, 42/46 hi-hat…), con piezas del mismo juego siempre que se puede; el hi-hat cerrado apaga al abierto.
+- Después, **un instrumento por carpeta** con un sonido por tecla desde Do2 (hasta 64; las carpetas grandes se dividen). Las capas de fuerza y repeticiones de un golpe (`_v2_rr1`) van en una tecla. Los loops y sonidos largos paran al soltar.
+- El lector de SFZ respeta los nombres de archivo con dos espacios seguidos.
+- Probado con paquetes de prueba que tienen los nombres y carpetas reales y tonos adentro; falta escucharlos con los sonidos reales.

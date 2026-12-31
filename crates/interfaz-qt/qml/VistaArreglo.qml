@@ -638,6 +638,7 @@ Item {
                 else if (p[0] === "comando") vista.comando(p[1])
                 else if (p[0] === "importar") Cancion.importarArchivos(p.slice(1).join(" "))
                 else if (p[0] === "usar-libreria") Biblioteca.usarLibreria(p[1])
+                else if (p[0] === "descargar-libreria") Biblioteca.descargarLibreria(p[1], true)
                 else if (p[0] === "abrir-instrumento") { vista.abrirInstrumento(); guion.flotante = null }
                 else if (p[0] === "flotante-instrumento") guion.flotante = Qt.createComponent("qrc:/qt/qml/Quantum/qml/FxFlotante.qml").createObject(null, { indice: -1 })
                 else if (p[0] === "sonido-carril") Patron.ponerSonido(n[0], p.slice(2).join(" "))

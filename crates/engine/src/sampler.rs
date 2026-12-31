@@ -533,7 +533,14 @@ fn leer_sfz(text: &str) -> Sfz {
         let line = line.split("//").next().unwrap_or("");
         let mut last: Option<String> = None;
         // `<curve>curve_index=1`: un encabezado puede ir pegado a lo que sigue.
-        for tok in line.replace('<', " <").replace('>', "> ").split_whitespace() {
+        // Los espacios de más se cuentan: un archivo puede tener dos seguidos en el nombre.
+        let mut espacios = 0;
+        for tok in line.replace('<', " <").replace('>', "> ").split(char::is_whitespace) {
+            espacios += 1;
+            if tok.is_empty() {
+                continue;
+            }
+            let espacios = " ".repeat(std::mem::take(&mut espacios));
             if let Some(h) = tok.strip_prefix('<').and_then(|t| t.strip_suffix('>')) {
                 cerrar(&header, &mut current, &mut sfz);
                 header = h.to_string();
@@ -549,7 +556,7 @@ fn leer_sfz(text: &str) -> Sfz {
                 last = Some(k.to_string());
             } else if let Some(k) = &last {
                 // Valores con espacios (rutas de muestras).
-                current.entry(k.clone()).and_modify(|v| *v = format!("{v} {tok}"));
+                current.entry(k.clone()).and_modify(|v| *v = format!("{v}{espacios}{tok}"));
             }
         }
     }
@@ -1098,10 +1105,11 @@ mod pruebas_bateria {
         std::fs::create_dir_all(dir.join("Stereo")).unwrap();
         std::fs::create_dir_all(dir.join("Data")).unwrap();
         wav(&dir.join("a.wav"), 48_000);
+        wav(&dir.join("b  1.wav"), 48_000);
         std::fs::write(dir.join("Data/macro.txt"), "#define $tom 45  #define $platillo 49\n#define $ext wav\n#define $dir ..\n<control>\ndefault_path=$dir/\n").unwrap();
         std::fs::write(dir.join("Data/global.txt"), "<global>\nloop_mode=one_shot\n").unwrap();
         std::fs::write(dir.join("Data/tom.txt"), "<group> #include \"../Data/region.txt\"\n").unwrap();
-        std::fs::write(dir.join("Data/region.txt"), "//-------\n#define $n Tom\ngroup_label=$n\ngroup=1 note_polyphony=1\nkey=$tom\n<region> sample=a.$ext\n<region> sample=a.$ext pan=100").unwrap();
+        std::fs::write(dir.join("Data/region.txt"), "//-------\n#define $n Tom\ngroup_label=$n\ngroup=1 note_polyphony=1\nkey=$tom\n<region> sample=a.$ext\n<region> sample=b  1.$ext pan=100").unwrap();
         std::fs::write(
             dir.join("Data/platillo.txt"),
             "<group> key=$platillo group=2 off_by=3 off_time=0.05\n<region> sample=a.$ext\n<group> group=3 sample=*silence\n<region> key=$platillo locc130=127 hicc130=127\n<region> key=62",

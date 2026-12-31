@@ -170,7 +170,7 @@ pub const CATALOGO: [Paquete; 53] = [
         licencia: "CC0-1.0",
         credito: "",
         categoria: "Baterías",
-        descripcion: "Caja de ritmos TR-808 muestreada en varios ajustes",
+        descripcion: "Caja de ritmos TR-808: la batería completa y cada pieza en varios ajustes",
         url: "https://github.com/tidalcycles/sounds-tr808-fischer/archive/85fbecf1bec32553395625ea659e2a56dfd7c0e1.zip",
         bytes: 7514792,
     },
@@ -588,7 +588,7 @@ pub const CATALOGO: [Paquete; 53] = [
         licencia: "CC0-1.0",
         credito: "",
         categoria: "Variado",
-        descripcion: "Baterías, sintes, loops e instrumentos",
+        descripcion: "Sonidos sueltos: una batería completa y un instrumento por carpeta",
         url: "https://github.com/stargatedaw/stargate-sample-pack/archive/dbfd6ec52d4ed53b60bdbea5fc6adf295127c027.zip",
         bytes: 197458267,
     },
@@ -599,7 +599,7 @@ pub const CATALOGO: [Paquete; 53] = [
         licencia: "CC0-1.0",
         credito: "",
         categoria: "Variado",
-        descripcion: "Baterías, sintes, acordes, voces y efectos",
+        descripcion: "Sonidos sueltos (sintes, acordes, voces, efectos): una batería completa y un instrumento por carpeta",
         url: "https://github.com/TheSmallTeaBoi/the-libre-sample-pack/archive/23c02341707128162fc875e622f41b6af921fed3.zip",
         bytes: 378863318,
     },
@@ -808,8 +808,9 @@ pub fn instalar(p: &'static Paquete) -> Arc<Mutex<Descarga>> {
                     .map_err(|e| format!("no se pudo descomprimir: {e}"))?;
             }
             let _ = std::fs::remove_file(&zip);
-            if sfz_en(&destino).is_empty() {
-                return Err("el paquete no trae ningún archivo .sfz".into());
+            // Un paquete de sonidos sueltos: se reparten en las teclas.
+            if sfz_en(&destino).is_empty() && crate::sonidos_sueltos::armar(&destino).map_err(|e| format!("no se pudo preparar: {e}"))? == 0 {
+                return Err("el paquete no trae sonidos que QUANTUM pueda usar".into());
             }
             Ok(())
         })();

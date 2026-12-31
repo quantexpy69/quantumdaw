@@ -27,6 +27,7 @@ pub mod presets_pista;
 pub mod proyecto;
 pub mod seleccion;
 pub mod separar;
+mod sonidos_sueltos;
 pub mod masterizacion;
 pub mod acordes;
 pub mod afinacion_guardada;
