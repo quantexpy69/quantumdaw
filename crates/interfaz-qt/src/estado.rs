@@ -933,6 +933,8 @@ impl Estado {
             let nombre = nucleo::librerias::CATALOGO.iter().find(|p| p.id == id).map_or(id.clone(), |p| p.nombre.to_string());
             match r {
                 Ok(s) => {
+                    // Una librería de pocas teclas (una caja): se dice cuáles son, o parece que no suena.
+                    let teclas = s.rango().filter(|(lo, hi)| hi - lo < 24).map_or(String::new(), |(lo, hi)| format!(": suena de {} a {}", crate::patron::nombre_nota(lo), crate::patron::nombre_nota(hi)));
                     self.paso(false);
                     if let Some(p) = self.pistas.borrow_mut().get_mut(k) {
                         p.sampler = Some(Arc::new(s));
@@ -944,7 +946,7 @@ impl Estado {
                     }
                     self.cambio();
                     self.reconstruir();
-                    self.avisar(format!("«{nombre}» en la pista"));
+                    self.avisar(format!("«{nombre}» en la pista{teclas}"));
                 }
                 Err(t) => self.avisar(format!("No se pudo cargar «{nombre}»: {t}")),
             }

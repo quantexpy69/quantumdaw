@@ -9,9 +9,9 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-const VOICES: usize = 32;
+const VOICES: usize = 96;
 /// Capas que puede disparar una misma nota (regiones que coinciden en tecla, fuerza y azar).
-const CAPAS: usize = 8;
+const CAPAS: usize = 24;
 
 /// Muestra en 16 bits (la mitad de memoria que f32; las bibliotecas pesan cientos de MB).
 type Pcm = Arc<Vec<[i16; 2]>>;
@@ -19,6 +19,8 @@ type Pcm = Arc<Vec<[i16; 2]>>;
 #[derive(Clone)]
 struct Zone {
     data: Pcm,
+    /// Desde qué muestra empieza (`offset`): así las regiones comparten la grabación sin copiarla.
+    inicio: usize,
     lokey: u8,
     hikey: u8,
     root: f32,
@@ -41,8 +43,79 @@ struct Zone {
     /// Grupo de corte: una nota de un grupo apaga las voces cuyo `off_by` es ese grupo (hi-hat).
     group: u32,
     off_by: u32,
+    /// Semitonos por tecla (`pitch_keytrack` / 100; 0 = suena igual en todas las teclas) y afinación
+    /// fija en semitonos.
+    keytrack: f32,
+    afinacion: f32,
+    /// Turno (round robin): suena una de cada `turnos` notas, la número `turno` (desde 0).
+    turnos: u16,
+    turno: u16,
+    /// Segundos antes de empezar, a volumen lleno antes de la caída, y nivel donde la caída se queda.
+    espera: f32,
+    hold: f32,
+    sustain: f32,
+    /// Ancho estéreo (1 = tal cual, 0 = mono, -1 = lados cambiados).
+    ancho: f32,
+    filtros: [Option<Corte>; 2],
     /// Curva de velocidad (amp_velcurve_N): ganancia para cada fuerza de golpe, si la hay.
     curva: Option<Arc<[f32; 128]>>,
+}
+
+/// Filtro fijo de una región (`fil_type`, `cutoff`, `resonance`).
+#[derive(Clone, Copy)]
+struct Corte {
+    dos_polos: bool,
+    /// 0 pasa bajos, 1 pasa altos, 2 pasa banda.
+    modo: u8,
+    hz: f32,
+    q: f32,
+    /// Cents por tecla (desde `centro`) y por fuerza.
+    keytrack: f32,
+    centro: f32,
+    veltrack: f32,
+}
+
+/// Un `Corte` andando en una voz.
+#[derive(Clone, Copy, Default)]
+struct Filtro {
+    activo: bool,
+    dos_polos: bool,
+    modo: u8,
+    g: f32,
+    k: f32,
+    s: [[f32; 2]; 2],
+}
+
+impl Filtro {
+    fn nuevo(c: &Corte, key: u8, vel: u8, sr: f32) -> Self {
+        let cents = (key as f32 - c.centro) * c.keytrack + c.veltrack * vel as f32 / 127.0;
+        let hz = c.hz * 2f32.powf(cents / 1200.0);
+        // Un pasa bajos por encima de lo audible (o un pasa altos por debajo) no hace nada.
+        if (c.modo == 0 && hz >= sr * 0.45) || (c.modo == 1 && hz < 5.0) {
+            return Self::default();
+        }
+        let g = (std::f32::consts::PI * hz.clamp(5.0, sr * 0.45) / sr).tan();
+        Self { activo: true, dos_polos: c.dos_polos, modo: c.modo, g, k: 1.0 / c.q, s: [[0.0; 2]; 2] }
+    }
+
+    fn pasar(&mut self, x: f32, c: usize) -> f32 {
+        let (g, s) = (self.g, &mut self.s[c]);
+        if !self.dos_polos {
+            let v = (x - s[0]) * g / (1.0 + g);
+            let lp = v + s[0];
+            s[0] = lp + v;
+            return if self.modo == 0 { lp } else { x - lp };
+        }
+        let banda = (s[0] + g * (x - s[1])) / (1.0 + g * (g + self.k));
+        let bajo = s[1] + g * banda;
+        s[0] = 2.0 * banda - s[0];
+        s[1] = 2.0 * bajo - s[1];
+        match self.modo {
+            0 => bajo,
+            1 => x - self.k * banda - bajo,
+            _ => self.k * banda,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Default)]
@@ -63,13 +136,19 @@ struct Voice {
     /// Caída por muestra (1 = sin caída) y ganancias de panorama.
     dec: f32,
     lr: [f32; 2],
+    ancho: f32,
+    /// Muestras que faltan para empezar, y para que empiece la caída (que termina en `sustain`).
+    espera: u32,
+    hold: u32,
+    sustain: f32,
+    filtros: [Filtro; 2],
     /// Ya se soltó la tecla, pero el pedal de sustain la mantiene.
     pedal: bool,
 }
 
 #[derive(Default)]
 struct State {
-    voices: [Voice; VOICES],
+    voices: Vec<Voice>,
     clock: u32,
     rng: u32,
     next: u64,
@@ -78,6 +157,12 @@ struct State {
     cc_gain: Option<u8>,
     cc_attack: Option<u8>,
     expresion: crate::expresion::Expresion,
+    /// Cuántas notas le tocaron ya a cada zona (para los turnos).
+    cuenta: Vec<u16>,
+}
+
+fn estado_para(zonas: &[Zone]) -> Mutex<State> {
+    Mutex::new(State { rng: 0x9E37_79B9, voices: vec![Voice::default(); VOICES], cuenta: vec![0; zonas.len()], ..Default::default() })
 }
 
 pub struct Sampler {
@@ -107,7 +192,7 @@ fn note(v: &str) -> Option<f32> {
 impl Sampler {
     /// Otra instancia con las mismas muestras (compartidas) y voces propias: para duplicar una pista.
     pub fn copia(&self) -> Sampler {
-        Sampler { name: self.name.clone(), gain: crate::AtomicF32::new(self.gain.get()), key_names: self.key_names.clone(), zones: self.zones.clone(), state: Default::default() }
+        Sampler { name: self.name.clone(), gain: crate::AtomicF32::new(self.gain.get()), key_names: self.key_names.clone(), zones: self.zones.clone(), state: estado_para(&self.zones) }
     }
 
     /// Carga un instrumento .sfz o .dspreset (Decent Sampler) y decodifica sus muestras a la
@@ -118,15 +203,16 @@ impl Sampler {
             (crate::dspreset::regiones(&text)?, vec![])
         } else {
             let dir = path.parent().unwrap_or(Path::new("."));
-            leer_sfz(&preprocesar(&text, dir, &mut HashMap::new(), 0))
+            let sfz = leer_sfz(&preprocesar(&text, dir, &mut HashMap::new(), 0));
+            (sfz.activas(), sfz.key_names)
         };
         Self::con_regiones(path, &regions, key_names, rate)
     }
 
     fn con_regiones(path: &Path, regions: &[HashMap<String, String>], key_names: Vec<(u8, String)>, rate: u32) -> anyhow::Result<Self> {
         let dir = path.parent().unwrap_or(Path::new("."));
-        let mut cache = decodificar_todas(dir, regions, rate)?;
-        let mut recortes: HashMap<(String, usize, usize), Pcm> = HashMap::new();
+        let cache = decodificar_todas(dir, regions, rate)?;
+        let mut recortes: HashMap<(String, usize), Pcm> = HashMap::new();
         let mut zones = vec![];
         for r in regions {
             let Some(sample) = r.get("sample") else {
@@ -136,35 +222,32 @@ impl Sampler {
                 continue;
             }
             let file = format!("{}{}", r.get("default_path").map_or("", |s| s.as_str()), sample).replace('\\', "/");
-            let entera = match cache.get(&file) {
-                Some(d) => d.clone(),
-                None => {
-                    let frames = decode(&dir.join(&file), rate)?;
-                    let pcm: Pcm = Arc::new(frames.iter().map(|s| [(s[0].clamp(-1.0, 1.0) * 32767.0) as i16, (s[1].clamp(-1.0, 1.0) * 32767.0) as i16]).collect());
-                    cache.insert(file.clone(), pcm.clone());
-                    pcm
-                }
-            };
+            let Some(entera) = cache.get(&file).cloned() else { continue };
             let num = |k: &str, d: f32| r.get(k).and_then(|v| v.parse::<f32>().ok()).unwrap_or(d);
             // Inicio y fin de la muestra (offset/end): se usa solo ese tramo.
             let inicio = (num("offset", 0.0).max(0.0) as usize).min(entera.len().saturating_sub(1));
             let fin = r.get("end").and_then(|v| v.parse::<f32>().ok()).map_or(entera.len(), |e| (e.max(0.0) as usize + 1).min(entera.len())).max(inicio + 1);
-            let data = if inicio == 0 && fin == entera.len() {
+            let data = if fin == entera.len() {
                 entera
             } else {
-                recortes.entry((file.clone(), inicio, fin)).or_insert_with(|| Arc::new(entera[inicio..fin.min(entera.len())].to_vec())).clone()
+                recortes.entry((file.clone(), fin)).or_insert_with(|| Arc::new(entera[..fin.min(entera.len())].to_vec())).clone()
             };
             let key = |k: &str| r.get(k).and_then(|v| note(v));
             let (lokey, hikey) = match key("key") {
                 Some(k) => (k, k),
                 None => (key("lokey").unwrap_or(0.0), key("hikey").unwrap_or(127.0)),
             };
-            let root = key("pitch_keycenter").or(key("key")).unwrap_or(60.0) - num("transpose", 0.0) - num("tune", 0.0) / 100.0;
+            // `hikey=-1`: la región no es para tocarla con teclas.
+            if hikey < 0.0 {
+                continue;
+            }
+            let root = key("pitch_keycenter").or(key("key")).unwrap_or(60.0);
             let looped = matches!(r.get("loop_mode").map(String::as_str), Some("loop_continuous" | "loop_sustain"))
-                .then(|| ((num("loop_start", 0.0) as usize).saturating_sub(inicio), (num("loop_end", (inicio + data.len()) as f32 - 1.0) as usize).saturating_sub(inicio)))
+                .then(|| (num("loop_start", 0.0) as usize, num("loop_end", data.len() as f32 - 1.0) as usize))
                 .filter(|(a, b)| a < b && *b < data.len());
             zones.push(Zone {
                 data,
+                inicio,
                 lokey: lokey as u8,
                 hikey: hikey as u8,
                 root,
@@ -175,19 +258,30 @@ impl Sampler {
                 looped,
                 release: num("ampeg_release", 0.05).clamp(0.01, 10.0),
                 attack: num("ampeg_attack", 0.0).clamp(0.0, 10.0),
-                gain: 10f32.powf(num("volume", 0.0) / 20.0),
+                gain: 10f32.powf(num("volume", 0.0) / 20.0) * (num("amplitude", 100.0) / 100.0).max(0.0),
                 veltrack: num("amp_veltrack", 100.0) / 100.0,
                 pan: (num("pan", 0.0) / 100.0).clamp(-1.0, 1.0),
                 decay: num("ampeg_decay", 0.0).max(0.0),
                 one_shot: r.get("loop_mode").is_some_and(|m| m == "one_shot"),
                 group: num("group", 0.0) as u32,
                 off_by: num("off_by", 0.0) as u32,
+                keytrack: num("pitch_keytrack", 100.0) / 100.0,
+                afinacion: num("transpose", 0.0) + num("tune", 0.0) / 100.0,
+                turnos: num("seq_length", 1.0).clamp(1.0, 1000.0) as u16,
+                turno: (num("seq_position", 1.0).clamp(1.0, 1000.0) - 1.0) as u16,
+                espera: num("delay", 0.0).clamp(0.0, 10.0),
+                hold: num("ampeg_hold", 0.0).clamp(0.0, 60.0),
+                // Sin `ampeg_sustain`, la caída llega al silencio (así son los kits propios).
+                sustain: (num("ampeg_sustain", 0.0) / 100.0).clamp(0.0, 1.0),
+                ancho: (num("width", 100.0) / 100.0).clamp(-1.0, 1.0),
+                filtros: [corte(r, "fil", ""), corte(r, "fil2", "2")],
                 curva: curva_velocidad(r),
             });
         }
         anyhow::ensure!(!zones.is_empty(), "el instrumento no tiene muestras");
+        let state = estado_para(&zones);
         let name = path.file_stem().unwrap_or_default().to_string_lossy().to_string();
-        Ok(Self { name, gain: AtomicF32::new(1.0), key_names, zones, state: Mutex::new(State { rng: 0x9E37_79B9, ..Default::default() }) })
+        Ok(Self { name, gain: AtomicF32::new(1.0), key_names, zones, state })
     }
 }
 
@@ -224,10 +318,18 @@ fn decodificar_todas(dir: &Path, regions: &[HashMap<String, String>], rate: u32)
         }
     });
     let mut cache = HashMap::with_capacity(archivos.len());
+    let mut error = None;
     for (file, r) in resultados.into_inner().unwrap_or_default() {
-        cache.insert(file, r?);
+        // Una muestra que falta o está dañada no impide usar el resto del instrumento.
+        match r {
+            Ok(pcm) => _ = cache.insert(file, pcm),
+            Err(e) => error = Some(e.context(file)),
+        }
     }
-    Ok(cache)
+    match error {
+        Some(e) if cache.is_empty() => Err(e),
+        _ => Ok(cache),
+    }
 }
 
 /// Resuelve `#include "archivo"` (relativo a la carpeta del .sfz principal, como hacen las
@@ -270,26 +372,64 @@ fn preprocesar(text: &str, dir: &Path, defs: &mut HashMap<String, String>, nivel
     out
 }
 
-/// Regiones de un archivo SFZ (con lo heredado de `<global>`, `<group>`/`<master>` y `<control>`)
-/// y los nombres de las teclas que trae en comentarios.
-fn leer_sfz(text: &str) -> (Vec<HashMap<String, String>>, Vec<(u8, String)>) {
-    let (mut global, mut group, mut control) = (HashMap::new(), HashMap::new(), HashMap::new());
-    let mut regions: Vec<HashMap<String, String>> = vec![];
-    let mut key_names = vec![];
-    let (mut current, mut header, mut comment) = (HashMap::new(), String::new(), String::new());
-    let mut flush = |header: &str, map: &mut HashMap<String, String>, global: &mut HashMap<String, String>, group: &mut HashMap<String, String>, control: &mut HashMap<String, String>| {
+type Opciones = HashMap<String, String>;
+
+/// Un archivo SFZ leído: sus regiones (con lo heredado de `<global>`, `<master>` y `<group>`), los
+/// nombres de teclas que trae en comentarios, la posición de sus controles y sus curvas.
+#[derive(Default)]
+struct Sfz {
+    regions: Vec<Opciones>,
+    key_names: Vec<(u8, String)>,
+    /// Valor inicial (0 a 127) de los controles que fija el archivo (`set_ccN`).
+    cc: HashMap<usize, f32>,
+    /// Curvas propias (`<curve>`), por su número.
+    curvas: HashMap<usize, Vec<(usize, f32)>>,
+}
+
+fn leer_sfz(text: &str) -> Sfz {
+    let mut sfz = Sfz::default();
+    let (mut global, mut master, mut group, mut control) = (Opciones::new(), Opciones::new(), Opciones::new(), Opciones::new());
+    let (mut current, mut header, mut comment) = (Opciones::new(), String::new(), String::new());
+    let mut cerrar = |header: &str, map: &mut Opciones, sfz: &mut Sfz| {
         let map = std::mem::take(map);
         match header {
             "region" => {
                 let mut r = global.clone();
+                r.extend(master.clone());
                 r.extend(group.clone());
                 r.extend(map);
                 r.extend(control.iter().filter(|(k, _)| *k == "default_path").map(|(k, v)| (k.clone(), v.clone())));
-                regions.push(r);
+                sfz.regions.push(r);
             }
-            "group" | "master" => *group = map,
-            "global" => *global = map,
-            "control" => *control = map,
+            // Cada nivel empieza de cero los que tiene adentro.
+            "group" => group = map,
+            "master" => {
+                master = map;
+                group.clear();
+            }
+            "global" => {
+                global = map;
+                master.clear();
+                group.clear();
+            }
+            "control" => {
+                for (k, v) in &map {
+                    let Ok(v) = v.parse::<f32>() else { continue };
+                    if let Some(n) = k.strip_prefix("set_cc").and_then(|n| n.parse().ok()) {
+                        sfz.cc.insert(n, v);
+                    } else if let Some(n) = k.strip_prefix("set_hdcc").or(k.strip_prefix("set_realcc")).and_then(|n| n.parse().ok()) {
+                        sfz.cc.insert(n, v * 127.0);
+                    }
+                }
+                control.extend(map);
+            }
+            "curve" => {
+                let mut puntos: Vec<(usize, f32)> = map.iter().filter_map(|(k, v)| Some((k.strip_prefix('v')?.parse::<usize>().ok()?.min(127), v.parse().ok()?))).collect();
+                puntos.sort_by_key(|p| p.0);
+                if let Some(n) = map.get("curve_index").and_then(|n| n.parse().ok()) {
+                    sfz.curvas.insert(n, puntos);
+                }
+            }
             _ => {}
         }
     };
@@ -301,21 +441,19 @@ fn leer_sfz(text: &str) -> (Vec<HashMap<String, String>>, Vec<(u8, String)>) {
         }
         let line = line.split("//").next().unwrap_or("");
         let mut last: Option<String> = None;
-        for tok in line.split_whitespace() {
+        // `<curve>curve_index=1`: un encabezado puede ir pegado a lo que sigue.
+        for tok in line.replace('<', " <").replace('>', "> ").split_whitespace() {
             if let Some(h) = tok.strip_prefix('<').and_then(|t| t.strip_suffix('>')) {
-                flush(&header, &mut current, &mut global, &mut group, &mut control);
+                cerrar(&header, &mut current, &mut sfz);
                 header = h.to_string();
                 last = None;
-                if h == "group" {
-                    group.clear();
-                }
             } else if let Some((k, v)) = tok.split_once('=') {
                 current.insert(k.to_string(), v.to_string());
                 if k == "key"
                     && !comment.is_empty()
                     && let Some(n) = note(v)
                 {
-                    key_names.push((n as u8, std::mem::take(&mut comment)));
+                    sfz.key_names.push((n as u8, std::mem::take(&mut comment)));
                 }
                 last = Some(k.to_string());
             } else if let Some(k) = &last {
@@ -324,9 +462,170 @@ fn leer_sfz(text: &str) -> (Vec<HashMap<String, String>>, Vec<(u8, String)>) {
             }
         }
     }
-    flush(&header, &mut current, &mut global, &mut group, &mut control);
-    key_names.dedup_by_key(|k| k.0);
-    (regions, key_names)
+    cerrar(&header, &mut current, &mut sfz);
+    sfz.key_names.dedup_by_key(|k| k.0);
+    sfz
+}
+
+/// Desde este número los controles SFZ no son perillas sino datos de cada nota (fuerza, azar…).
+const CC_DE_NOTA: usize = 128;
+
+impl Sfz {
+    /// Posición de un control: la del archivo o la normal (volumen, panorama y expresión).
+    fn valor_cc(&self, n: usize) -> f32 {
+        self.cc.get(&n).copied().unwrap_or(match n {
+            7 => 100.0,
+            10 => 64.0,
+            11 => 127.0,
+            _ => 0.0,
+        })
+    }
+
+    /// Si los controles, como están, dejan sonar la región (`loccN` / `hiccN`).
+    fn suena(&self, r: &Opciones) -> bool {
+        r.iter().all(|(k, v)| {
+            let (resto, piso, escala) = if let Some(x) = k.strip_prefix("locc") {
+                (x, true, 1.0)
+            } else if let Some(x) = k.strip_prefix("hicc") {
+                (x, false, 1.0)
+            } else if let Some(x) = k.strip_prefix("lohdcc") {
+                (x, true, 127.0)
+            } else if let Some(x) = k.strip_prefix("hihdcc") {
+                (x, false, 127.0)
+            } else {
+                return true;
+            };
+            let (Ok(n), Ok(v)) = (resto.parse::<usize>(), v.parse::<f32>()) else { return true };
+            if n >= CC_DE_NOTA && !self.cc.contains_key(&n) {
+                return true;
+            }
+            let cc = self.valor_cc(n);
+            if piso { cc >= v * escala - 1e-3 } else { cc <= v * escala + 1e-3 }
+        })
+    }
+
+    /// Lo que un control en `x` (0 a 1) aporta según la curva `n`.
+    fn curva(&self, n: usize, x: f32) -> f32 {
+        if let Some(puntos) = self.curvas.get(&n) {
+            let v = x * 127.0;
+            let (mut a, mut b) = ((0usize, 0.0f32), (127usize, 1.0f32));
+            for &p in puntos {
+                if p.0 as f32 <= v {
+                    a = p;
+                } else {
+                    b = p;
+                    break;
+                }
+            }
+            return if b.0 > a.0 { a.1 + (b.1 - a.1) * ((v - a.0 as f32) / (b.0 - a.0) as f32).clamp(0.0, 1.0) } else { a.1 };
+        }
+        match n {
+            1 => x * 2.0 - 1.0,
+            2 => 1.0 - x,
+            3 => 1.0 - x * 2.0,
+            4 => x * x,
+            5 => x.sqrt(),
+            6 => (1.0 - x).max(0.0).sqrt(),
+            _ => x,
+        }
+    }
+
+    /// Lo que los controles le suman a la opción `op` (`op_onccN`, `op_ccN` u `opccN`, con su curva).
+    fn aportes(&self, r: &Opciones, op: &str) -> Vec<f32> {
+        r.iter()
+            .filter_map(|(k, v)| {
+                let resto = k.strip_prefix(op)?;
+                let n: usize = resto.strip_prefix("_oncc").or(resto.strip_prefix("_cc")).or(resto.strip_prefix("cc"))?.parse().ok()?;
+                if n >= CC_DE_NOTA && !self.cc.contains_key(&n) {
+                    return None;
+                }
+                let curva = r.get(&format!("{op}_curvecc{n}")).and_then(|c| c.parse().ok()).unwrap_or(0);
+                Some(v.parse::<f32>().ok()? * self.curva(curva, self.valor_cc(n) / 127.0))
+            })
+            .collect()
+    }
+
+    /// Las regiones que suenan con los controles en su posición inicial, con lo que esos controles
+    /// le hacen a cada opción ya aplicado. Una librería grande trae todos sus instrumentos juntos y
+    /// elige uno con un control: sin esto se cargaban todos y sonaban mezclados.
+    fn activas(&self) -> Vec<Opciones> {
+        let mut v: Vec<Opciones> = self.regions.iter().filter(|r| self.suena(r)).cloned().collect();
+        if v.is_empty() {
+            v = self.regions.clone();
+        }
+        const SUMAN: [(&str, f32); 16] = [
+            ("volume", 0.0),
+            ("pan", 0.0),
+            ("width", 100.0),
+            ("tune", 0.0),
+            ("transpose", 0.0),
+            ("offset", 0.0),
+            ("delay", 0.0),
+            ("ampeg_attack", 0.0),
+            ("ampeg_hold", 0.0),
+            ("ampeg_decay", 0.0),
+            ("ampeg_sustain", 100.0),
+            ("ampeg_release", 0.05),
+            ("resonance", 0.0),
+            ("resonance2", 0.0),
+            ("pitch_keytrack", 100.0),
+            ("amp_veltrack", 100.0),
+        ];
+        for r in &mut v {
+            for (op, normal) in SUMAN {
+                let a = self.aportes(r, op);
+                if !a.is_empty() {
+                    let base = r.get(op).and_then(|v| v.parse().ok()).unwrap_or(normal);
+                    r.insert(op.into(), (base + a.iter().sum::<f32>()).to_string());
+                }
+            }
+            // La amplitud se multiplica; el corte de los filtros se mueve en cents.
+            let a = self.aportes(r, "amplitude");
+            if !a.is_empty() {
+                let base = r.get("amplitude").and_then(|v| v.parse().ok()).unwrap_or(100.0f32);
+                r.insert("amplitude".into(), a.iter().fold(base, |t, x| t * x / 100.0).to_string());
+            }
+            for op in ["cutoff", "cutoff2"] {
+                let a = self.aportes(r, op);
+                if let Some(base) = r.get(op).and_then(|v| v.parse::<f32>().ok()).filter(|_| !a.is_empty()) {
+                    r.insert(op.into(), (base * 2f32.powf(a.iter().sum::<f32>() / 1200.0)).to_string());
+                }
+            }
+        }
+        // Lo que quedó sin volumen no se carga.
+        let con_sonido = |r: &Opciones| r.get("amplitude").and_then(|v| v.parse::<f32>().ok()).is_none_or(|a| a > 0.0);
+        if v.iter().any(con_sonido) {
+            v.retain(con_sonido);
+        }
+        v
+    }
+}
+
+/// El filtro de una región (`fil_type`/`cutoff` o `fil2_type`/`cutoff2`), si es de los que se
+/// manejan. Con una envolvente que lo abre no se aplica: quedaría siempre cerrado.
+fn corte(r: &Opciones, fil: &str, n: &str) -> Option<Corte> {
+    let num = |k: String, d: f32| r.get(&k).and_then(|v| v.parse::<f32>().ok()).unwrap_or(d);
+    let hz = r.get(&format!("cutoff{n}"))?.parse::<f32>().ok()?;
+    if n.is_empty() && r.keys().any(|k| k.starts_with("fileg_depth") || k.starts_with("fileg_vel2depth")) {
+        return None;
+    }
+    let (modo, dos_polos) = match r.get(&format!("{fil}_type")).map_or("lpf_2p", String::as_str) {
+        "lpf_1p" => (0, false),
+        "hpf_1p" => (1, false),
+        "lpf_2p" => (0, true),
+        "hpf_2p" => (1, true),
+        "bpf_2p" => (2, true),
+        _ => return None,
+    };
+    Some(Corte {
+        dos_polos,
+        modo,
+        hz: hz.max(1.0),
+        q: 0.707 * 10f32.powf(num(format!("resonance{n}"), 0.0).clamp(0.0, 40.0) / 20.0),
+        keytrack: num(format!("{fil}_keytrack"), 0.0),
+        centro: r.get(&format!("{fil}_keycenter")).and_then(|v| note(v)).unwrap_or(60.0),
+        veltrack: num(format!("{fil}_veltrack"), 0.0),
+    })
 }
 
 impl Sampler {
@@ -373,6 +672,10 @@ impl Sampler {
             let tono = st.expresion.factor(sr) as f64;
             let g = g * st.expresion.ganancia();
             for v in st.voices.iter_mut().filter(|v| v.active) {
+                if v.espera > 0 {
+                    v.espera -= 1;
+                    continue;
+                }
                 let z = &self.zones[v.zone];
                 let k = v.pos as usize;
                 let (Some(a), Some(b)) = (z.data.get(k), z.data.get(k + 1).or(z.data.get(k))) else {
@@ -387,15 +690,25 @@ impl Sampler {
                         (v.env, v.attacking) = (1.0, false);
                     }
                 }
-                if v.releasing || v.dec < 1.0 {
-                    v.env *= if v.releasing { v.rel } else { v.dec };
+                if !v.releasing && !v.attacking && v.hold > 0 {
+                    v.hold -= 1;
+                } else if v.releasing || (v.dec < 1.0 && !v.attacking) {
+                    v.env = if v.releasing { v.env * v.rel } else { v.sustain + (v.env - v.sustain) * v.dec };
                     if v.env < 1e-4 {
                         v.active = false;
                         continue;
                     }
                 }
                 let gain = v.gain * v.env * g;
-                let (l, r) = (s(0) * gain * v.lr[0], s(1) * gain * v.lr[1]);
+                let (mut l, mut r) = (s(0), s(1));
+                if v.ancho != 1.0 {
+                    let (medio, lado) = ((l + r) * 0.5, (l - r) * 0.5 * v.ancho);
+                    (l, r) = (medio + lado, medio - lado);
+                }
+                for f in v.filtros.iter_mut().filter(|f| f.activo) {
+                    (l, r) = (f.pasar(l, 0), f.pasar(r, 1));
+                }
+                let (l, r) = (l * gain * v.lr[0], r * gain * v.lr[1]);
                 match ruta[v.key as usize & 127] {
                     0 => *o = [o[0] + l, o[1] + r],
                     k => {
@@ -435,13 +748,20 @@ impl Sampler {
                 // coincide en fuerza o azar, la primera de esa tecla.
                 let coincide = |z: &Zone| (z.lokey..=z.hikey).contains(&e[1]) && (z.lovel..=z.hivel).contains(&vel) && r >= z.lorand && r < z.hirand.max(z.lorand + 1e-6);
                 let mut capas = [0usize; CAPAS];
-                let mut n = 0;
-                for (k, z) in self.zones.iter().enumerate() {
-                    if n < CAPAS && coincide(z) {
+                let (mut n, mut hubo) = (0, false);
+                for ((k, z), cuenta) in self.zones.iter().enumerate().zip(&mut st.cuenta) {
+                    if !coincide(z) {
+                        continue;
+                    }
+                    hubo = true;
+                    // Los turnos cuentan aunque no le toque: cada golpe usa otra grabación.
+                    let le_toca = *cuenta % z.turnos == z.turno % z.turnos;
+                    *cuenta = (*cuenta + 1) % z.turnos;
+                    if n < CAPAS && le_toca {
                         (capas[n], n) = (k, n + 1);
                     }
                 }
-                if n == 0 {
+                if n == 0 && !hubo {
                     let Some(k) = self.zones.iter().position(|z| (z.lokey..=z.hikey).contains(&e[1])) else { return };
                     (capas[0], n) = (k, 1);
                 }
@@ -465,8 +785,8 @@ impl Sampler {
                         key: e[1],
                         active: true,
                         releasing: false,
-                        pos: 0.0,
-                        step: 2f64.powf((e[1] as f64 - z.root as f64) / 12.0),
+                        pos: z.inicio as f64,
+                        step: 2f64.powf(((e[1] as f64 - z.root as f64) * z.keytrack as f64 + z.afinacion as f64) / 12.0),
                         gain: z.gain * vel_gain * nota_gain,
                         env: if ataque > 0.0 { 0.0 } else { 1.0 },
                         att: if ataque > 0.0 { 1.0 - (-1.0 / (ataque * 0.001 * sr)).exp() } else { 1.0 },
@@ -478,6 +798,11 @@ impl Sampler {
                         // Caída: -40 dB al cabo de `decay` segundos.
                         dec: if z.decay > 0.0 { (-4.6 / (z.decay * sr)).exp() } else { 1.0 },
                         lr: [(1.0 - z.pan).min(1.0), (1.0 + z.pan).min(1.0)],
+                        ancho: z.ancho,
+                        espera: (z.espera * sr) as u32,
+                        hold: (z.hold * sr) as u32,
+                        sustain: z.sustain,
+                        filtros: z.filtros.map(|c| c.map_or(Filtro::default(), |c| Filtro::nuevo(&c, e[1], vel, sr))),
                         pedal: false,
                     };
                 }
@@ -591,7 +916,7 @@ mod pruebas_bateria {
         .unwrap();
         let s = Sampler::load(&dir.join("p.dspreset"), 48_000).unwrap();
         assert_eq!(s.zones.len(), 2, "sin el grupo apagado");
-        assert_eq!(s.zones[0].data.len(), 48_000 - 1000, "recortada desde start");
+        assert_eq!((s.zones[0].inicio, s.zones[1].inicio), (1000, 0), "empieza en start");
         let mut out = vec![[0f32; 2]; 24_000];
         s.render(&mut out, &[(0, [0x90, 60, 127])], 48_000.0, true, 0, true);
         let pico = |a: usize, b: usize, c: usize| out[a..b].iter().fold(0f32, |m, x| m.max(x[c].abs()));
@@ -600,6 +925,41 @@ mod pruebas_bateria {
         // Fuera de su rango de teclas no suena (el grupo apagado lo cubría todo).
         let mut out = vec![[0f32; 2]; 4800];
         s.render(&mut out, &[(0, [0x90, 100, 127])], 48_000.0, true, 24_000, true);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Una librería que trae varios instrumentos y elige uno con un control, con las teclas en
+    /// `<master>`, sin seguir la tecla y con turnos: carga solo el elegido, suena solo en sus teclas
+    /// y alterna las grabaciones de a una.
+    #[test]
+    fn controles_master_y_turnos() {
+        let dir = std::env::temp_dir().join(format!("qdaw-controles-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        wav(&dir.join("a.wav"), 9_600);
+        std::fs::write(
+            dir.join("k.sfz"),
+            "<control>\nset_cc100=2\nset_cc101=127\nset_cc51=127\n<global>\nloop_mode=one_shot\npitch_keytrack=0\ntune=-1200\ntune_cc51=1200\nseq_length=2\nampeg_decay=0.05\nampeg_sustain_oncc109=-100\n\
+             <master>\nlocc100=1\nhicc100=1\nkey=38\n<region>\nsample=no-existe.wav\n\
+             <master>\nlocc100=2\nhicc100=2\nlokey=38\nhikey=40\namplitude_cc101=100\namplitude_curvecc101=11\n\
+             <group>\nhivel=127\n<region>\nsample=a.wav\npan=-100\n<region>\nsample=a.wav\npan=100\nseq_position=2\n\
+             <curve>curve_index=11\nv000=0\nv127=0.5\n",
+        )
+        .unwrap();
+        let s = Sampler::load(&dir.join("k.sfz"), 48_000).unwrap();
+        assert_eq!((s.zones.len(), s.rango()), (2, Some((38, 40))));
+        assert!((s.zones[0].gain - 0.5).abs() < 1e-3, "curva propia");
+        let golpe = |n: u8| {
+            s.state.lock().unwrap().voices.iter_mut().for_each(|v| v.active = false);
+            let mut out = vec![[0f32; 2]; 4800];
+            s.render(&mut out, &[(0, [0x90, n, 127])], 48_000.0, true, 0, true);
+            let pico = |c: usize, a: usize| out[a..].iter().fold(0f32, |m, x| m.max(x[c].abs()));
+            (pico(0, 0) > 0.1, pico(1, 0) > 0.1, pico(0, 4000).max(pico(1, 4000)) > 0.1, s.voces_activas())
+        };
+        assert_eq!(golpe(38), (true, false, true, 1), "primer turno; se sostiene");
+        assert_eq!(golpe(40), (false, true, true, 1), "segundo turno");
+        assert_eq!(golpe(38), (true, false, true, 1), "vuelve al primero");
+        assert_eq!(s.state.lock().unwrap().voices.iter().find(|v| v.active).map(|v| v.step), Some(1.0), "sin seguir la tecla y con la afinación del control");
+        assert_eq!(golpe(60).3, 0, "fuera de sus teclas no suena");
         let _ = std::fs::remove_dir_all(dir);
     }
 

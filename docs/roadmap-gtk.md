@@ -2570,3 +2570,10 @@ puerto de QUANTUM con `aplaymidi`.
 - La imagen es la misma: a escala 100 %, igual a la de antes en las seis pestañas probadas.
 - `QUANTUM_MEDIR=1` escribe también cómo va la ventana cada segundo (`CUADROS …`) y los dibujos de
   más de 3 ms (`LIENZO …`). Guion: `maximizar` y `reproducir`.
+
+### Avance: Frankensnare y las librerías SFZ grandes suenan como deben (30-12-2026)
+
+- El lector de SFZ ahora entiende los **controles** (`set_cc`, `locc`/`hicc`, `…_oncc`, curvas propias), los niveles `<master>`, los **turnos** (`seq_length`/`seq_position`), `pitch_keytrack`, `amplitude`, `delay`, `width`, `ampeg_hold`/`ampeg_sustain` y los filtros fijos. Los controles quedan en su posición inicial (todavía no se mueven desde la interfaz).
+- Antes Frankensnare cargaba sus 12.338 regiones (1,3 GB) y cada tecla sonaba con ocho muestras equivocadas mezcladas. Ahora carga las 288 de la caja elegida (0,25 GB) y suena de Do#2 a Mi2.
+- También cambian Big Little Bass, Cello, Ergo, Ixox Flute y Osiris Piano: ya no suenan todas las grabaciones de una nota a la vez, así que quedan **más suaves** (Big Little Bass saturaba: pico 2,9 → 0,5).
+- Una muestra que falta o está dañada ya no impide abrir el resto de la librería. Al poner una librería de pocas teclas se avisa cuáles son.
