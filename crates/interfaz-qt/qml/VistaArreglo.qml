@@ -686,6 +686,9 @@ Item {
                 else if (p[0] === "nivel") console.log("NIVEL " + Motor.nivel.toFixed(3))
                 else if (p[0] === "midi-ruteo") Inspector.ponerMidi(p[1], p.slice(2).join(" "))
                 else if (p[0] === "tocar") Motor.nota(n[0], n.length > 1 ? n[1] : 100)
+                else if (p[0] === "programa") Dispositivos.elegirPrograma(p.slice(1).join(" "))
+                else if (p[0] === "control") Dispositivos.ponerControl(n[0], n[1])
+                else if (p[0] === "vivas") console.log("VIVAS " + Dispositivos.teclasVivas())
                 else if (p[0] === "salir") Cancion.salir()
                 console.log("guion:", p.join(" "), "·", Cancion.aviso)
             }

@@ -45,6 +45,7 @@ Desarrollo: **Ivan Cheaib — QUANTUM DAW** · [www.quantumdaw.com](https://www.
 ### Instrumentos y herramientas
 - Sintetizador propio y un catálogo de librerías libres (pianos, baterías, bajos, cuerdas, vientos…) que
   se descargan desde el programa; cada una conserva su licencia.
+- Ventana de cada librería con sus instrumentos, sus controles y un teclado que muestra lo que suena.
 - **Separar en pistas con IA**: divide un audio en voz, batería, bajo y otros (4 partes), o también
   guitarra y piano (6 partes). Corre en tu computadora; solo descarga el modelo la primera vez.
 - **Convertir audio en MIDI**: clic derecho en un audio y las notas de una melodía, unos acordes o una

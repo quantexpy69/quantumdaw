@@ -106,7 +106,7 @@ pub fn nombre_plugin(clave: &str) -> String {
 /// Qué cargar en el sampler de una pista al abrir: un .sfz, o un instrumento clásico que primero
 /// hay que descargar.
 pub enum Carga {
-    Sfz(PathBuf),
+    Sfz(PathBuf, librerias::Ajuste),
     Clasico(&'static crate::clasicos::Entry),
     /// Un plugin de instrumento (al abrir rápido se carga después): su clave, el estado guardado
     /// y sus parámetros.
@@ -123,8 +123,13 @@ pub enum Cargado {
 /// Carga un instrumento (sampler o plugin). Tarda: conviene llamarla fuera del hilo de la interfaz.
 pub fn cargar(nombre: &str, carga: Carga, sr: u32) -> Cargado {
     match carga {
-        Carga::Sfz(ruta) => match engine::Sampler::load(&ruta, sr) {
-            Ok(s) => Cargado::Sampler(Arc::new(s)),
+        Carga::Sfz(ruta, ajuste) => match engine::Sampler::load_con(&ruta, sr, &ajuste.controles, None) {
+            Ok(s) => {
+                if let Some(v) = ajuste.volumen {
+                    s.gain.set(v);
+                }
+                Cargado::Sampler(Arc::new(s))
+            }
             Err(e) => Cargado::Aviso(format!("«{nombre}»: no se pudo cargar el instrumento ({e})")),
         },
         Carga::Clasico(_) => Cargado::Aviso(format!("«{nombre}»: su instrumento clásico no está instalado (suena el sintetizador)")),
@@ -154,7 +159,7 @@ pub fn poner_cargado(pista: &mut Pista, c: Cargado) -> Option<String> {
 /// Instrumento de una pista según su campo `instrument` en el proyecto.
 pub enum Instrumento {
     /// Un .sfz para el sampler (y el id si es una librería de QUANTUM).
-    Sfz(PathBuf, Option<String>),
+    Sfz(PathBuf, Option<(String, librerias::Ajuste)>),
     /// Un plugin (LV2, VST3 o VST2) por su clave.
     Plugin(String),
     /// Del catálogo clásico, sin instalar: se descarga al abrir.
@@ -193,8 +198,9 @@ pub fn instrumento(id: &str) -> Instrumento {
         return Instrumento::Synth;
     }
     if let Some(lib) = id.strip_prefix("libreria:") {
-        return match librerias::sfz(lib) {
-            Some(sfz) => Instrumento::Sfz(sfz, Some(lib.to_string())),
+        let (lib, ajuste) = librerias::Ajuste::leer(lib);
+        return match ajuste.sfz(lib) {
+            Some(sfz) => Instrumento::Sfz(sfz, Some((lib.to_string(), ajuste))),
             None => Instrumento::Falta(format!(
                 "la librería «{lib}» no está instalada (descárgala en Biblioteca → Librerías)"
             )),
@@ -490,11 +496,13 @@ pub fn pista_de_con(i: usize, ts: &TrackState, dir: &Path, sr: u32, cargados: &m
             }
             match instrumento(&ts.instrument) {
                 Instrumento::Sfz(sfz, libreria) => {
-                    pista.libreria = libreria;
+                    let ajuste = libreria.as_ref().map_or_else(Default::default, |l| l.1.clone());
+                    pista.libreria = libreria.map(|l| l.0);
+                    pista.ajuste = ajuste.clone();
                     librerias.push((
                         pista.params.clone(),
                         ts.name.clone(),
-                        Carga::Sfz(sfz),
+                        Carga::Sfz(sfz, ajuste),
                     ));
                 }
                 Instrumento::Instalar(e) => librerias.push((
@@ -891,7 +899,12 @@ pub fn estado_de(t: &Pista, sr: u32) -> TrackState {
     // La cadena de efectos y el instrumento (librería, plugin con su estado, o sintetizador).
     ts.fx = t.fx.iter().map(|f| estado_fx(f)).collect();
     if let Some(id) = &t.libreria {
-        ts.instrument = format!("libreria:{id}");
+        let mut a = t.ajuste.clone();
+        // El volumen vive en el sampler; a 0 dB no se escribe.
+        if let Some(s) = &t.sampler {
+            a.volumen = Some(s.gain.get()).filter(|v| (v - 1.0).abs() > 1e-4);
+        }
+        ts.instrument = format!("libreria:{}", a.texto(id));
     }
     if let Some(pl) = &t.plugin {
         ts.instrument = pl.clave();

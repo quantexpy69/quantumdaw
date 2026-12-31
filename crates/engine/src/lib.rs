@@ -36,7 +36,7 @@ pub use devices::{DeviceInfo, MidiConnections, SalidaAbierta, SalidaMidi, abrir_
 pub use dsp::{curva_de_tono, detect_bpm, estirar_por_tramos, find_onsets, find_peaks, find_silences, marcas_cuantizar, peak, pitch_shift, stretch, tono_en};
 pub use fx::{BANDAS, Fx, FxKind, PUNTOS, Vivo, biquad, curves_banda, curves_response, db, eq_response, frecuencia_banda};
 pub use io::{Decodificado as AudioLeido, decode, decode_info, resample};
-pub use sampler::Sampler;
+pub use sampler::{Controles, Mando, Sampler};
 pub use keys::{KEYS_PARAMS, VISTA_ORGANO, VISTA_PIANO};
 pub use synth::{KEYS_BASE, SYNTH_PARAMS, Synth, param_def};
 pub use tempo::{beat_len, beats_at, bpm_at, frame_at_beat};
@@ -531,6 +531,9 @@ pub struct Params {
 pub struct NotasVivas {
     tx: [std::sync::atomic::AtomicI8; 128],
     activas: [std::sync::atomic::AtomicU8; 128],
+    /// Cuántas veces se prendió cada tecla (da la vuelta en 256): la interfaz ilumina también los
+    /// golpes más cortos que un cuadro.
+    golpes: [std::sync::atomic::AtomicU8; 128],
     sonaba: AtomicBool,
     siguiente: AtomicU64,
     /// Teclas del teclado (en vivo) que esta pista tiene apretadas (canal + 1) y si escuchaba en el
@@ -542,7 +545,7 @@ pub struct NotasVivas {
 
 impl Default for NotasVivas {
     fn default() -> Self {
-        Self { tx: std::array::from_fn(|_| 0.into()), activas: std::array::from_fn(|_| 0.into()), sonaba: false.into(), siguiente: 0.into(), en_vivo: std::array::from_fn(|_| 0.into()), escuchaba: false.into() }
+        Self { tx: std::array::from_fn(|_| 0.into()), activas: std::array::from_fn(|_| 0.into()), golpes: std::array::from_fn(|_| 0.into()), sonaba: false.into(), siguiente: 0.into(), en_vivo: std::array::from_fn(|_| 0.into()), escuchaba: false.into() }
     }
 }
 
@@ -601,6 +604,15 @@ impl NotasPendientes {
     }
 }
 
+impl Params {
+    /// La tecla `k` del instrumento de la pista: si está apretada (en vivo o por una región) y
+    /// cuántas veces se prendió.
+    pub fn tecla(&self, k: u8) -> (bool, u8) {
+        let k = (k & 0x7F) as usize;
+        (self.notas.activas[k].load(Relaxed) > 0, self.notas.golpes[k].load(Relaxed))
+    }
+}
+
 impl NotasVivas {
     /// Transpone notas prendidas y apagadas: el apagado usa la transposición con que se prendió.
     fn transponer(&self, ev: &mut [(usize, MidiEvent)], st: i32, vel: f32) {
@@ -652,7 +664,10 @@ impl NotasVivas {
         for &(_, e) in ev.as_slice() {
             let k = (e[1] & 0x7F) as usize;
             match (e[0] & 0xF0, e[2]) {
-                (0x90, v) if v > 0 => self.activas[k].store((e[0] & 0x0F) + 1, Relaxed),
+                (0x90, v) if v > 0 => {
+                    self.activas[k].store((e[0] & 0x0F) + 1, Relaxed);
+                    self.golpes[k].fetch_add(1, Relaxed);
+                }
                 (0x80 | 0x90, _) => self.activas[k].store(0, Relaxed),
                 (0xB0, _) if e[1] >= 120 => self.activas.iter().for_each(|a| a.store(0, Relaxed)),
                 _ => {}

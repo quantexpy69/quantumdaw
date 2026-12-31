@@ -116,6 +116,8 @@ pub struct Pista {
     /// Librería cargada (id del catálogo) y la pista tal como se abrió de disco (para no perder
     /// al guardar lo que esta interfaz todavía no edita).
     pub libreria: Option<String>,
+    /// Qué instrumento de esa librería suena y con qué controles.
+    pub ajuste: crate::librerias::Ajuste,
     pub original: Option<project::TrackState>,
     /// Automatización (frame, valor): volumen como posición del fader 0..1 y panorama -1..1; si está
     /// a la vista y cuál se edita (0 volumen, 1 panorama).
@@ -773,6 +775,7 @@ impl Pista {
             sampler: None,
             plugin: None,
             libreria: None,
+            ajuste: Default::default(),
             original: None,
             vol_auto: vec![],
             pan_auto: vec![],

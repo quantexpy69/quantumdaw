@@ -93,7 +93,7 @@ pub const CATALOGO: [Paquete; 53] = [
         licencia: "CC0-1.0",
         credito: "",
         categoria: "Baterías",
-        descripcion: "Cajas de todos los tamaños",
+        descripcion: "Solo cajas (no es una batería completa): 30 cajas de todos los tamaños",
         url: "https://github.com/sfzinstruments/karoryfer.frankensnare/releases/download/v2.100/Frankensnare_2100.zip",
         bytes: 365639598,
     },
@@ -159,7 +159,7 @@ pub const CATALOGO: [Paquete; 53] = [
         licencia: "CC0-1.0",
         credito: "",
         categoria: "Baterías",
-        descripcion: "Hi-hat gigante hecho con dos rides",
+        descripcion: "Solo hi-hat (no es una batería completa): gigante, hecho con dos rides",
         url: "https://github.com/sfzinstruments/Karoryfer.TheHatWithThePhat/releases/download/v1.001/The.Hat.With.The.Phat.bank.zip",
         bytes: 666069141,
     },
@@ -658,6 +658,96 @@ pub fn sfz(id: &str) -> Option<PathBuf> {
     sfz_en(&carpeta(id)).into_iter().next()
 }
 
+/// Cómo está puesta una librería en una pista: cuál de sus instrumentos (vacío: el primero), los
+/// controles que se movieron y su volumen.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Ajuste {
+    pub programa: String,
+    pub controles: engine::Controles,
+    pub volumen: Option<f32>,
+}
+
+impl Ajuste {
+    /// Para guardar en la canción: `id|p=archivo.sfz|100=5|v=0.8`.
+    pub fn texto(&self, id: &str) -> String {
+        let mut t = id.to_string();
+        if !self.programa.is_empty() {
+            t += &format!("|p={}", self.programa);
+        }
+        for (n, v) in &self.controles {
+            t += &format!("|{n}={v}");
+        }
+        if let Some(v) = self.volumen {
+            t += &format!("|v={v}");
+        }
+        t
+    }
+
+    /// El id y el ajuste de lo que escribió `texto`.
+    pub fn leer(t: &str) -> (&str, Self) {
+        let mut partes = t.split('|');
+        let id = partes.next().unwrap_or("");
+        let mut a = Self::default();
+        for (k, v) in partes.filter_map(|p| p.split_once('=')) {
+            match (k, v.parse::<f32>().ok().filter(|v| v.is_finite())) {
+                ("p", _) => a.programa = v.to_string(),
+                ("v", Some(v)) => a.volumen = Some(v.clamp(0.0, 8.0)),
+                (n, Some(v)) => {
+                    if let Ok(n) = n.parse() {
+                        a.controles.insert(n, v.clamp(0.0, 127.0));
+                    }
+                }
+                _ => {}
+            }
+        }
+        (id, a)
+    }
+
+    /// El .sfz que toca de la librería `id` (si el elegido ya no está, el principal).
+    pub fn sfz(&self, id: &str) -> Option<PathBuf> {
+        let principal = sfz(id)?;
+        // Solo un archivo de la misma carpeta (lo que dice una canción no puede salir de ahí).
+        if self.programa.is_empty() || self.programa.contains(['/', '\\']) {
+            return Some(principal);
+        }
+        Some(principal.with_file_name(&self.programa)).filter(|p| p.is_file()).or(Some(principal))
+    }
+}
+
+/// Los instrumentos que trae una librería instalada: archivo y nombre. Son los .sfz de la carpeta
+/// del principal que ningún otro incluye (los incluidos son partes, no instrumentos).
+pub fn programas(id: &str) -> Vec<(String, String)> {
+    // Se recuerdan: la ventana del instrumento los pide muchas veces por segundo.
+    static LEIDOS: Mutex<Vec<(String, Vec<(String, String)>)>> = Mutex::new(Vec::new());
+    let Ok(mut leidos) = LEIDOS.lock() else { return vec![] };
+    if let Some(x) = leidos.iter().find(|x| x.0 == id) {
+        return x.1.clone();
+    }
+    let Some(principal) = sfz(id) else { return vec![] };
+    let archivos: Vec<PathBuf> = sfz_en(principal.parent().unwrap_or(Path::new("."))).into_iter().filter(|p| p.parent() == principal.parent()).collect();
+    let mut incluidos = std::collections::HashSet::new();
+    for a in &archivos {
+        let t = std::fs::read(a).unwrap_or_default();
+        for l in String::from_utf8_lossy(&t).lines() {
+            if let Some(r) = l.trim_start().strip_prefix("#include") {
+                incluidos.insert(r.split("//").next().unwrap_or("").trim().trim_matches('"').to_string());
+            }
+        }
+    }
+    let v: Vec<_> = archivos
+        .iter()
+        .filter_map(|a| Some((a.file_name()?.to_str()?.to_string(), a.file_stem()?.to_str()?.to_string())))
+        .filter(|(a, _)| !incluidos.contains(a))
+        .map(|(a, n)| {
+            // «07-14x65maple» → «14x65maple»: el número es solo para ordenar.
+            let corto = n.split_once('-').filter(|(x, r)| x.len() <= 2 && x.chars().all(|c| c.is_ascii_digit()) && !r.trim().is_empty()).map_or(n.as_str(), |x| x.1.trim());
+            (a, corto.replace('_', " "))
+        })
+        .collect();
+    leidos.push((id.to_string(), v.clone()));
+    v
+}
+
 pub fn instalada(id: &str) -> bool {
     sfz(id).is_some()
 }
@@ -775,6 +865,17 @@ mod pruebas {
         assert!(sfz.ends_with("Piano Prueba/Piano.sfz"), "{}", sfz.display());
         assert!(!temporal("prueba").exists(), "el zip temporal se borra");
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn ajuste_ida_y_vuelta() {
+        let a = Ajuste { programa: "07-14x65maple.sfz".into(), controles: engine::Controles::from([(100, 5.0), (81, 12.5)]), volumen: Some(0.5) };
+        let t = a.texto("frankensnare");
+        assert_eq!(t, "frankensnare|p=07-14x65maple.sfz|81=12.5|100=5|v=0.5");
+        assert_eq!(Ajuste::leer(&t), ("frankensnare", a));
+        // Las canciones de antes traen solo el id; lo que no se entiende se ignora.
+        assert_eq!(Ajuste::leer("cello"), ("cello", Ajuste::default()));
+        assert_eq!(Ajuste::leer("cello|x=1|7=nan|raro").1, Ajuste::default());
     }
 
     #[test]

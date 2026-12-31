@@ -99,6 +99,11 @@ pub struct Estado {
     pub escucha: RefCell<Option<std::sync::mpsc::Receiver<Vec<[f32; 2]>>>>,
     /// Librería (SFZ) que se está cargando en una pista: la pista, el id y el sampler cuando termina.
     cargando_lib: RefCell<Vec<(usize, String, std::sync::mpsc::Receiver<Result<engine::Sampler, String>>)>>,
+    /// El sampler que se está rearmando (se cambió un control de su librería) y las pistas que
+    /// esperan su turno.
+    #[allow(clippy::type_complexity)]
+    recarga: RefCell<Option<(Arc<engine::Params>, nucleo::librerias::Ajuste, std::sync::mpsc::Receiver<Result<engine::Sampler, String>>)>>,
+    por_recargar: RefCell<Vec<Arc<engine::Params>>>,
     /// Librerías que se están descargando (y la pista donde usarla al terminar, si se pidió).
     pub descargas: RefCell<Vec<(&'static nucleo::librerias::Paquete, Arc<std::sync::Mutex<nucleo::librerias::Descarga>>, Option<usize>)>>,
     /// Las entradas MIDI que había en la última revisión (para notar las que se enchufan) y cuándo.
@@ -216,6 +221,8 @@ impl Estado {
             escucha: RefCell::new(None),
             a_audio: RefCell::new(None),
             cargando_lib: RefCell::new(Vec::new()),
+            recarga: RefCell::new(None),
+            por_recargar: RefCell::new(Vec::new()),
             escucha_auto: Cell::new(None),
             midi_vistos: RefCell::new(Vec::new()),
             midi_revisado: Cell::new(None),
@@ -914,8 +921,80 @@ impl Estado {
         self.tocar();
     }
 
+    /// Cambia el instrumento de la librería de la pista elegida (`programa`: su archivo) o mueve uno
+    /// de sus controles. El sonido nuevo se arma en otro hilo: ver [`Estado::atender_recargas`].
+    pub fn ajustar_libreria(&self, programa: Option<&str>, control: Option<(u16, f32)>) {
+        let Some(k) = self.elegida.get() else { return };
+        if self.pistas.borrow().get(k).is_none_or(|p| p.libreria.is_none() || p.plugin.is_some()) {
+            return;
+        }
+        self.paso(programa.is_none());
+        if let Some(p) = self.pistas.borrow_mut().get_mut(k) {
+            if let Some(a) = programa {
+                // Otro instrumento tiene otros controles.
+                p.ajuste = nucleo::librerias::Ajuste { programa: a.to_string(), ..Default::default() };
+            }
+            if let Some((n, v)) = control {
+                p.ajuste.controles.insert(n, v);
+            }
+            let mut v = self.por_recargar.borrow_mut();
+            if !v.iter().any(|x| Arc::ptr_eq(x, &p.params)) {
+                v.push(p.params.clone());
+            }
+        }
+        self.cambio();
+    }
+
+    /// Cada cuadro: pone los samplers que se rearmaron y arma el siguiente que haga falta (de a
+    /// uno: al girar una perilla solo importa la última posición).
+    fn atender_recargas(&self) {
+        let listo = match self.recarga.borrow().as_ref() {
+            Some((_, _, rx)) => match rx.try_recv() {
+                Ok(r) => Some(r),
+                Err(std::sync::mpsc::TryRecvError::Empty) => return,
+                Err(_) => Some(Err("se interrumpió la carga".to_string())),
+            },
+            None => None,
+        };
+        let hecha = self.recarga.borrow_mut().take();
+        if let (Some((params, ajuste, _)), Some(r)) = (hecha, listo) {
+            match r {
+                Ok(s) => {
+                    let mut puesto = false;
+                    if let Some(p) = self.pistas.borrow_mut().iter_mut().find(|p| Arc::ptr_eq(&p.params, &params))
+                        && p.libreria.is_some()
+                        && p.ajuste == ajuste
+                    {
+                        if let Some(v) = &p.sampler {
+                            s.gain.set(v.gain.get());
+                        }
+                        p.sampler = Some(Arc::new(s));
+                        puesto = true;
+                    }
+                    if puesto {
+                        self.reconstruir();
+                        self.tocar();
+                    }
+                }
+                Err(t) => self.avisar(format!("No se pudo cambiar el sonido de la librería: {t}")),
+            }
+        }
+        let Some(params) = self.por_recargar.borrow_mut().pop() else { return };
+        let pistas = self.pistas.borrow();
+        let Some(p) = pistas.iter().find(|p| Arc::ptr_eq(&p.params, &params)) else { return };
+        let Some(ruta) = p.libreria.as_deref().and_then(|id| p.ajuste.sfz(id)) else { return };
+        let (ajuste, previo, sr) = (p.ajuste.clone(), p.sampler.clone(), self.sr());
+        let (tx, rx) = std::sync::mpsc::channel();
+        let controles = ajuste.controles.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(engine::Sampler::load_con(&ruta, sr, &controles, previo.as_deref()).map_err(|e| e.to_string()));
+        });
+        *self.recarga.borrow_mut() = Some((params.clone(), ajuste, rx));
+    }
+
     /// Cada cuadro: las librerías que terminaron de cargarse o de descargarse.
     fn atender_librerias(&self) {
+        self.atender_recargas();
         let listas: Vec<_> = {
             let mut v = self.cargando_lib.borrow_mut();
             let mut listas = vec![];
@@ -940,6 +1019,7 @@ impl Estado {
                         p.sampler = Some(Arc::new(s));
                         p.plugin = None;
                         p.libreria = Some(id.clone());
+                        p.ajuste = Default::default();
                         if let Some(o) = p.original.as_mut() {
                             o.instrument = format!("libreria:{id}");
                         }

@@ -2573,7 +2573,15 @@ puerto de QUANTUM con `aplaymidi`.
 
 ### Avance: Frankensnare y las librerías SFZ grandes suenan como deben (30-12-2026)
 
-- El lector de SFZ ahora entiende los **controles** (`set_cc`, `locc`/`hicc`, `…_oncc`, curvas propias), los niveles `<master>`, los **turnos** (`seq_length`/`seq_position`), `pitch_keytrack`, `amplitude`, `delay`, `width`, `ampeg_hold`/`ampeg_sustain` y los filtros fijos. Los controles quedan en su posición inicial (todavía no se mueven desde la interfaz).
+- El lector de SFZ ahora entiende los **controles** (`set_cc`, `locc`/`hicc`, `…_oncc`, curvas propias), los niveles `<master>`, los **turnos** (`seq_length`/`seq_position`), `pitch_keytrack`, `amplitude`, `delay`, `width`, `ampeg_hold`/`ampeg_sustain` y los filtros fijos. Los controles arrancan en la posición que fija la librería.
 - Antes Frankensnare cargaba sus 12.338 regiones (1,3 GB) y cada tecla sonaba con ocho muestras equivocadas mezcladas. Ahora carga las 288 de la caja elegida (0,25 GB) y suena de Do#2 a Mi2.
 - También cambian Big Little Bass, Cello, Ergo, Ixox Flute y Osiris Piano: ya no suenan todas las grabaciones de una nota a la vez, así que quedan **más suaves** (Big Little Bass saturaba: pico 2,9 → 0,5).
 - Una muestra que falta o está dañada ya no impide abrir el resto de la librería. Al poner una librería de pocas teclas se avisa cuáles son.
+
+### Avance: la ventana de las librerías muestra sus controles y las teclas que suenan (30-12-2026)
+
+- **Teclas**: el teclado de la ventana del instrumento se ilumina con lo que se toca (teclado MIDI, mouse o regiones). Fuera del rango se ve en naranja oscuro: llega la nota pero ahí no hay sonido.
+- **Instrumento**: una lista con los instrumentos que trae la librería (en Frankensnare, 30 cajas y los extras).
+- **Controles**: los que nombra la librería (`label_ccN`) y tienen efecto: listas para elegir, botones de encendido y perillas. El sonido se rearma en otro hilo, reutilizando las muestras ya leídas (6 a 170 ms).
+- Todo se guarda en la canción (`libreria:id|p=archivo|100=5|v=0.8`), también el volumen de la librería, y se puede deshacer.
+- Frankensnare y The Hat With The Phat aclaran en el catálogo que no son baterías completas.

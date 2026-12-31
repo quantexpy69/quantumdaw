@@ -165,8 +165,29 @@ fn estado_para(zonas: &[Zone]) -> Mutex<State> {
     Mutex::new(State { rng: 0x9E37_79B9, voices: vec![Voice::default(); VOICES], cuenta: vec![0; zonas.len()], ..Default::default() })
 }
 
+/// Un control que la librería ofrece (`label_ccN`) y que cambia lo que suena.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Mando {
+    pub n: u16,
+    pub nombre: String,
+    /// Dónde lo deja la librería (0 a 127).
+    pub defecto: f32,
+    /// Si elige entre opciones (qué tambor suena), cada valor con su nombre; vacío: es una perilla.
+    pub opciones: Vec<(f32, String)>,
+}
+
+/// Valores de los controles que cambió el usuario, por su número.
+pub type Controles = std::collections::BTreeMap<u16, f32>;
+
 pub struct Sampler {
     pub name: String,
+    /// Los controles de la librería que tienen efecto.
+    pub controles: Vec<Mando>,
+    /// Las grabaciones enteras ya leídas (compartidas con las zonas): al mover un control solo se
+    /// leen las que faltan.
+    muestras: HashMap<String, Pcm>,
+    carpeta: std::path::PathBuf,
+    rate: u32,
     pub gain: AtomicF32,
     /// Nombres de teclas (p. ej. "Bombo", "Caja" en una batería), para el piano roll.
     pub key_names: Vec<(u8, String)>,
@@ -192,26 +213,38 @@ fn note(v: &str) -> Option<f32> {
 impl Sampler {
     /// Otra instancia con las mismas muestras (compartidas) y voces propias: para duplicar una pista.
     pub fn copia(&self) -> Sampler {
-        Sampler { name: self.name.clone(), gain: crate::AtomicF32::new(self.gain.get()), key_names: self.key_names.clone(), zones: self.zones.clone(), state: estado_para(&self.zones) }
+        Sampler { name: self.name.clone(), controles: self.controles.clone(), muestras: self.muestras.clone(), carpeta: self.carpeta.clone(), rate: self.rate, gain: crate::AtomicF32::new(self.gain.get()), key_names: self.key_names.clone(), zones: self.zones.clone(), state: estado_para(&self.zones) }
     }
 
     /// Carga un instrumento .sfz o .dspreset (Decent Sampler) y decodifica sus muestras a la
     /// frecuencia del motor.
     pub fn load(path: &Path, rate: u32) -> anyhow::Result<Self> {
+        Self::load_con(path, rate, &Controles::new(), None)
+    }
+
+    /// Como `load`, con los controles que movió el usuario. `previo`: el mismo instrumento como
+    /// estaba, para no volver a leer del disco las grabaciones que ya tiene.
+    pub fn load_con(path: &Path, rate: u32, controles: &Controles, previo: Option<&Sampler>) -> anyhow::Result<Self> {
         let text = std::fs::read_to_string(path)?;
+        let mut ofrece = vec![];
         let (regions, key_names) = if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("dspreset")) {
             (crate::dspreset::regiones(&text)?, vec![])
         } else {
             let dir = path.parent().unwrap_or(Path::new("."));
-            let sfz = leer_sfz(&preprocesar(&text, dir, &mut HashMap::new(), 0));
+            let mut sfz = leer_sfz(&preprocesar(&text, dir, &mut HashMap::new(), 0));
+            ofrece = sfz.controles();
+            sfz.cc.extend(controles.iter().map(|(&n, &v)| (n as usize, v.clamp(0.0, 127.0))));
             (sfz.activas(), sfz.key_names)
         };
-        Self::con_regiones(path, &regions, key_names, rate)
+        let mut s = Self::con_regiones(path, &regions, key_names, rate, previo)?;
+        s.controles = ofrece;
+        Ok(s)
     }
 
-    fn con_regiones(path: &Path, regions: &[HashMap<String, String>], key_names: Vec<(u8, String)>, rate: u32) -> anyhow::Result<Self> {
+    fn con_regiones(path: &Path, regions: &[HashMap<String, String>], key_names: Vec<(u8, String)>, rate: u32, previo: Option<&Sampler>) -> anyhow::Result<Self> {
         let dir = path.parent().unwrap_or(Path::new("."));
-        let cache = decodificar_todas(dir, regions, rate)?;
+        let previas = previo.filter(|s| s.carpeta == dir && s.rate == rate).map(|s| &s.muestras);
+        let mut cache = decodificar_todas(dir, regions, rate, previas)?;
         let mut recortes: HashMap<(String, usize), Pcm> = HashMap::new();
         let mut zones = vec![];
         for r in regions {
@@ -279,9 +312,11 @@ impl Sampler {
             });
         }
         anyhow::ensure!(!zones.is_empty(), "el instrumento no tiene muestras");
+        // Las que solo se usan recortadas no se guardan enteras.
+        cache.retain(|_, pcm| Arc::strong_count(pcm) > 1);
         let state = estado_para(&zones);
         let name = path.file_stem().unwrap_or_default().to_string_lossy().to_string();
-        Ok(Self { name, gain: AtomicF32::new(1.0), key_names, zones, state })
+        Ok(Self { name, controles: vec![], muestras: cache, carpeta: dir.to_path_buf(), rate, gain: AtomicF32::new(1.0), key_names, zones, state })
     }
 }
 
@@ -296,10 +331,20 @@ fn archivo_de(r: &HashMap<String, String>) -> Option<String> {
 
 /// Decodifica todas las muestras distintas de las regiones a la vez, en varios hilos (una librería
 /// grande tiene cientos de archivos FLAC: de a uno tardaba muchos segundos).
-fn decodificar_todas(dir: &Path, regions: &[HashMap<String, String>], rate: u32) -> anyhow::Result<HashMap<String, Pcm>> {
+fn decodificar_todas(dir: &Path, regions: &[HashMap<String, String>], rate: u32, previas: Option<&HashMap<String, Pcm>>) -> anyhow::Result<HashMap<String, Pcm>> {
     let mut archivos: Vec<String> = regions.iter().filter_map(archivo_de).collect();
     archivos.sort();
     archivos.dedup();
+    let mut cache = HashMap::with_capacity(archivos.len());
+    if let Some(previas) = previas {
+        archivos.retain(|a| match previas.get(a) {
+            Some(pcm) => {
+                cache.insert(a.clone(), pcm.clone());
+                false
+            }
+            None => true,
+        });
+    }
     let hilos = std::thread::available_parallelism().map_or(4, |n| n.get()).clamp(1, 16).min(archivos.len().max(1));
     let siguiente = std::sync::atomic::AtomicUsize::new(0);
     let resultados: Mutex<Vec<(String, anyhow::Result<Pcm>)>> = Mutex::new(Vec::with_capacity(archivos.len()));
@@ -317,7 +362,6 @@ fn decodificar_todas(dir: &Path, regions: &[HashMap<String, String>], rate: u32)
             });
         }
     });
-    let mut cache = HashMap::with_capacity(archivos.len());
     let mut error = None;
     for (file, r) in resultados.into_inner().unwrap_or_default() {
         // Una muestra que falta o está dañada no impide usar el resto del instrumento.
@@ -382,6 +426,8 @@ struct Sfz {
     key_names: Vec<(u8, String)>,
     /// Valor inicial (0 a 127) de los controles que fija el archivo (`set_ccN`).
     cc: HashMap<usize, f32>,
+    /// Nombre de cada control (`label_ccN`).
+    nombres: std::collections::BTreeMap<usize, String>,
     /// Curvas propias (`<curve>`), por su número.
     curvas: HashMap<usize, Vec<(usize, f32)>>,
 }
@@ -414,6 +460,9 @@ fn leer_sfz(text: &str) -> Sfz {
             }
             "control" => {
                 for (k, v) in &map {
+                    if let Some(n) = k.strip_prefix("label_cc").and_then(|n| n.parse().ok()) {
+                        sfz.nombres.insert(n, v.clone());
+                    }
                     let Ok(v) = v.parse::<f32>() else { continue };
                     if let Some(n) = k.strip_prefix("set_cc").and_then(|n| n.parse().ok()) {
                         sfz.cc.insert(n, v);
@@ -479,6 +528,61 @@ impl Sfz {
             11 => 127.0,
             _ => 0.0,
         })
+    }
+
+    /// Los controles con nombre que cambian algo de lo que este sampler sabe hacer (sin el pedal de
+    /// sustain, que es del teclado).
+    fn controles(&self) -> Vec<Mando> {
+        const OPCIONES: [&str; 19] = ["volume", "pan", "width", "tune", "transpose", "offset", "delay", "ampeg_attack", "ampeg_hold", "ampeg_decay", "ampeg_sustain", "ampeg_release", "resonance", "resonance2", "pitch_keytrack", "amp_veltrack", "amplitude", "cutoff", "cutoff2"];
+        let mut con_efecto = std::collections::HashSet::new();
+        // Por control: si alguna región pide un tramo y no un valor, y los valores exactos que
+        // eligen algo (con una muestra de cada uno).
+        let mut elige: HashMap<usize, (bool, Vec<(f32, String)>)> = HashMap::new();
+        for r in &self.regions {
+            for (k, v) in r {
+                if let Some(n) = k.strip_prefix("locc").or(k.strip_prefix("hicc")).and_then(|n| n.parse::<usize>().ok()) {
+                    con_efecto.insert(n);
+                    let otro = if k.starts_with("lo") { format!("hicc{n}") } else { format!("locc{n}") };
+                    let e = elige.entry(n).or_default();
+                    match (r.get(&otro) == Some(v), v.parse::<f32>()) {
+                        (true, Ok(v)) => {
+                            if !e.1.iter().any(|x| x.0 == v) {
+                                e.1.push((v, archivo_de(r).unwrap_or_default()));
+                            }
+                        }
+                        _ => e.0 = true,
+                    }
+                } else if let Some((op, n)) = k.rsplit_once("cc").and_then(|(a, n)| Some((a.trim_end_matches("_on").trim_end_matches('_'), n.parse::<usize>().ok()?)))
+                    && OPCIONES.contains(&op)
+                {
+                    con_efecto.insert(n);
+                }
+            }
+        }
+        self.nombres
+            .iter()
+            .filter(|(n, _)| con_efecto.contains(n) && **n < CC_DE_NOTA && **n != 64)
+            .map(|(&n, nombre)| {
+                let mut v = elige.remove(&n).filter(|(tramos, v)| v.len() > if *tramos { 2 } else { 1 }).map_or(vec![], |x| x.1);
+                v.sort_by(|a, b| a.0.total_cmp(&b.0));
+                // El nombre de cada opción: la primera carpeta de su muestra en que difieren.
+                let partes: Vec<Vec<&str>> = v.iter().map(|x| x.1.split('/').collect()).collect();
+                let i = (0..partes.iter().map(Vec::len).min().unwrap_or(0)).find(|&i| partes.iter().any(|p| p[i] != partes[0][i]));
+                let mut opciones: Vec<(f32, String)> = v
+                    .iter()
+                    .zip(&partes)
+                    .map(|(x, p)| {
+                        let t = i.and_then(|i| p.get(i)).map_or(String::new(), |t| t.rsplit_once('.').filter(|(_, e)| e.len() <= 4).map_or(*t, |t| t.0).replace('_', " "));
+                        (x.0, if t.is_empty() { format!("{}", x.0) } else { t })
+                    })
+                    .collect();
+                let defecto = self.valor_cc(n);
+                if !opciones.is_empty() && !opciones.iter().any(|o| o.0 == defecto) {
+                    opciones.insert(0, (defecto, "Ninguno".into()));
+                }
+                Mando { n: n as u16, nombre: nombre.trim().to_string(), defecto, opciones }
+            })
+            .collect()
     }
 
     /// Si los controles, como están, dejan sonar la región (`loccN` / `hiccN`).
@@ -938,7 +1042,7 @@ mod pruebas_bateria {
         wav(&dir.join("a.wav"), 9_600);
         std::fs::write(
             dir.join("k.sfz"),
-            "<control>\nset_cc100=2\nset_cc101=127\nset_cc51=127\n<global>\nloop_mode=one_shot\npitch_keytrack=0\ntune=-1200\ntune_cc51=1200\nseq_length=2\nampeg_decay=0.05\nampeg_sustain_oncc109=-100\n\
+            "<control>\nlabel_cc100=Main Select\nlabel_cc101=Vol\nlabel_cc33=Nada\nset_cc100=2\nset_cc101=127\nset_cc51=127\n<global>\nloop_mode=one_shot\npitch_keytrack=0\ntune=-1200\ntune_cc51=1200\nseq_length=2\nampeg_decay=0.05\nampeg_sustain_oncc109=-100\n\
              <master>\nlocc100=1\nhicc100=1\nkey=38\n<region>\nsample=no-existe.wav\n\
              <master>\nlocc100=2\nhicc100=2\nlokey=38\nhikey=40\namplitude_cc101=100\namplitude_curvecc101=11\n\
              <group>\nhivel=127\n<region>\nsample=a.wav\npan=-100\n<region>\nsample=a.wav\npan=100\nseq_position=2\n\
@@ -960,6 +1064,13 @@ mod pruebas_bateria {
         assert_eq!(golpe(38), (true, false, true, 1), "vuelve al primero");
         assert_eq!(s.state.lock().unwrap().voices.iter().find(|v| v.active).map(|v| v.step), Some(1.0), "sin seguir la tecla y con la afinación del control");
         assert_eq!(golpe(60).3, 0, "fuera de sus teclas no suena");
+        // Los controles con nombre: uno elige el tambor (con sus opciones) y otro es una perilla; el
+        // que no hace nada no se ofrece.
+        let c: Vec<_> = s.controles.iter().map(|c| (c.n, c.nombre.as_str(), c.defecto, c.opciones.iter().map(|o| o.0).collect::<Vec<_>>())).collect();
+        assert_eq!(c, vec![(100, "Main Select", 2.0, vec![1.0, 2.0]), (101, "Vol", 127.0, vec![])]);
+        let otro = Sampler::load_con(&dir.join("k.sfz"), 48_000, &Controles::from([(101, 64.0)]), Some(&s)).unwrap();
+        assert!((otro.zones[0].gain - 0.252).abs() < 1e-2, "el control baja el volumen");
+        assert!(Arc::ptr_eq(&otro.zones[0].data, &s.zones[0].data), "sin volver a leer la muestra");
         let _ = std::fs::remove_dir_all(dir);
     }
 

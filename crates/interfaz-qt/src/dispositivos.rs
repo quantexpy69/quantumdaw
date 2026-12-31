@@ -58,6 +58,19 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "parametrosDe"]
         fn parametros_de(self: &Self, master: bool, i: i32) -> QString;
+        /// Cambia el instrumento de la librería de la pista (otro .sfz de los que trae).
+        #[qinvokable]
+        #[cxx_name = "elegirPrograma"]
+        fn elegir_programa(self: Pin<&mut Self>, archivo: &QString);
+        /// Pone el control `n` de la librería en `valor` (0 a 127).
+        #[qinvokable]
+        #[cxx_name = "ponerControl"]
+        fn poner_control(self: Pin<&mut Self>, n: i32, valor: f64);
+        /// Las teclas que suenan ahora en el instrumento de la pista elegida, separadas por comas
+        /// (con los golpes cortos de hace un instante).
+        #[qinvokable]
+        #[cxx_name = "teclasVivas"]
+        fn teclas_vivas(self: Pin<&mut Self>) -> QString;
     }
 }
 
@@ -77,6 +90,9 @@ pub struct DispositivosRust {
     instrumento: QString,
     catalogo: QString,
     ultimo: Option<std::time::Instant>,
+    /// De la pista mirada: cuántos golpes tenía cada tecla y hasta cuándo se ve encendida.
+    golpes: Vec<(u8, Option<std::time::Instant>)>,
+    golpes_de: Option<usize>,
 }
 
 /// El color de la categoría (sobrio) para la franja de la tarjeta.
@@ -105,12 +121,33 @@ fn instrumento_propio(p: &nucleo::pista::Pista) -> Option<serde_json::Value> {
     let nombre = crate::arreglo::instrumento_txt(p).unwrap_or_default();
     if let Some(s) = &p.sampler {
         let db = 20.0 * s.gain.get().max(1e-4).log10();
+        // Los controles de la librería: los que eligen un sonido van como listas, los de prender y
+        // apagar como botones y los demás como perillas (`j` = 2000 + su número).
+        let (mut params, mut listas, mut botones) = (vec![json!({ "j": 1000, "nombre": "Volumen dB", "t": nucleo::efectos::a_perilla(db, -36.0, 12.0), "texto": nucleo::efectos::texto("Volumen dB", db, -36.0, 12.0), "defecto": nucleo::efectos::a_perilla(0.0, -36.0, 12.0) })], vec![], vec![]);
+        for c in &s.controles {
+            let v = p.ajuste.controles.get(&c.n).copied().unwrap_or(c.defecto);
+            let interruptor = c.nombre.to_lowercase().find("on/off");
+            if !c.opciones.is_empty() {
+                let actual = c.opciones.iter().position(|o| o.0 == v).unwrap_or(0);
+                listas.push(json!({ "n": c.n, "nombre": c.nombre, "opciones": c.opciones.iter().map(|o| &o.1).collect::<Vec<_>>(), "valores": c.opciones.iter().map(|o| o.0).collect::<Vec<_>>(), "actual": actual }));
+            } else if let Some(i) = interruptor {
+                botones.push(json!({ "n": c.n, "nombre": c.nombre[..i].trim(), "si": v >= 63.0 }));
+            } else {
+                params.push(json!({ "j": 2000 + c.n as i32, "nombre": c.nombre, "t": v / 127.0, "texto": format!("{v:.0}"), "defecto": c.defecto / 127.0 }));
+            }
+        }
+        // Primero lo principal («Main Select» antes que las capas).
+        listas.sort_by_key(|l| !l["nombre"].as_str().is_some_and(|n| n.to_lowercase().contains("main")));
+        let programas = p.libreria.as_deref().map_or(vec![], nucleo::librerias::programas);
+        let programa = programas.iter().position(|x| x.0 == p.ajuste.programa).unwrap_or(0);
         let teclas: Vec<_> = s.key_names.iter().map(|(n, t)| json!({ "nota": n, "nombre": t })).collect();
         return Some(json!({
             "nombre": nombre, "formato": "Librería", "color": "#C2A15A", "apagado": false, "ventana": false, "grafico": "",
-            "params": [{ "j": 1000, "nombre": "Volumen dB", "t": nucleo::efectos::a_perilla(db, -36.0, 12.0), "texto": nucleo::efectos::texto("Volumen dB", db, -36.0, 12.0), "defecto": nucleo::efectos::a_perilla(0.0, -36.0, 12.0) }],
+            "params": params, "listas": listas, "botones": botones,
+            "programas": programas.iter().map(|x| json!({ "archivo": x.0, "nombre": x.1 })).collect::<Vec<_>>(), "programa": programa,
             "teclas": teclas,
             "rango": s.rango().map(|(a, b)| vec![a, b]),
+            "rangoTexto": s.rango().map(|(a, b)| format!("{} a {}", crate::patron::nombre_nota(a), crate::patron::nombre_nota(b))),
             "info": format!("{} muestras", s.zonas()),
         }));
     }
@@ -189,7 +226,18 @@ impl qobject::Dispositivos {
                 Some(p) => match (&p.plugin, &p.sampler) {
                     (Some(f), _) => json!({ "nombre": f.nombre(), "formato": nucleo::plugins::formato(f), "ventana": nucleo::plugins::tiene_ventana(f), "params": parametros(f) }),
                     // El sintetizador (o su batería) o una librería: con sus controles.
-                    _ => instrumento_propio(p).unwrap_or_else(|| json!({ "nombre": "Sintetizador QUANTUM", "formato": "interno", "ventana": false, "params": [] })),
+                    // De una librería, solo el volumen: lo demás está en su ventana.
+                    _ => instrumento_propio(p)
+                        .map(|mut d| {
+                            if p.sampler.is_some() {
+                                d["params"].as_array_mut().map(|v| v.truncate(1));
+                                for k in ["listas", "botones", "programas"] {
+                                    d[k] = json!([]);
+                                }
+                            }
+                            d
+                        })
+                        .unwrap_or_else(|| json!({ "nombre": "Sintetizador QUANTUM", "formato": "interno", "ventana": false, "params": [] })),
                 }
                 .to_string(),
                 None => String::new(),
@@ -237,6 +285,46 @@ impl qobject::Dispositivos {
         QString::from(&datos.map_or(String::new(), |d| d.to_string()))
     }
 
+    fn elegir_programa(mut self: Pin<&mut Self>, archivo: &QString) {
+        estado::con(|e| e.ajustar_libreria(Some(&archivo.to_string()), None));
+        self.as_mut().rust_mut().ultimo = None;
+    }
+
+    fn poner_control(mut self: Pin<&mut Self>, n: i32, valor: f64) {
+        if let Ok(n) = u16::try_from(n) {
+            estado::con(|e| e.ajustar_libreria(None, Some((n, valor.clamp(0.0, 127.0) as f32))));
+        }
+        self.as_mut().rust_mut().ultimo = None;
+    }
+
+    fn teclas_vivas(mut self: Pin<&mut Self>) -> QString {
+        let ahora = std::time::Instant::now();
+        let (k, teclas) = estado::con(|e| {
+            let k = e.elegida.get();
+            let pistas = e.pistas.borrow();
+            let p = k.and_then(|k| pistas.get(k));
+            (k, p.map_or(vec![], |p| (0..128u8).map(|n| p.params.tecla(n)).collect::<Vec<_>>()))
+        });
+        let mut r = self.as_mut().rust_mut();
+        if r.golpes_de != k || r.golpes.len() != teclas.len() {
+            r.golpes_de = k;
+            r.golpes = teclas.iter().map(|t| (t.1, None)).collect();
+        }
+        let mut vivas = String::new();
+        for (n, (&(apretada, golpes), visto)) in teclas.iter().zip(r.golpes.iter_mut()).enumerate() {
+            if visto.0 != golpes {
+                *visto = (golpes, Some(ahora + std::time::Duration::from_millis(140)));
+            }
+            if apretada || visto.1.is_some_and(|t| t > ahora) {
+                if !vivas.is_empty() {
+                    vivas.push(',');
+                }
+                vivas += &n.to_string();
+            }
+        }
+        QString::from(&vivas)
+    }
+
     fn ver_master(mut self: Pin<&mut Self>, si: bool) {
         self.as_mut().set_master(si);
         self.as_mut().rust_mut().ultimo = None;
@@ -279,6 +367,10 @@ impl qobject::Dispositivos {
     }
 
     fn poner_param_instrumento(mut self: Pin<&mut Self>, j: i32, t: f64) {
+        if (2000..3000).contains(&j) {
+            self.poner_control(j - 2000, (t * 127.0).round());
+            return;
+        }
         estado::con(|e| {
             let Some(k) = e.elegida.get() else { return };
             // Sin plugin: el volumen de la librería o un parámetro del sintetizador.

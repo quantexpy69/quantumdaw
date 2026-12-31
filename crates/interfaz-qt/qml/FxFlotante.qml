@@ -12,6 +12,8 @@ Window {
     property bool master: false
     property int indice: 0          // −1: el instrumento de la pista
     property var datos: null
+    property string crudo: ""
+    property var vivas: []          // las teclas que suenan ahora
     width: 760
     height: 560
     minimumWidth: 420
@@ -20,14 +22,38 @@ Window {
     color: Tema.fondo
     flags: Qt.Window | Qt.FramelessWindowHint
     title: datos ? datos.nombre : "Efecto"
+    palette {
+        window: Tema.panel
+        windowText: Tema.texto
+        base: Tema.fondo
+        alternateBase: Tema.panel
+        text: Tema.texto
+        button: Tema.control
+        buttonText: Tema.texto
+        brightText: "#FFFFFF"
+        highlight: Tema.acento
+        highlightedText: Tema.texto
+        light: Tema.controlHover
+        midlight: Tema.control
+        mid: Tema.borde
+        dark: Tema.fondo
+        shadow: "#000000"
+        placeholderText: Tema.textoApagado
+        toolTipBase: Tema.panel
+        toolTipText: Tema.texto
+    }
 
     // Los datos se vuelven a leer 15 veces por segundo (los valores se mueven con la automatización).
     function leer() {
         const t = Dispositivos.parametrosDe(v.master, v.indice)
         if (t.length === 0) { v.close(); return }
-        const d = JSON.parse(t)
-        if (!v.datos || JSON.stringify(v.datos) !== t) v.datos = d
+        if (v.crudo !== t) { v.crudo = t; v.datos = JSON.parse(t) }
     }
+    function leerTeclas() {
+        const t = Dispositivos.teclasVivas()
+        if (v.vivas.join(",") !== t) v.vivas = t.length > 0 ? t.split(",").map(Number) : []
+    }
+    Timer { interval: 33; running: v.visible && v.indice < 0; repeat: true; onTriggered: v.leerTeclas() }
     Timer { interval: 66; running: v.visible; repeat: true; triggeredOnStart: true; onTriggered: v.leer() }
     onClosing: v.destroy()
 
@@ -109,6 +135,7 @@ Window {
                 Layout.fillWidth: true
                 Layout.preferredHeight: visible ? 96 : 0
                 Layout.margins: 8
+                Layout.topMargin: 18
                 readonly property var rango: v.datos && v.datos.rango ? v.datos.rango : [0, 127]
                 // Desde el Do de abajo de lo que suena (o Do3), las octavas que entren.
                 readonly property int desde: Math.max(0, Math.min(Math.floor(rango[0] / 12) * 12, 127 - 12))
@@ -118,7 +145,7 @@ Window {
                 function blanca(i) { return desde + Math.floor(i / 7) * 12 + [0, 2, 4, 5, 7, 9, 11][i % 7] }
                 Text {
                     anchors.left: parent.left; anchors.bottom: parent.top; anchors.bottomMargin: 1
-                    text: "Toca para escucharlo" + (v.datos && v.datos.rango ? " · suena de la tecla " + teclado.rango[0] + " a la " + teclado.rango[1] : "") + (v.datos && v.datos.info ? " · " + v.datos.info : "")
+                    text: "Toca para escucharlo" + (v.datos && v.datos.rango ? " · suena de " + (v.datos.rangoTexto || "la tecla " + teclado.rango[0] + " a la " + teclado.rango[1]) : "") + (v.datos && v.datos.info ? " · " + v.datos.info : "")
                     color: Tema.textoApagado; font.family: Tema.fuente; font.pixelSize: Tema.letraMini
                 }
                 Repeater {
@@ -130,7 +157,9 @@ Window {
                         x: index * teclado.ancho; y: 12
                         width: teclado.ancho - 1; height: teclado.height - 12
                         radius: 2
-                        color: teclado.tocando === nota ? Tema.acento : (suena ? "#E8E8EA" : "#5A5A60")
+                        readonly property bool viva: teclado.tocando === nota || v.vivas.indexOf(nota) >= 0
+                        // Fuera de su rango también se ve lo que se toca, pero apagado: no suena.
+                        color: viva ? (suena ? Tema.acento : Tema.acentoOscuro) : (suena ? "#E8E8EA" : "#5A5A60")
                         Text { visible: nota % 12 === 0; anchors.bottom: parent.bottom; anchors.horizontalCenter: parent.horizontalCenter; anchors.bottomMargin: 2; text: "Do" + (Math.floor(nota / 12) - 1); color: "#333"; font.pixelSize: 9 }
                     }
                 }
@@ -144,7 +173,8 @@ Window {
                         x: (index + 1) * teclado.ancho - teclado.ancho * 0.3; y: 12
                         width: teclado.ancho * 0.6; height: (teclado.height - 12) * 0.6
                         radius: 2
-                        color: teclado.tocando === nota ? Tema.acento : (suena ? "#1A1A1C" : "#3A3A3E")
+                        readonly property bool viva: teclado.tocando === nota || v.vivas.indexOf(nota) >= 0
+                        color: viva ? (suena ? Tema.acento : Tema.acentoOscuro) : (suena ? "#1A1A1C" : "#3A3A3E")
                     }
                 }
                 MouseArea {
@@ -165,6 +195,63 @@ Window {
                     onReleased: { if (teclado.tocando >= 0) Motor.nota(teclado.tocando, 0); teclado.tocando = -1 }
                 }
             }
+            // Qué instrumento de la librería suena, lo que se elige de una lista y lo que se prende.
+            Flow {
+                visible: v.indice < 0 && v.datos !== null && ((v.datos.programas || []).length > 1 || (v.datos.listas || []).length > 0 || (v.datos.botones || []).length > 0)
+                Layout.fillWidth: true
+                Layout.leftMargin: 8
+                Layout.rightMargin: 8
+                spacing: 8
+                component Lista: Column {
+                    property alias titulo: rotulo.text
+                    property alias opciones: caja.model
+                    property int actual: 0
+                    signal elegida(int i)
+                    spacing: 2
+                    Text { id: rotulo; color: Tema.textoApagado; font.family: Tema.fuente; font.pixelSize: Tema.letraMini }
+                    ComboBox {
+                        id: caja
+                        width: 168; height: 26
+                        font.family: Tema.fuente
+                        font.pixelSize: Tema.letraChica
+                        currentIndex: parent.actual
+                        onActivated: (i) => { parent.elegida(i); currentIndex = Qt.binding(() => parent.actual) }
+                    }
+                }
+                Lista {
+                    visible: v.datos !== null && (v.datos.programas || []).length > 1
+                    titulo: "Instrumento"
+                    opciones: v.datos && v.datos.programas ? v.datos.programas.map((p) => p.nombre) : []
+                    actual: v.datos && v.datos.programa ? v.datos.programa : 0
+                    onElegida: (i) => Dispositivos.elegirPrograma(v.datos.programas[i].archivo)
+                }
+                Repeater {
+                    model: v.datos && v.datos.listas ? v.datos.listas.length : 0
+                    Lista {
+                        required property int index
+                        readonly property var dato: v.datos && v.datos.listas ? v.datos.listas[index] : null
+                        titulo: dato ? dato.nombre : ""
+                        opciones: dato ? dato.opciones : []
+                        actual: dato ? dato.actual : 0
+                        onElegida: (i) => Dispositivos.ponerControl(dato.n, dato.valores[i])
+                    }
+                }
+                Repeater {
+                    model: v.datos && v.datos.botones ? v.datos.botones.length : 0
+                    Column {
+                        required property int index
+                        readonly property var dato: v.datos && v.datos.botones ? v.datos.botones[index] : null
+                        spacing: 2
+                        Text { text: parent.dato ? parent.dato.nombre : ""; color: Tema.textoApagado; font.family: Tema.fuente; font.pixelSize: Tema.letraMini }
+                        Boton {
+                            implicitHeight: 26
+                            text: parent.dato && parent.dato.si ? "Encendido" : "Apagado"
+                            encendido: parent.dato ? parent.dato.si : false
+                            onClicked: Dispositivos.ponerControl(parent.dato.n, parent.dato.si ? 0 : 127)
+                        }
+                    }
+                }
+            }
             // Las teclas de la librería (qué suena en cada nota), si las nombra.
             Flow {
                 visible: v.datos !== null && v.datos.teclas !== undefined && v.datos.teclas.length > 0
@@ -175,8 +262,9 @@ Window {
                     model: v.datos && v.datos.teclas ? v.datos.teclas : []
                     Rectangle {
                         required property var modelData
+                        readonly property bool viva: v.vivas.indexOf(modelData.nota) >= 0
                         width: etiqueta.implicitWidth + 12; height: 20; radius: 3
-                        color: "#1C1C20"; border.color: Tema.marco
+                        color: "#1C1C20"; border.color: viva ? Tema.acento : Tema.marco
                         Text { id: etiqueta; anchors.centerIn: parent; text: modelData.nota + " · " + modelData.nombre; color: Tema.textoSuave; font.family: Tema.fuente; font.pixelSize: Tema.letraMini }
                     }
                 }
@@ -215,10 +303,12 @@ Window {
                                 width: parent.width - 12
                                 spacing: 2
                                 Repeater {
-                                    model: v.params.slice(g * v.porGrupo, (g + 1) * v.porGrupo)
+                                    // Por cantidad y no por lista: si no, cada cambio de valor rehace la perilla que se
+                                    // está girando.
+                                    model: Math.max(0, Math.min(v.porGrupo, v.params.length - g * v.porGrupo))
                                     Perilla {
-                                        required property var modelData
                                         required property int index
+                                        readonly property var modelData: v.params[j] || ({ nombre: "", t: 0, defecto: 0, texto: "" })
                                         readonly property int j: g * v.porGrupo + index
                                         width: 70; height: 70
                                         titulo: modelData.nombre.length > 13 ? modelData.nombre.substring(0, 12) + "…" : modelData.nombre
